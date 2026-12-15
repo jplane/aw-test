@@ -25,6 +25,11 @@
 - Update tests and documentation when behavior or setup changes.
 - Build agent-driven automation as GitHub Agentic Workflows (gh-aw) whenever
   possible; see `docs/factory/ROADMAP.md` for the exceptions.
+- Update the [agentic evolution diary](docs/agentic-evolution-diary.md) in the
+  same PR as any material change to factory workflows, agent scope, safety
+  gates, review or merge policy, or stage rollout. Add a dated entry with
+  the decision, what failed or changed and why, links to evidence, and what
+  remains planned or unverified. Never include secret values or raw logs.
 - Before designing or implementing a GH-AW workflow, check the
   [GH-AW Gallery](https://github.github.com/gh-aw/gallery/) for a suitable
   starting point. Follow `.github/aw/instructions.md` when adapting examples.
