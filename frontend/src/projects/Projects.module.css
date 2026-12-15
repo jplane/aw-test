@@ -1,0 +1,5 @@
+.form fieldset, .list li { background: white; border: 1px solid #b2bbc5; border-radius: .4rem; padding: 1rem; }
+.form input, .form textarea { display: block; width: 100%; box-sizing: border-box; padding: .5rem; }
+.list { padding: 0; list-style: none; }
+.list li { margin-block: .75rem; }
+.list h2 { font-size: 1.15rem; margin: 0 0 .5rem; }

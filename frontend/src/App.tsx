@@ -2,7 +2,7 @@ import { InteractionRequiredAuthError, InteractionStatus } from '@azure/msal-bro
 import { useMsal } from '@azure/msal-react';
 import { useMemo, useState } from 'react';
 import { projectsApi } from './api';
-import { Projects } from './Projects';
+import { Projects } from './projects/Projects';
 
 export function App({ apiUrl, scope }: { apiUrl: string; scope: string }) {
   const { instance, accounts, inProgress } = useMsal();

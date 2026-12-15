@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, projectsApi, type Project } from './api';
+import { ApiError, projectsApi, type Project } from '../api';
+import styles from './Projects.module.css';
 
 const pageSize = 25;
 
@@ -96,7 +97,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           {!expired && !currentWriteError && <button onClick={() => setRevision((value) => value + 1)}>Retry</button>}
         </p>
       )}
-      <form aria-label={editId ? 'Edit project' : 'New project'} onSubmit={save}>
+      <form className={styles.form} aria-label={editId ? 'Edit project' : 'New project'} onSubmit={save}>
         <fieldset disabled={saving || authBusy || expired}>
           <legend>{editId ? 'Edit project' : 'New project'}</legend>
           <label>Name <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
@@ -108,7 +109,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
       {loading ? <p role="status">Loading projects...</p> : !loadError && (
         <>
           {projects.length === 0 && <p>No projects on this page.</p>}
-          <ul aria-label="Your projects">
+          <ul className={styles.list} aria-label="Your projects">
             {projects.slice(0, pageSize).map((project) => (
               <li key={project.id}>
                 <h2>{project.name}</h2>
