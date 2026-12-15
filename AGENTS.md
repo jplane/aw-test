@@ -24,6 +24,8 @@
 - Update tests and documentation when behavior or setup changes.
 - Build agent-driven automation as GitHub Agentic Workflows (gh-aw) whenever
   possible; see `docs/factory/ROADMAP.md` for the exceptions.
+- Keep GH-AW agent jobs read-only and route writes through safe outputs. Do not
+  weaken integrity gates to make untrusted pull request content available.
 
 ## Before considering work done
 
