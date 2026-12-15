@@ -88,11 +88,12 @@ human-approval safeguards; verify them before switching.
 
 Also add a weekly GH-AW workflow, separate from the Stage 2 Researchers, that
 compares the factory configuration with the README's factory diagram and opens
-a draft PR when they differ. It can read only files, not repository settings
-such as branch protection. Before enabling it, verify that its PRs trigger the
-required CI checks. Its safe outputs start in staged mode, which previews
-changes without opening a PR; a maintainer must verify CI triggering before
-turning staging off.
+a README-only draft PR against `main` when it finds drift. It skips runs when
+it finds an open diagram PR. The comparison uses only repository files, not
+settings such as branch protection. On the first draft, verify the required CI
+checks run against its head commit, approving the Actions runs if prompted.
+To return to previews, restore `safe-outputs.staged: true` and regenerate
+the workflow lock.
 
 **Advance when:** draft pull requests are consistently reviewable and rework is
 manageable. **Undo:** remove the dispatch label or disable the coding and

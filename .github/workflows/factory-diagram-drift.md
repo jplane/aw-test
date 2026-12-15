@@ -1,9 +1,11 @@
 ---
-description: Preview corrections to the README factory diagram using repository files.
+description: Propose corrections to the README factory diagram in a draft pull request.
 intent: Keep the README factory diagram consistent with evidence in repository files.
 on:
   schedule: weekly
   workflow_dispatch:
+  skip-if-match: 'is:pr is:open author:github-actions[bot] in:title "[factory:diagram] "'
+if: github.ref == 'refs/heads/main'
 permissions:
   contents: read
   copilot-requests: none
@@ -18,13 +20,25 @@ tools:
 network:
   allowed: []
 safe-outputs:
-  staged: true
+  github-token: ${{ secrets.GITHUB_TOKEN }}
+  report-failure-as-issue: false
+  report-failed-jobs: false
+  report-incomplete:
+    create-issue: false
+  report-missing-data:
+    create-issue: false
+  report-missing-tool:
+    create-issue: false
   create-pull-request:
     max: 1
     title-prefix: "[factory:diagram] "
     draft: true
+    base-branch: main
     fallback-as-issue: false
     allowed-files: [README.md]
+    protected-files:
+      policy: blocked
+      exclude: [/README.md]
     github-token-for-extra-empty-commit: none
 ---
 
