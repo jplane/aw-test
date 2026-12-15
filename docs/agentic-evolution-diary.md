@@ -1,0 +1,169 @@
+# Agentic evolution diary
+
+This is the record of how agent-assisted engineering has been introduced into
+Enterprise Projects, including what failed and what we changed in response.
+The [software factory roadmap](factory/ROADMAP.md) defines intended stages and
+approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
+the app. Neither a roadmap entry nor a workflow file proves that a capability
+is enabled or has worked in a live run.
+
+## 2026-12-15: Establish guardrails before adding agents
+
+The starting point was a human-driven React/FastAPI app with Microsoft Entra
+sign-in and owner-scoped project data in PostgreSQL. The
+[Stage 1 issue](https://github.com/jplane/aw-test/issues/1) and
+[roadmap PR](https://github.com/jplane/aw-test/pull/5) made the migration
+incremental: establish guardrails, observe, propose, automate bounded changes,
+then attempt larger features. Maintainers retain authority over scope, policy,
+and advancement between stages.
+
+- [#6](https://github.com/jplane/aw-test/pull/6) assigned human Code Owners to
+  sensitive paths, including auth, migrations, and automation. `main` is
+  protected. `CODEOWNERS` identifies who should review a change; the file alone
+  does not prove that GitHub requires their approval.
+- [#7](https://github.com/jplane/aw-test/pull/7) restricted push CI to `main`
+  while keeping PR CI, avoiding duplicate checks on feature-branch pushes.
+  Merge-commit CI on `main` remains a separate run.
+- [#8](https://github.com/jplane/aw-test/pull/8) measured coverage before
+  setting floors. The backend minimum was set at 80% against a 96.7% baseline;
+  frontend floors were set at 75% for lines/statements, 65% for
+  branches, and 55% for functions. Disposable PostgreSQL in backend CI lets
+  lifecycle and isolation tests exercise the real database. CI and coverage
+  gates remain deterministic GitHub Actions, not agent judgments.
+
+## 2026-12-15: Observe and report without write access to code
+
+[#12](https://github.com/jplane/aw-test/pull/12) added two weekday researchers:
+one for test gaps and one for API/frontend contract drift. They read trusted
+files from `main`, have no shell or edit tools or external network access, and
+can each open at most one evidence-backed issue per run via Safe Outputs.
+Humans triage the findings; no code changes are published. Both workflows were
+registered, but no researcher runs were visible when this entry was written,
+so finding quality and noise are not yet established.
+
+**Review under an integrity gate.** GH-AW's GitHub diff APIs expose PR changes
+at `none` integrity. Rather than weakening `min-integrity: approved`, the
+reviewer trial in [#13](https://github.com/jplane/aw-test/pull/13) prepared a
+bounded diff from the checked-out merge commit in a workflow step. The agent
+treated it as untrusted data and could post comments, not approve or merge.
+The trial on the PR that introduced the workflow failed before the agent
+started: the prompt wasn't on `main` yet
+([#14](https://github.com/jplane/aw-test/issues/14)). After merge, a separate
+[throwaway trial PR](https://github.com/jplane/aw-test/pull/15) elicited an
+owner-isolation finding and a missing-test finding and was closed unmerged.
+[#16](https://github.com/jplane/aw-test/pull/16) narrowed the trigger to
+same-repository drafts marked ready for review. Review freshness remained a
+follow-up for a stable GH-AW release with `require-fresh-snapshot` support.
+
+[#17](https://github.com/jplane/aw-test/pull/17) turned the GH-AW Gallery into a
+design starting point, not a copy-and-paste policy. The repository instructions
+now ask authors to document the example and its adaptations.
+[#18](https://github.com/jplane/aw-test/pull/18) mapped the factory loop in the
+README and moved setup and validation details into the development guide.
+Deployment and production feedback were explicitly outside the implemented loop.
+
+## 2026-12-15: Let a maintainer request a draft, not a merge
+
+[#19](https://github.com/jplane/aw-test/pull/19) added a Copilot code review
+pilot to the roadmap. The Stage 3 rollout in
+[#20](https://github.com/jplane/aw-test/pull/20) chose to pause the GH-AW
+reviewer so native Copilot feedback could be evaluated on its own. The old
+reviewer remains installed but manually disabled; a maintainer requests
+Copilot review manually during the pilot.
+
+**Admission and publication.** The team chose a GH-AW worker adapted from the
+Gallery's Code Improvement example, rather than delegating unrestricted
+repository edits to a coding agent. A maintainer applies `factory:ready` with
+`FACTORY_CODING_WORKER_ENABLED=true`. Admission and pre-publication checks
+require an open, unchanged, still-labeled issue with no prior worker PR for
+its branch. The agent edits in its checkout without GitHub write permissions.
+Safe Outputs can publish one draft to `main` from the issue-specific branch.
+Authorization and ownership filters, database models, and access regressions
+were separated from project application logic so the worker could help with
+backend changes without editing those controls.
+
+**Separate credentials from permissions.** The Copilot inference path uses the
+Stage 2 `COPILOT_GITHUB_TOKEN` secret. The publisher uses the workflow's
+`GITHUB_TOKEN` and depends on the repository allowing Actions to create PRs.
+Neither is the remote coding session's CLI credential. That credential could
+manage the workflow and label but got HTTP 403 on Actions variables, secret
+metadata, and workflow permissions. The maintainer confirmed the PR-creation
+setting and set the repository variable directly; no token was shared in chat
+or added to the repo. Live worker success is evidence that the workflow could
+run and publish, not that the session gained settings access.
+
+**Diagram drift.** Also in #20, the Documentation Maintenance Gallery pattern
+informed a weekly workflow limited to `README.md`. Staged Safe Outputs first
+offered a preview without publishing; before merge, this became one visible
+draft PR to `main`, with an open-PR duplicate check. It uses repository files,
+not inferred GitHub settings. No live diagram run was visible at this snapshot,
+and the README diagram still described Stage 2. A draft can correct file-based
+drift; it can't establish workflow enablement, protection rules, or CI behavior.
+
+## 2026-12-15: A failed first run changed the feature layout
+
+The first worker trial, [#21](https://github.com/jplane/aw-test/issues/21),
+looked like a copy-only UI change. The
+[agent job succeeded](https://github.com/jplane/aw-test/actions/runs/49569737616),
+but [Safe Outputs rejected the patch](https://github.com/jplane/aw-test/actions/runs/49569737616/job/152635875121).
+The app-level `App.test.tsx` asserted the old copy twice while also checking
+API token use, so keeping the suite green crossed the file boundary. No branch
+or PR was created. This was the allowlist working, not a credential failure.
+
+[#22](https://github.com/jplane/aw-test/pull/22) addressed the coupling rather
+than granting write access to `App.test.tsx`. Projects UI, scoped styles, and
+component tests moved under `frontend/src/projects/`; backend application
+logic and behavior tests moved to Projects directories as well. Protected
+integration tests now assert stable outcomes instead of exact UI copy. New
+files of the allowed types can be created inside the feature; sign-in, token
+transport, access checks, CI, and shared setup stay outside it.
+
+The worker prompt now calls for an early search for dependent tests and a
+preflight against the compiled path policy before requesting a PR. The worker
+can correct accidental edits or report a blocked path rather than publish a
+partial change. Safe Outputs still enforces the final patch independently;
+path checks can't prove that code in an allowed file preserves security
+semantics. The refactor passed application validation and pinned-handler scope
+checks. Strict compilation succeeded; the pinned Copilot CLI release date was
+checked separately because the compiler couldn't confirm the cooldown metadata.
+Diagnostic dry-run still reported five warnings reproduced against the
+unchanged worker. Local checks did not stand in for a live run.
+
+**Lesson:** design features and tests so routine changes don't require edits
+to protection code or its regressions. Co-locate behavior and its tests, keep
+security checks separate, and check both sets of dependencies before dispatch.
+
+## 2026-12-15: Retry succeeded; Stage 4 is still gated
+
+After #22 merged, reapplying `factory:ready` to #21 generated a fresh event on
+the updated `main`. The [second run](https://github.com/jplane/aw-test/actions/runs/49586396979)
+passed preflight and published [#23](https://github.com/jplane/aw-test/pull/23).
+The draft changed only the Projects component and its test and verified the
+empty-state copy for both first and later pages. Backend and frontend PR CI
+passed on the final head after maintainer approval. Earlier post-merge CI on
+#20 had also required an approval step; the exact policy behind that hold was
+not established. An absent or approval-pending check is not a pass.
+
+A maintainer promoted #23 from draft, manually requested Copilot review, and
+merged. Copilot found no actionable issues on the final head. Its
+recommendation was a comment, not a formal human approval. One successful,
+low-risk change demonstrates the path from label to merge, not review quality
+on changes that need rework or readiness for automatic merge.
+
+**Next evidence.** [#25](https://github.com/jplane/aw-test/issues/25) is the
+backend pilot (normalize project descriptions), and
+[#26](https://github.com/jplane/aw-test/issues/26) is the frontend pilot (dismiss
+an abandoned edit's save error). Both were filed without `factory:ready`; run
+them deliberately and record scope, final-head CI, review usefulness/noise,
+freshness, and any human rework. Backend CI is especially important: the worker
+runner has no PostgreSQL for database-backed tests. No automated finisher was
+demonstrated in this pilot.
+
+**Stage 4 is documented, not enabled.**
+[#24](https://github.com/jplane/aw-test/pull/24) records a conditional kickoff
+task: if pilot feedback is useful, enable and verify automatic Copilot review
+requests for eligible PRs targeting `main`, including drafts and new pushes.
+This would cover eligible PRs beyond the worker's. Agree on a narrower
+auto-merge scope, final-head checks, and independent review before enabling
+auto-merge. Keep human approval in place. Stage 5 feature delivery, deployment,
+and production monitoring have not been exercised here.
