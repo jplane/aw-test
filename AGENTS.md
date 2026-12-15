@@ -1,0 +1,31 @@
+# Repository guide
+
+## Project shape
+
+- `backend/` is a FastAPI API backed by PostgreSQL, with SQLAlchemy models,
+  Alembic migrations, and Microsoft Entra ID token validation.
+- `frontend/` is a React and TypeScript single-page app built with Vite. It
+  signs users in with Microsoft Entra ID and calls the API.
+- `.github/workflows/backend-ci.yml` and `frontend-ci.yml` run the respective
+  validation suites on pushes and pull requests.
+- `README.md` is the source of truth for local setup, environment variables,
+  and service behavior.
+
+## Working agreements
+
+- Keep changes focused and follow the existing patterns in the relevant app.
+- Never commit secrets, local `.env` files, or credentials. Frontend `VITE_`
+  variables are public and must not contain secrets.
+- Treat authentication, authorization, tenant configuration, database
+  migrations, and GitHub Actions changes as sensitive; explain their impact
+  and include focused tests where practical.
+- Use a disposable PostgreSQL database for tests that need one. Do not point
+  tests or migrations at a shared or production database.
+- Update tests and documentation when behavior or setup changes.
+
+## Before considering work done
+
+Run the relevant checks from `README.md`. For backend changes, run Ruff checks,
+format validation, Alembic checks, and pytest with a disposable test database
+when available. For frontend changes, run lint, typecheck, tests, and build.
+Report any check that could not be run and why.
