@@ -63,9 +63,17 @@ approves activation.
 the feature pilot's scope and checkpoints. **Undo:** stop dispatching feature
 work, disable the relevant workflows, or leave the feature flag off.
 
-## Operating rule
+## Operating rules
 
 The roadmap describes intended direction, not blanket authorization. Design,
 review, and enable each stage separately; verify current GitHub and workflow
 capabilities before relying on them. Keep human decisions on priorities, risk
 boundaries, stage transitions, and high-risk changes.
+
+Implement agent automation (researchers, reviewers, dispatchers, finishers,
+planners, and reporting) as [GitHub Agentic Workflows](https://github.github.com/gh-aw/)
+whenever possible, using safe outputs for any writes. Use another mechanism
+only when gh-aw cannot support the need, and record why in the pull request.
+Deterministic checks such as CI and coverage gates remain standard GitHub
+Actions, and repository settings such as rulesets and `CODEOWNERS` stay as
+configuration.

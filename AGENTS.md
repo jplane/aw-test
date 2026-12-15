@@ -22,6 +22,8 @@
 - Use a disposable PostgreSQL database for tests that need one. Do not point
   tests or migrations at a shared or production database.
 - Update tests and documentation when behavior or setup changes.
+- Build agent-driven automation as GitHub Agentic Workflows (gh-aw) whenever
+  possible; see `docs/factory/ROADMAP.md` for the exceptions.
 
 ## Before considering work done
 
