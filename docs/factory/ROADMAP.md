@@ -43,6 +43,10 @@ It opens draft pull requests with a plan and test evidence. A bounded finisher
 may address CI failures or review feedback for at most two attempts before
 handing the work back. People approve and merge every change.
 
+Pilot Copilot code review on draft PRs alongside the existing GH-AW reviewer.
+Compare useful findings, noise, cost, and review freshness. The finisher may
+address feedback within its two-attempt limit; people still approve and merge.
+
 Also add a weekly GH-AW workflow, separate from the Stage 2 Researchers, that
 compares the factory configuration with the README's factory diagram and opens
 a draft PR when they differ. It can read only files, not repository settings
@@ -60,6 +64,10 @@ merge only after required checks and independent review pass. Keep
 authentication, authorization, migrations, workflow/security changes, and
 anything outside the allowlist under human approval. Track reverts, escaped
 bugs, and stalled work.
+
+Define and enforce what counts as independent review of the final change before
+enabling auto-merge. Do not treat a clean AI review as proof of safety.
+Explicitly approve any use of Copilot approvals as a merge requirement.
 
 **Advance when:** observed outcomes meet thresholds agreed by maintainers, who
 also approve the next autonomy increase. **Undo:** disable auto-merge and return
