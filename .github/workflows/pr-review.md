@@ -3,7 +3,7 @@ description: Comment-only review of same-repository pull requests.
 intent: Give maintainers early, non-blocking review feedback on pull request changes.
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review]
+    types: [ready_for_review]
 permissions:
   contents: read
   pull-requests: read

@@ -26,6 +26,11 @@
   possible; see `docs/factory/ROADMAP.md` for the exceptions.
 - Keep GH-AW agent jobs read-only and route writes through safe outputs. Do not
   weaken integrity gates to make untrusted pull request content available.
+  To review PR changes, read the diff from the checked-out merge commit, as
+  `.github/workflows/pr-review.md` does.
+- GH-AW loads a workflow's prompt from `main`, so a new PR-triggered workflow
+  cannot run on the PR that adds it. Merge it first, then test it on a
+  separate PR.
 
 ## Before considering work done
 

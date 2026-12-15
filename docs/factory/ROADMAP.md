@@ -19,19 +19,22 @@ repository guidance.
 
 ## 2. Observe and report
 
-Add read-only GH-AW Researchers that open evidence-backed issues. People triage
-all findings and continue to write and merge code. A code-review workflow is
-not part of this stage until its inputs can be read under the public-repository
-integrity policy; PR-head content fetched at a non-default ref or explicit SHA
-can be denied even in a private repository. Do not lower integrity to enable
-review or assume a later stage resolves this constraint. The Copilot PAT path
-also requires the fine-grained [`COPILOT_GITHUB_TOKEN` Actions secret](https://github.github.com/gh-aw/reference/auth/#copilot_github_token)
-before these scheduled workflows can run.
+Add read-only GH-AW Researchers that open evidence-backed issues, and a
+comment-only PR reviewer. People triage all findings and continue to write and
+merge code. All three workflows use the fine-grained
+[`COPILOT_GITHUB_TOKEN` Actions secret](https://github.github.com/gh-aw/reference/auth/#copilot_github_token).
+
+The reviewer runs when a same-repository PR is marked ready for review; PRs
+opened as non-drafts and PRs from forks are not reviewed. It keeps
+`min-integrity: approved`: GitHub diff APIs return PR changes at `none`
+integrity, so it reads the diff from the checked-out merge commit instead. It
+can post only `COMMENT` reviews. Do not lower integrity to widen its inputs.
+When a stable GH-AW release supports `require-fresh-snapshot`, enable it so
+reviews of superseded commits are not posted.
 
 **Advance when:** people have reviewed a representative run of findings and
-judge their usefulness and noise acceptable. Any later reviewer must first pass
-a documented integrity/access check and remain comment-only. **Undo:** disable
-the individual workflows.
+judge their usefulness and noise acceptable. **Undo:** disable the individual
+workflows.
 
 ## 3. Propose changes
 
