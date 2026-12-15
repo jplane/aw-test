@@ -28,6 +28,8 @@
 ## Before considering work done
 
 Run the relevant checks from `README.md`. For backend changes, run Ruff checks,
-format validation, Alembic checks, and pytest with a disposable test database
-when available. For frontend changes, run lint, typecheck, tests, and build.
-Report any check that could not be run and why.
+format validation, Alembic checks, and `pytest --cov` with a disposable test
+database when available. For frontend changes, run lint, typecheck,
+`npm run test:coverage`, and build. Coverage must stay at or above the floors
+documented in `README.md`; do not lower them to make a change pass. Report any
+check that could not be run and why.

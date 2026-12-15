@@ -79,20 +79,26 @@ uv run --locked ruff check
 uv run --locked ruff format --check
 uv run --locked alembic check
 TEST_DATABASE_URL='postgresql+psycopg://enterprise:local-dev-only@127.0.0.1:5432/enterprise' \
-  uv run --locked pytest
+  uv run --locked pytest --cov
 ```
 
 Point `TEST_DATABASE_URL` only at a disposable PostgreSQL database migrated to
-`head`. Without it, only the PostgreSQL lifecycle test is skipped.
+`head`. Without it, only the PostgreSQL lifecycle test is skipped. `--cov`
+enforces the backend coverage floor (80%, lines and branches) configured in
+`pyproject.toml`; omit it for quick runs of individual tests.
 
 Frontend, from `frontend/`:
 
 ```sh
 npm run lint
 npm run typecheck
-npm test
+npm run test:coverage
 npm run build
 ```
+
+`npm run test:coverage` enforces the frontend floors in `vite.config.ts`
+(75% lines and statements, 65% branches, 55% functions; `src/main.tsx` is
+excluded). `npm test` runs the tests without coverage. CI enforces both floors.
 
 Separate GitHub Actions workflows run on pushes to `main` and on pull requests. The backend
 workflow provisions its own PostgreSQL service; neither workflow needs Entra
