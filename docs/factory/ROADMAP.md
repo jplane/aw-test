@@ -108,6 +108,11 @@ finisher workflows; re-enable the GH-AW reviewer if needed.
 
 ## 4. Automate bounded low-risk changes
 
+At Stage 4 kickoff, if the Stage 3 pilot shows useful feedback, enable and
+verify a branch ruleset that automatically requests Copilot code review for
+pull requests targeting `main`, including drafts and new pushes. Keep human
+approval and assess review quality before considering any merge requirement.
+
 Define a narrower allowlist for auto-merge than for draft creation. Permit eligible changes to
 merge only after required checks and independent review pass. Keep
 authentication, authorization, migrations, workflow/security changes, and
