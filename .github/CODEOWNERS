@@ -4,6 +4,8 @@
 # Authentication, authorization, and Entra configuration
 /backend/app/auth.py      @jplane
 /backend/app/config.py    @jplane
+/backend/app/project_routes.py @jplane
+/backend/tests/test_project_access.py @jplane
 /frontend/src/main.tsx    @jplane
 /frontend/public/auth-popup.html @jplane
 **/.env.example           @jplane
@@ -11,6 +13,7 @@
 # Database migrations
 /backend/migrations/      @jplane
 /backend/alembic.ini      @jplane
+/backend/app/project_model.py @jplane
 
 # Automation, workflows, and ownership rules
 /.github/                 @jplane

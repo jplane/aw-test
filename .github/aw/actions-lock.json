@@ -1,5 +1,10 @@
 {
   "entries": {
+    "astral-sh/setup-uv@v7.6.0": {
+      "repo": "astral-sh/setup-uv",
+      "version": "v7.6.0",
+      "sha": "37802adc94f370d6bfd71619e3f0bf239e1f3b78"
+    },
     "github/gh-aw-actions/setup@v1.4.8": {
       "repo": "github/gh-aw-actions/setup",
       "version": "v1.4.8",

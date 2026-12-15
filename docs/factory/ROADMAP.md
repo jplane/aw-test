@@ -43,19 +43,61 @@ It opens draft pull requests with a plan and test evidence. A bounded finisher
 may address CI failures or review feedback for at most two attempts before
 handing the work back. People approve and merge every change.
 
-Pilot Copilot code review on draft PRs alongside the existing GH-AW reviewer.
-Compare useful findings, noise, cost, and review freshness. The finisher may
-address feedback within its two-attempt limit; people still approve and merge.
+Disable the existing GH-AW reviewer during Stage 3 and pilot Copilot code review
+on draft PRs. Assess useful findings, noise, cost, and review freshness. The
+finisher may address feedback within its two-attempt limit; people still approve
+and merge.
+
+Start with the [GH-AW coding worker](../../.github/workflows/factory-coding-worker.md).
+An admin or maintainer applies `factory:ready` to an open issue with concrete
+acceptance criteria. The worker checks that the issue is still open, labeled,
+and unchanged in title and body, and that no worker PR already exists for it
+(including closed PRs). It repeats these checks just before publishing. To
+approve a revised issue, remove and reapply the label.
+
+For the pilot, the safe output can publish changes only to
+`frontend/src/Projects.tsx`, `frontend/src/Projects.test.tsx`,
+`frontend/src/style.css`, `backend/app/projects.py`, and
+`backend/tests/test_projects.py`. Authenticated project routes and ownership
+queries (`project_routes.py`), the table schema (`project_model.py`), and the
+access regressions (`test_project_access.py`) are outside the allowlist. So are
+sign-in and token validation, app and database setup, test fixtures, migrations,
+manifests, and workflow/config files. Reviewers must still watch for indirect
+effects on access or data exposure from allowed files. Work outside that scope
+goes back to a maintainer without a partial PR.
+
+Later, explore a "fuzzy allowlist" between allowing every file and a strict
+file list: a GH-AW check that interprets a proposed change's intent (for
+example, touching authorization logic inside an allowed file) and at minimum
+gives reviewers guidance. It would add to the strict allowlist, not replace it.
+
+After merging the workflow, create the `factory:ready` label and set the
+Actions variable `FACTORY_CODING_WORKER_ENABLED` to `true` for the pilot.
+Check that Actions can create PRs with its repository token. Label one fresh
+issue, inspect the resulting draft and its check evidence, and verify
+Backend CI and Frontend CI against the final PR head. GitHub may require a
+maintainer to approve Actions runs for an Actions-token-created PR; absent
+checks are not passes. Unset the variable to pause new work, and cancel any
+in-flight run if publication must stop immediately.
+
+To switch later, a GH-AW dispatcher could instead use
+[`assign-to-agent`](https://github.github.com/gh-aw/reference/copilot-cloud-agent/)
+to assign eligible issues to Copilot cloud agent. That requires a separately
+scoped assignment token and equivalent eligibility, file-scope, retry, CI, and
+human-approval safeguards; verify them before switching.
 
 Also add a weekly GH-AW workflow, separate from the Stage 2 Researchers, that
 compares the factory configuration with the README's factory diagram and opens
-a draft PR when they differ. It can read only files, not repository settings
-such as branch protection. Before enabling it, verify that its PRs trigger the
-required CI checks.
+a README-only draft PR against `main` when it finds drift. It skips runs when
+it finds an open diagram PR. The comparison uses only repository files, not
+settings such as branch protection. On the first draft, verify the required CI
+checks run against its head commit, approving the Actions runs if prompted.
+To return to previews, restore `safe-outputs.staged: true` and regenerate
+the workflow lock.
 
 **Advance when:** draft pull requests are consistently reviewable and rework is
 manageable. **Undo:** remove the dispatch label or disable the coding and
-finisher workflows.
+finisher workflows; re-enable the GH-AW reviewer if needed.
 
 ## 4. Automate bounded low-risk changes
 
