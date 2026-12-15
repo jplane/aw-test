@@ -108,7 +108,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
       </form>
       {loading ? <p role="status">Loading projects...</p> : !loadError && (
         <>
-          {projects.length === 0 && <p>No projects on this page.</p>}
+          {projects.length === 0 && <p>{page === 0 ? 'No projects yet. Create one above.' : 'No projects on this page.'}</p>}
           <ul className={styles.list} aria-label="Your projects">
             {projects.slice(0, pageSize).map((project) => (
               <li key={project.id}>
