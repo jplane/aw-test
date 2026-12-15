@@ -1,0 +1,18 @@
+# Sensitive paths require review from these owners (see docs/factory/ROADMAP.md).
+# The last matching pattern takes precedence.
+
+# Authentication, authorization, and Entra configuration
+/backend/app/auth.py      @jplane
+/backend/app/config.py    @jplane
+/frontend/src/main.tsx    @jplane
+/frontend/public/auth-popup.html @jplane
+**/.env.example           @jplane
+
+# Database migrations
+/backend/migrations/      @jplane
+/backend/alembic.ini      @jplane
+
+# Automation, workflows, and ownership rules
+/.github/                 @jplane
+/AGENTS.md                @jplane
+/docs/factory/            @jplane
