@@ -66,7 +66,7 @@ it('creates and deletes a project using the API access token', async () => {
   const user = userEvent.setup();
   open();
 
-  await screen.findByText('No projects on this page.');
+  expect(await screen.findByRole('list')).toBeEmptyDOMElement();
   await user.type(screen.getByRole('textbox', { name: 'Name' }), project.name);
   await user.click(screen.getByRole('button', { name: 'Create project' }));
   expect(await screen.findByRole('heading', { name: project.name })).toBeVisible();
@@ -80,8 +80,10 @@ it('creates and deletes a project using the API access token', async () => {
   expect(request?.body).toBe(JSON.stringify({ name: project.name, description: null }));
 
   await user.click(screen.getByRole('button', { name: 'Delete' }));
-  await screen.findByText('No projects on this page.');
-  expect(fetchMock.mock.calls[3][1]?.method).toBe('DELETE');
+  expect(await screen.findByRole('list')).toBeEmptyDOMElement();
+  const deletion = fetchMock.mock.calls[3][1];
+  expect(deletion?.method).toBe('DELETE');
+  expect(new Headers(deletion?.headers).get('Authorization')).toBe('Bearer api-token');
 });
 
 it('offers interactive recovery when the API rejects the session', async () => {

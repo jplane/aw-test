@@ -7,6 +7,9 @@
 /backend/app/project_routes.py @jplane
 /backend/tests/test_project_access.py @jplane
 /frontend/src/main.tsx    @jplane
+/frontend/src/App.tsx     @jplane
+/frontend/src/App.test.tsx @jplane
+/frontend/src/api.ts      @jplane
 /frontend/public/auth-popup.html @jplane
 **/.env.example           @jplane
 

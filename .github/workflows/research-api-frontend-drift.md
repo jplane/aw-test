@@ -34,8 +34,9 @@ safe-outputs:
 # API/Frontend Contract Researcher
 
 Compare the trusted default-branch backend project API with the frontend's API
-calls, types, and handling. Start with `backend/app/projects.py`,
-`frontend/src/api.ts`, `frontend/src/Projects.tsx`, and the corresponding tests;
+calls, types, and handling. Start with `backend/app/projects/__init__.py`,
+`backend/app/project_routes.py`, `frontend/src/api.ts`,
+`frontend/src/projects/Projects.tsx`, and the corresponding tests;
 read additional files only when needed to confirm a candidate. For each file,
 call `get_file_contents` with `owner: jplane`, `repo: aw-test`, `ref: main`, and
 its repository-relative `path`; do not fetch PR refs or use another read path.

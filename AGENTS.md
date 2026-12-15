@@ -36,6 +36,24 @@
   cannot run on the PR that adds it. Merge it first, then test it on a
   separate PR.
 
+## Design features for bounded agent changes
+
+- Keep routine changes and their tests inside one feature boundary. For
+  Projects, use `frontend/src/projects/` for UI, CSS modules and component
+  tests, `backend/app/projects/` for application logic, and
+  `backend/tests/projects/` for behavior tests. Follow this layout for new
+  features; new directories do not automatically grant worker access.
+- Pass narrow operations into features. Keep credentials, sign-in, token
+  handling, ownership filters, database models, shared fixtures and security
+  regressions outside worker-editable directories. Never move a sensitive
+  responsibility or its tests into a feature just to make a change fit.
+- Assert copy, styling and feature behavior in feature tests. In protected
+  integration tests, assert stable outcomes such as request authorization,
+  tenant isolation and returned data, not incidental UI wording.
+- Before dispatch, check which tests depend on the proposed change. If the
+  boundary must change, have a maintainer review the layout, CODEOWNERS,
+  worker policy and regression coverage together before enabling access.
+
 ## Before considering work done
 
 Run the relevant checks from `docs/DEVELOPMENT.md`. For backend changes, run

@@ -55,16 +55,23 @@ and unchanged in title and body, and that no worker PR already exists for it
 (including closed PRs). It repeats these checks just before publishing. To
 approve a revised issue, remove and reapply the label.
 
-For the pilot, the safe output can publish changes only to
-`frontend/src/Projects.tsx`, `frontend/src/Projects.test.tsx`,
-`frontend/src/style.css`, `backend/app/projects.py`, and
-`backend/tests/test_projects.py`. Authenticated project routes and ownership
+The pilot scopes drafts by feature, not individual files. Projects UI,
+component tests and CSS modules (`.ts`, `.tsx`, `.module.css`) live under
+`frontend/src/projects/`, Python application logic under `backend/app/projects/`,
+and behavior tests (`test_*.py`) under `backend/tests/projects/`. Follow the
+[feature boundary guidance](../../AGENTS.md#design-features-for-bounded-agent-changes)
+when adding code or tests. Authenticated project routes and ownership
 queries (`project_routes.py`), the table schema (`project_model.py`), and the
 access regressions (`test_project_access.py`) are outside the allowlist. So are
 sign-in and token validation, app and database setup, test fixtures, migrations,
 manifests, and workflow/config files. Reviewers must still watch for indirect
 effects on access or data exposure from allowed files. Work outside that scope
-goes back to a maintainer without a partial PR.
+goes back to a maintainer without a partial PR. Before requesting a draft,
+the worker runs `python3 .github/aw/check_worker_scope.py` against the checked-out
+`origin/main` policy, corrects accidental edits, or reports the blocked paths
+via `report_incomplete` in the run. This feedback does not replace the
+independent Safe Outputs check at publication. After recompiling a policy change,
+run `python3 -m unittest discover -s .github/aw` to check the generated rules.
 
 Later, explore a "fuzzy allowlist" between allowing every file and a strict
 file list: a GH-AW check that interprets a proposed change's intent (for
@@ -101,7 +108,7 @@ finisher workflows; re-enable the GH-AW reviewer if needed.
 
 ## 4. Automate bounded low-risk changes
 
-Define an explicit allowlist of low-risk work and permit eligible changes to
+Define a narrower allowlist for auto-merge than for draft creation. Permit eligible changes to
 merge only after required checks and independent review pass. Keep
 authentication, authorization, migrations, workflow/security changes, and
 anything outside the allowlist under human approval. Track reverts, escaped

@@ -6,7 +6,7 @@ from fastapi import Query
 from pydantic import BaseModel, ConfigDict, StringConstraints
 from sqlalchemy.sql import ColumnElement
 
-from .project_model import Project
+from ..project_model import Project
 
 ProjectLimit = Annotated[int, Query(ge=1, le=100)]
 ProjectOffset = Annotated[int, Query(ge=0, le=2_147_483_647)]
