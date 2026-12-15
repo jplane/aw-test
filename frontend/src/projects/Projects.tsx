@@ -103,7 +103,10 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           <label>Name <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label>Description <textarea maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           <button disabled={!name.trim()} type="submit">{editId ? 'Save changes' : 'Create project'}</button>
-          {editId && <button type="button" onClick={resetForm}>Cancel</button>}
+          {editId && <button type="button" onClick={() => {
+            setWriteError(undefined);
+            resetForm();
+          }}>Cancel</button>}
         </fieldset>
       </form>
       {loading ? <p role="status">Loading projects...</p> : !loadError && (
