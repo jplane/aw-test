@@ -94,6 +94,6 @@ npm test
 npm run build
 ```
 
-Separate GitHub Actions workflows run on pushes and pull requests. The backend
+Separate GitHub Actions workflows run on pushes to `main` and on pull requests. The backend
 workflow provisions its own PostgreSQL service; neither workflow needs Entra
 credentials or deploys anything.

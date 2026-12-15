@@ -7,7 +7,7 @@
 - `frontend/` is a React and TypeScript single-page app built with Vite. It
   signs users in with Microsoft Entra ID and calls the API.
 - `.github/workflows/backend-ci.yml` and `frontend-ci.yml` run the respective
-  validation suites on pushes and pull requests.
+  validation suites on pushes to `main` and on pull requests.
 - `README.md` is the source of truth for local setup, environment variables,
   and service behavior.
 
