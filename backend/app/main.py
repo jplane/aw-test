@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from .auth import CurrentIdentity, Identity, TokenVerifier
 from .config import Settings
 from .db import DbSession
-from .projects import router
+from .project_routes import router
 
 logger = logging.getLogger(__name__)
 

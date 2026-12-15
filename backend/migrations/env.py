@@ -2,7 +2,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from app.config import DatabaseSettings
-from app.projects import Base
+from app.project_model import Base
 
 database_url = DatabaseSettings().database_url
 

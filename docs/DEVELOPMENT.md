@@ -93,10 +93,10 @@ TEST_DATABASE_URL='postgresql+psycopg://enterprise:local-dev-only@127.0.0.1:5432
 ```
 
 Point `TEST_DATABASE_URL` only at a disposable PostgreSQL database migrated to
-`head`. Without it, only the PostgreSQL lifecycle test is skipped. `--cov`
-enforces the backend coverage floor (80%, lines and branches) configured in
-[`backend/pyproject.toml`](../backend/pyproject.toml); omit it for quick runs of
-individual tests.
+`head`. Without it, the PostgreSQL lifecycle and owner-isolation cases are
+skipped. `--cov` enforces the backend coverage floor (80%, lines and branches)
+configured in [`backend/pyproject.toml`](../backend/pyproject.toml); omit it for
+quick runs of individual tests.
 
 Frontend, from `frontend/`:
 
