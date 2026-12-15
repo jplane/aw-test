@@ -24,6 +24,9 @@
 - Update tests and documentation when behavior or setup changes.
 - Build agent-driven automation as GitHub Agentic Workflows (gh-aw) whenever
   possible; see `docs/factory/ROADMAP.md` for the exceptions.
+- Before designing or implementing a GH-AW workflow, check the
+  [GH-AW Gallery](https://github.github.com/gh-aw/gallery/) for a suitable
+  starting point. Follow `.github/aw/instructions.md` when adapting examples.
 - Keep GH-AW agent jobs read-only and route writes through safe outputs. Do not
   weaken integrity gates to make untrusted pull request content available.
   To review PR changes, read the diff from the checked-out merge commit, as
