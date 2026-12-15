@@ -91,6 +91,11 @@ def create_project(
     return project
 
 
+@router.get("/count")
+def count_projects(owner: CurrentIdentity, session: DbSession) -> dict[str, int]:
+    return {"count": session.scalar(select(func.count()).select_from(Project)) or 0}
+
+
 @router.get("/{project_id}", response_model=ProjectOutput)
 def get_project(
     project_id: UUID, owner: CurrentIdentity, session: DbSession
