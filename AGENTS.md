@@ -8,8 +8,9 @@
   signs users in with Microsoft Entra ID and calls the API.
 - `.github/workflows/backend-ci.yml` and `frontend-ci.yml` run the respective
   validation suites on pushes to `main` and on pull requests.
-- `README.md` is the source of truth for local setup, environment variables,
-  and service behavior.
+- `README.md` introduces the sample app and software factory.
+  `docs/DEVELOPMENT.md` covers local setup, environment variables, service
+  behavior, and troubleshooting.
 
 ## Working agreements
 
@@ -37,9 +38,9 @@
 
 ## Before considering work done
 
-Run the relevant checks from `README.md`. For backend changes, run Ruff checks,
-format validation, Alembic checks, and `pytest --cov` with a disposable test
-database when available. For frontend changes, run lint, typecheck,
-`npm run test:coverage`, and build. Coverage must stay at or above the floors
-documented in `README.md`; do not lower them to make a change pass. Report any
-check that could not be run and why.
+Run the relevant checks from `docs/DEVELOPMENT.md`. For backend changes, run
+Ruff checks, format validation, Alembic checks, and `pytest --cov` with a
+disposable test database when available. For frontend changes, run lint,
+typecheck, `npm run test:coverage`, and build. Coverage must stay at or above
+the floors documented in `docs/DEVELOPMENT.md`; do not lower them to make a
+change pass. Report any check that could not be run and why.
