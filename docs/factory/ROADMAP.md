@@ -43,6 +43,12 @@ It opens draft pull requests with a plan and test evidence. A bounded finisher
 may address CI failures or review feedback for at most two attempts before
 handing the work back. People approve and merge every change.
 
+Also add a weekly GH-AW workflow, separate from the Stage 2 Researchers, that
+compares the factory configuration with the README's factory diagram and opens
+a draft PR when they differ. It can read only files, not repository settings
+such as branch protection. Before enabling it, verify that its PRs trigger the
+required CI checks.
+
 **Advance when:** draft pull requests are consistently reviewable and rework is
 manageable. **Undo:** remove the dispatch label or disable the coding and
 finisher workflows.
