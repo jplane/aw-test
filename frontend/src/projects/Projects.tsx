@@ -27,6 +27,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
   const [loadError, setLoadError] = useState<{ cause: unknown }>();
   const [writeError, setWriteError] = useState<{ cause: unknown; sessionRevision: number }>();
   const [saving, setSaving] = useState(false);
+  const [savePending, setSavePending] = useState(false);
   const [editId, setEditId] = useState<string>();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -54,6 +55,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
+    setSavePending(true);
     setWriteError(undefined);
     try {
       await api.save({ name: name.trim(), description: description.trim() || null }, editId);
@@ -64,6 +66,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
       setWriteError({ cause, sessionRevision });
     } finally {
       setSaving(false);
+      setSavePending(false);
     }
   }
 
@@ -102,7 +105,9 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           <legend>{editId ? 'Edit project' : 'New project'}</legend>
           <label>Name <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label>Description <textarea maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-          <button disabled={!name.trim()} type="submit">{editId ? 'Save changes' : 'Create project'}</button>
+          <button disabled={!name.trim()} type="submit">
+            {savePending ? (editId ? 'Saving...' : 'Creating...') : (editId ? 'Save changes' : 'Create project')}
+          </button>
           {editId && <button type="button" onClick={() => {
             setWriteError(undefined);
             resetForm();
