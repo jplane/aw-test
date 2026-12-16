@@ -163,6 +163,35 @@ it('shows the empty state once the first page loads', async () => {
 
   expect(screen.queryByText('No projects yet. Create one above.')).not.toBeInTheDocument();
   expect(await screen.findByText('No projects yet. Create one above.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 1: 0 projects shown.');
+});
+
+it('counts only visible projects and updates the indicator when navigating', async () => {
+  const projects = Array.from({ length: 26 }, (_, index) => ({
+    id: `project-${index}`,
+    name: `Project ${index}`,
+    description: null,
+    created_at: '',
+    updated_at: '',
+  }));
+  const api = {
+    list: vi.fn((offset: number) => Promise.resolve(offset === 0 ? projects : projects.slice(25))),
+    save: vi.fn(),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  expect(await screen.findByText('Page 1: 25 projects shown.')).toHaveRole('status');
+  expect(screen.queryByRole('heading', { name: 'Project 25' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(await screen.findByText('Page 2: 1 project shown.')).toHaveRole('status');
+  await user.click(screen.getByRole('button', { name: 'Previous' }));
+  expect(await screen.findByText('Page 1: 25 projects shown.')).toHaveRole('status');
+  expect(api.list).toHaveBeenCalledWith(25, 26, expect.any(AbortSignal));
 });
 
 it('keeps the later-page empty state on an empty page', async () => {
@@ -187,4 +216,30 @@ it('keeps the later-page empty state on an empty page', async () => {
   await userEvent.setup().click(await screen.findByRole('button', { name: 'Next' }));
 
   expect(await screen.findByText('No projects on this page.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 2: 0 projects shown.');
+});
+
+it('does not announce an old count while loading or after a list failure', async () => {
+  const projects = Array.from({ length: 26 }, (_, index) => ({
+    id: `project-${index}`, name: `Project ${index}`, description: null, created_at: '', updated_at: '',
+  }));
+  let rejectPage: (reason: Error) => void = () => {};
+  const api = {
+    list: vi.fn((offset: number) => offset === 0 ? Promise.resolve(projects) : new Promise<typeof projects>((_, reject) => {
+      rejectPage = reject;
+    })),
+    save: vi.fn(),
+    remove: vi.fn(),
+  };
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Next' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Loading projects...');
+  expect(screen.queryByText(/projects shown/)).not.toBeInTheDocument();
+  rejectPage(new Error('List failed'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The request failed.');
+  expect(screen.queryByText(/projects shown/)).not.toBeInTheDocument();
 });
