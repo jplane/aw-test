@@ -116,7 +116,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
             {projects.slice(0, pageSize).map((project) => (
               <li key={project.id}>
                 <h2>{project.name}</h2>
-                {project.description && <p>{project.description}</p>}
+                {project.description && <p className={styles.description}>{project.description}</p>}
                 <button disabled={saving || authBusy || expired} onClick={() => {
                   setWriteError(undefined);
                   setEditId(project.id);
