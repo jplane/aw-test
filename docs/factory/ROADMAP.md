@@ -130,6 +130,28 @@ Explicitly approve any use of Copilot approvals as a merge requirement.
 also approve the next autonomy increase. **Undo:** disable auto-merge and return
 to human approval.
 
+### Post-Stage 4 follow-up: CI approval for worker PRs
+
+PRs created or updated with `GITHUB_TOKEN` trigger PR workflows in an
+approval-required state, regardless of draft status. Maintainers currently
+approve CI execution separately from deciding whether to merge. After Stage 4,
+revisit that friction and choose among:
+
+- Keep manual workflow approval: no additional credentials, but a maintainer
+  must authorize CI execution.
+- Publish through a dedicated GitHub App: preferred if automatic CI startup is
+  needed, with repository-scoped permissions and short-lived installation
+  tokens confined to Safe Outputs. Requires app setup and credential management.
+- Publish through a dedicated fine-grained PAT: less setup, but tied to a user
+  account and token expiry/rotation. Do not reuse the Copilot inference token.
+
+These are deferred options, not approval to change credentials or merge policy.
+Keep agent jobs read-only and preserve Safe Outputs checks. Changing draft
+status or first-time-contributor settings does not remove this token-specific
+gate; do not switch to privileged `pull_request_target` execution to bypass it.
+See [GitHub's token-trigger behavior](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
+and [GH-AW publisher credentials](https://github.github.com/gh-aw/reference/safe-outputs-pull-requests/).
+
 ## 5. Deliver small-to-medium features
 
 Accept bounded feature work from a human-approved spec with acceptance
