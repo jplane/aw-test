@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { Projects } from './Projects';
+import styles from './Projects.module.css';
 
 afterEach(cleanup);
 
@@ -35,6 +36,27 @@ it('clears a failed edit and its save error when Cancel abandons the edit', asyn
   expect(api.save).toHaveBeenCalledTimes(1);
   expect(api.remove).not.toHaveBeenCalled();
   expect(api.list).toHaveBeenCalledTimes(1);
+});
+
+it('renders saved description line breaks in the project list', async () => {
+  const project = {
+    id: 'project-1',
+    name: 'Alpha',
+    description: 'First line\nSecond line',
+    created_at: '',
+    updated_at: '',
+  };
+  const api = { list: vi.fn().mockResolvedValue([project]), save: vi.fn(), remove: vi.fn() };
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  const description = await screen.findByText(/First line/);
+  expect(description.tagName).toBe('P');
+  expect(description).toHaveTextContent('First line');
+  expect(description.textContent).toBe('First line\nSecond line');
+  expect(description).toHaveClass(styles.description);
 });
 
 it('shows the empty state once the first page loads', async () => {
