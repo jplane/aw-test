@@ -7,6 +7,101 @@ import styles from './Projects.module.css';
 
 afterEach(cleanup);
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+it('shows Creating... while a new project save is pending and restores the idle label after success', async () => {
+  const save = deferred<unknown>();
+  const api = {
+    list: vi.fn().mockResolvedValue([]),
+    save: vi.fn().mockReturnValue(save.promise),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.type(await screen.findByLabelText('Name'), 'Alpha');
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+
+  const pending = await screen.findByRole('button', { name: 'Creating...' });
+  expect(pending).toBeDisabled();
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  expect(screen.getByLabelText('Description')).toBeDisabled();
+
+  save.resolve({});
+
+  expect(await screen.findByRole('button', { name: 'Create project' })).toBeDisabled();
+  expect(screen.getByLabelText('Name')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Creating...' })).not.toBeInTheDocument();
+});
+
+it('shows Saving... while an edit is pending and keeps values after a failed save', async () => {
+  const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
+  const save = deferred<unknown>();
+  const api = {
+    list: vi.fn().mockResolvedValue([project]),
+    save: vi.fn().mockReturnValue(save.promise),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  await user.type(screen.getByLabelText('Name'), ' edited');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+  expect(await screen.findByRole('button', { name: 'Saving...' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+
+  save.reject(new ApiError(500));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The request failed. Please try again.');
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  expect(screen.getByLabelText('Name')).toHaveValue('Alpha edited');
+  expect(screen.getByLabelText('Name')).toBeEnabled();
+});
+
+it('re-enables create after a failed save so the user can retry', async () => {
+  const first = deferred<unknown>();
+  const api = {
+    list: vi.fn().mockResolvedValue([]),
+    save: vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce({}),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.type(await screen.findByLabelText('Name'), 'Alpha');
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+  expect(await screen.findByRole('button', { name: 'Creating...' })).toBeDisabled();
+
+  first.reject(new ApiError(500));
+
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create project' })).toBeEnabled();
+  expect(screen.getByLabelText('Name')).toHaveValue('Alpha');
+
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+  expect(api.save).toHaveBeenCalledTimes(2);
+});
+
 it('clears a failed edit and its save error when Cancel abandons the edit', async () => {
   const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
   const api = {
