@@ -1,6 +1,11 @@
 import os
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import delete
+
+from app.project_model import Project
 
 PROJECTS = "/api/v1/projects"
 pytestmark = pytest.mark.skipif(
@@ -34,3 +39,42 @@ def test_project_lifecycle(client, issue_token):
     finally:
         assert client.delete(url, headers=owner).status_code == 204
     assert client.get(url, headers=owner).status_code == 404
+
+
+def test_project_listing_pages_newest_first(client, issue_token, settings):
+    owner_id = uuid4()
+    owner = {"Authorization": f"Bearer {issue_token(oid=str(owner_id))}"}
+    # Insert the lower id first so insertion order cannot mask a missing id tie-break.
+    low_id, high_id = sorted([uuid4(), uuid4()])
+    newest_id = uuid4()
+    shared = datetime(2024, 1, 1, tzinfo=UTC)
+    with client.app.state.session_factory() as session:
+        for project_id, name, created_at in [
+            (low_id, "Tied low", shared),
+            (high_id, "Tied high", shared),
+            (newest_id, "Newest", shared + timedelta(days=1)),
+        ]:
+            session.add(
+                Project(
+                    id=project_id,
+                    owner_tenant_id=settings.entra_tenant_id,
+                    owner_object_id=owner_id,
+                    name=name,
+                    created_at=created_at,
+                )
+            )
+        session.commit()
+
+    def listed_ids(query=""):
+        response = client.get(f"{PROJECTS}{query}", headers=owner)
+        assert response.status_code == 200
+        return [project["id"] for project in response.json()]
+
+    try:
+        assert listed_ids() == [str(newest_id), str(high_id), str(low_id)]
+        assert listed_ids("?limit=2") == [str(newest_id), str(high_id)]
+        assert listed_ids("?offset=2&limit=2") == [str(low_id)]
+    finally:
+        with client.app.state.session_factory() as session:
+            session.execute(delete(Project).where(Project.owner_object_id == owner_id))
+            session.commit()
