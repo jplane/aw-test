@@ -23,10 +23,12 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [loadedFor, setLoadedFor] = useState<{ api: typeof api; page: number; revision: number; sessionRevision: number }>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ cause: unknown }>();
   const [writeError, setWriteError] = useState<{ cause: unknown; sessionRevision: number }>();
   const [saving, setSaving] = useState(false);
+  const [savePending, setSavePending] = useState(false);
   const [editId, setEditId] = useState<string>();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -36,7 +38,10 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
     setLoading(true);
     setLoadError(undefined);
     api.list(page * pageSize, pageSize + 1, controller.signal).then((entries) => {
-      if (!controller.signal.aborted) setProjects(entries);
+      if (!controller.signal.aborted) {
+        setProjects(entries);
+        setLoadedFor({ api, page, revision, sessionRevision });
+      }
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) setLoadError({ cause });
     }).finally(() => {
@@ -54,6 +59,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
+    setSavePending(true);
     setWriteError(undefined);
     try {
       await api.save({ name: name.trim(), description: description.trim() || null }, editId);
@@ -64,6 +70,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
       setWriteError({ cause, sessionRevision });
     } finally {
       setSaving(false);
+      setSavePending(false);
     }
   }
 
@@ -84,6 +91,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
   }
 
   const currentWriteError = writeError?.sessionRevision === sessionRevision ? writeError : undefined;
+  const visibleCount = Math.min(projects.length, pageSize);
   const error = currentWriteError ?? loadError;
   const expired = error && (
     (error.cause instanceof ApiError && error.cause.status === 401)
@@ -102,7 +110,9 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           <legend>{editId ? 'Edit project' : 'New project'}</legend>
           <label>Name <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label>Description <textarea maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-          <button disabled={!name.trim()} type="submit">{editId ? 'Save changes' : 'Create project'}</button>
+          <button disabled={!name.trim()} type="submit">
+            {savePending ? (editId ? 'Saving...' : 'Creating...') : (editId ? 'Save changes' : 'Create project')}
+          </button>
           {editId && <button type="button" onClick={() => {
             setWriteError(undefined);
             resetForm();
@@ -115,6 +125,10 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
       </form>
       {loading ? <p role="status">Loading projects...</p> : !loadError && (
         <>
+          {loadedFor?.api === api && loadedFor.page === page && loadedFor.revision === revision
+            && loadedFor.sessionRevision === sessionRevision && (
+            <p role="status">Page {page + 1}: {visibleCount} {visibleCount === 1 ? 'project' : 'projects'} shown.</p>
+          )}
           {projects.length === 0 && <p>{page === 0 ? 'No projects yet. Create one above.' : 'No projects on this page.'}</p>}
           <ul className={styles.list} aria-label="Your projects">
             {projects.slice(0, pageSize).map((project) => (

@@ -79,6 +79,101 @@ it('keeps clear disabled during authentication and session recovery', async () =
   expect(api.remove).not.toHaveBeenCalled();
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+it('shows Creating... while a new project save is pending and restores the idle label after success', async () => {
+  const save = deferred<unknown>();
+  const api = {
+    list: vi.fn().mockResolvedValue([]),
+    save: vi.fn().mockReturnValue(save.promise),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.type(await screen.findByLabelText('Name'), 'Alpha');
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+
+  const pending = await screen.findByRole('button', { name: 'Creating...' });
+  expect(pending).toBeDisabled();
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  expect(screen.getByLabelText('Description')).toBeDisabled();
+
+  save.resolve({});
+
+  expect(await screen.findByRole('button', { name: 'Create project' })).toBeDisabled();
+  expect(screen.getByLabelText('Name')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Creating...' })).not.toBeInTheDocument();
+});
+
+it('shows Saving... while an edit is pending and keeps values after a failed save', async () => {
+  const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
+  const save = deferred<unknown>();
+  const api = {
+    list: vi.fn().mockResolvedValue([project]),
+    save: vi.fn().mockReturnValue(save.promise),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  await user.type(screen.getByLabelText('Name'), ' edited');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+  expect(await screen.findByRole('button', { name: 'Saving...' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+
+  save.reject(new ApiError(500));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The request failed. Please try again.');
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  expect(screen.getByLabelText('Name')).toHaveValue('Alpha edited');
+  expect(screen.getByLabelText('Name')).toBeEnabled();
+});
+
+it('re-enables create after a failed save so the user can retry', async () => {
+  const first = deferred<unknown>();
+  const api = {
+    list: vi.fn().mockResolvedValue([]),
+    save: vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce({}),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.type(await screen.findByLabelText('Name'), 'Alpha');
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+  expect(await screen.findByRole('button', { name: 'Creating...' })).toBeDisabled();
+
+  first.reject(new ApiError(500));
+
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create project' })).toBeEnabled();
+  expect(screen.getByLabelText('Name')).toHaveValue('Alpha');
+
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+  expect(api.save).toHaveBeenCalledTimes(2);
+});
+
 it('clears a failed edit and its save error when Cancel abandons the edit', async () => {
   const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
   const api = {
@@ -140,6 +235,35 @@ it('shows the empty state once the first page loads', async () => {
 
   expect(screen.queryByText('No projects yet. Create one above.')).not.toBeInTheDocument();
   expect(await screen.findByText('No projects yet. Create one above.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 1: 0 projects shown.');
+});
+
+it('counts only visible projects and updates the indicator when navigating', async () => {
+  const projects = Array.from({ length: 26 }, (_, index) => ({
+    id: `project-${index}`,
+    name: `Project ${index}`,
+    description: null,
+    created_at: '',
+    updated_at: '',
+  }));
+  const api = {
+    list: vi.fn((offset: number) => Promise.resolve(offset === 0 ? projects : projects.slice(25))),
+    save: vi.fn(),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  expect(await screen.findByText('Page 1: 25 projects shown.')).toHaveRole('status');
+  expect(screen.queryByRole('heading', { name: 'Project 25' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(await screen.findByText('Page 2: 1 project shown.')).toHaveRole('status');
+  await user.click(screen.getByRole('button', { name: 'Previous' }));
+  expect(await screen.findByText('Page 1: 25 projects shown.')).toHaveRole('status');
+  expect(api.list).toHaveBeenCalledWith(25, 26, expect.any(AbortSignal));
 });
 
 it('keeps the later-page empty state on an empty page', async () => {
@@ -164,4 +288,30 @@ it('keeps the later-page empty state on an empty page', async () => {
   await userEvent.setup().click(await screen.findByRole('button', { name: 'Next' }));
 
   expect(await screen.findByText('No projects on this page.')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Page 2: 0 projects shown.');
+});
+
+it('does not announce an old count while loading or after a list failure', async () => {
+  const projects = Array.from({ length: 26 }, (_, index) => ({
+    id: `project-${index}`, name: `Project ${index}`, description: null, created_at: '', updated_at: '',
+  }));
+  let rejectPage: (reason: Error) => void = () => {};
+  const api = {
+    list: vi.fn((offset: number) => offset === 0 ? Promise.resolve(projects) : new Promise<typeof projects>((_, reject) => {
+      rejectPage = reject;
+    })),
+    save: vi.fn(),
+    remove: vi.fn(),
+  };
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Next' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Loading projects...');
+  expect(screen.queryByText(/projects shown/)).not.toBeInTheDocument();
+  rejectPage(new Error('List failed'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The request failed.');
+  expect(screen.queryByText(/projects shown/)).not.toBeInTheDocument();
 });
