@@ -107,6 +107,10 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
             setWriteError(undefined);
             resetForm();
           }}>Cancel</button>}
+          {!editId && (name || description) && <button type="button" onClick={() => {
+            setWriteError(undefined);
+            resetForm();
+          }}>Clear form</button>}
         </fieldset>
       </form>
       {loading ? <p role="status">Loading projects...</p> : !loadError && (

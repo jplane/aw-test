@@ -7,6 +7,78 @@ import styles from './Projects.module.css';
 
 afterEach(cleanup);
 
+it('clears entered and whitespace-only values without making requests', async () => {
+  const api = { list: vi.fn().mockResolvedValue([]), save: vi.fn(), remove: vi.fn() };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await screen.findByText('No projects yet. Create one above.');
+  expect(screen.queryByRole('button', { name: 'Clear form' })).not.toBeInTheDocument();
+  await user.type(screen.getByLabelText('Name'), '   ');
+  await user.type(screen.getByLabelText('Description'), 'Draft description');
+  await user.click(screen.getByRole('button', { name: 'Clear form' }));
+
+  expect(screen.getByRole('form', { name: 'New project' })).toBeVisible();
+  expect(screen.getByLabelText('Name')).toHaveValue('');
+  expect(screen.getByLabelText('Description')).toHaveValue('');
+  expect(screen.queryByRole('button', { name: 'Clear form' })).not.toBeInTheDocument();
+  expect(api.save).not.toHaveBeenCalled();
+  expect(api.remove).not.toHaveBeenCalled();
+  expect(api.list).toHaveBeenCalledTimes(1);
+});
+
+it('clears a failed create without clearing a load error or making additional requests', async () => {
+  const api = {
+    list: vi.fn().mockRejectedValue(new ApiError(403)),
+    save: vi.fn().mockRejectedValue(new ApiError(500)),
+    remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your account does not have permission');
+  await user.type(screen.getByLabelText('Name'), 'Draft');
+  await user.type(screen.getByLabelText('Description'), 'Details');
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The request failed. Please try again.');
+  await user.click(screen.getByRole('button', { name: 'Clear form' }));
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Your account does not have permission');
+  expect(screen.getByRole('form', { name: 'New project' })).toBeVisible();
+  expect(screen.getByLabelText('Name')).toHaveValue('');
+  expect(screen.getByLabelText('Description')).toHaveValue('');
+  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(api.remove).not.toHaveBeenCalled();
+  expect(api.list).toHaveBeenCalledTimes(1);
+});
+
+it('keeps clear disabled during authentication and session recovery', async () => {
+  const api = { list: vi.fn().mockResolvedValue([]), save: vi.fn().mockRejectedValue(new ApiError(401)), remove: vi.fn() };
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+  await screen.findByText('No projects yet. Create one above.');
+  await user.type(screen.getByLabelText('Name'), 'Draft');
+  rerender(<Projects api={api} reconnect={vi.fn()} authBusy interactionRequired={() => false} sessionRevision={0} />);
+  expect(screen.getByRole('button', { name: 'Clear form' })).toBeDisabled();
+  rerender(<Projects api={api} reconnect={vi.fn()} authBusy={false} interactionRequired={() => false} sessionRevision={0} />);
+  await user.click(screen.getByRole('button', { name: 'Create project' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your session needs attention.');
+  expect(screen.getByRole('button', { name: 'Clear form' })).toBeDisabled();
+  expect(screen.getByLabelText('Name')).toHaveValue('Draft');
+  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(api.list).toHaveBeenCalledTimes(1);
+  expect(api.remove).not.toHaveBeenCalled();
+});
+
 it('clears a failed edit and its save error when Cancel abandons the edit', async () => {
   const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
   const api = {
