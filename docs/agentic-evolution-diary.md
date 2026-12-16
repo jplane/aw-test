@@ -150,20 +150,24 @@ recommendation was a comment, not a formal human approval. One successful,
 low-risk change demonstrates the path from label to merge, not review quality
 on changes that need rework or readiness for automatic merge.
 
-**Next evidence.** [#25](https://github.com/jplane/aw-test/issues/25) is the
-backend pilot (normalize project descriptions), and
-[#26](https://github.com/jplane/aw-test/issues/26) is the frontend pilot (dismiss
-an abandoned edit's save error). Both were filed without `factory:ready`; run
-them deliberately and record scope, final-head CI, review usefulness/noise,
-freshness, and any human rework. Backend CI is especially important: the worker
-runner has no PostgreSQL for database-backed tests. No automated finisher was
-demonstrated in this pilot.
+## 2026-12-16: Start Stage 4 with automatic review, not auto-merge
 
-**Stage 4 is documented, not enabled.**
-[#24](https://github.com/jplane/aw-test/pull/24) records a conditional kickoff
-task: if pilot feedback is useful, enable and verify automatic Copilot review
-requests for eligible PRs targeting `main`, including drafts and new pushes.
-This would cover eligible PRs beyond the worker's. Agree on a narrower
-auto-merge scope, final-head checks, and independent review before enabling
-auto-merge. Keep human approval in place. Stage 5 feature delivery, deployment,
-and production monitoring have not been exercised here.
+The Stage 3 follow-up pilots [#28](https://github.com/jplane/aw-test/pull/28)
+and [#29](https://github.com/jplane/aw-test/pull/29) merged with Backend CI
+and Frontend CI passing. Copilot reported no actionable issues on #29; its
+review of #28 failed. Maintainers treated the failure as transient for this
+review-only rollout, though that cause has not been independently verified.
+
+Maintainers enabled the active repository ruleset
+[Stage 4: automatic Copilot reviews for main](https://github.com/jplane/aw-test/rules/29688429).
+It targets `main` and requests Copilot reviews for drafts and new pushes, as
+well as new pull requests. The effective branch rule was verified through the
+GitHub API. This requests reviews; it does not enable auto-merge.
+
+Merges remain manual. `main` still requires Backend CI and Frontend CI, but
+requires zero approving reviews; this rollout did not change that setting.
+Automatic review execution, freshness, usefulness, and noise remain to be
+observed on subsequent pull requests. Before enabling auto-merge, maintainers
+must still define a narrower eligible-change scope, final-head checks, and
+what counts as independent review. Stage 5 feature delivery, deployment, and
+production monitoring have not been exercised here.

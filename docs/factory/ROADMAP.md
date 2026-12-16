@@ -110,8 +110,11 @@ finisher workflows; re-enable the GH-AW reviewer if needed.
 
 At Stage 4 kickoff, if the Stage 3 pilot shows useful feedback, enable and
 verify a branch ruleset that automatically requests Copilot code review for
-pull requests targeting `main`, including drafts and new pushes. Keep human
-approval and assess review quality before considering any merge requirement.
+pull requests targeting `main`, including drafts and new pushes. Keep merge
+decisions manual; do not enable auto-merge during the initial rollout. The
+current `main` protection requires CI checks but zero approving reviews; this
+rollout does not add an approval requirement. Assess review quality before
+considering any merge requirement.
 
 Define a narrower allowlist for auto-merge than for draft creation. Permit eligible changes to
 merge only after required checks and independent review pass. Keep
