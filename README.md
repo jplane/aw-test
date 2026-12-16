@@ -18,7 +18,7 @@ flowchart TD
     Intent["Intent · manual<br/>Maintainers set goals and scope"]
     Signals["Signals · manual and agent-assisted<br/>People report bugs and requests;<br/>weekday GH-AW researchers look for test gaps and API/frontend drift"]
     Queue["Queue · manual triage<br/>GitHub Issues, including researcher findings;<br/>maintainers prioritize and select work"]
-    Harness["Build harness · manual<br/>People initiate changes and open PRs;<br/>no autonomous issue-to-PR or fix-up workflow"]
+    Harness["Build harness · manual and agent-assisted<br/>People initiate changes and open PRs;<br/>a GH-AW worker is defined to open draft PRs for factory:ready issues;<br/>no fix-up workflow"]
     Checks["Automated checks · required<br/>Backend and frontend CI: lint, tests, coverage,<br/>migration checks, type checks, and build;<br/>no dedicated security scan workflow"]
     Review["Review and merge · human decision<br/>GH-AW comments when a same-repo draft is marked ready;<br/>no required approval or automated merge"]
     Deploy["Deploy · not implemented<br/>Changes merge to main; no production rollout"]
