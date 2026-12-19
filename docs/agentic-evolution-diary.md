@@ -44,6 +44,15 @@ separate post-merge Tier 1/Tier 2 trials. A new
 merge while those settings are incomplete. No live worker dispatch was performed
 for this scope change.
 
+Copilot review on [#69](https://github.com/jplane/aw-test/pull/69) found that
+the directory-wide `projects/` exemption could misclassify new routes/models,
+and creation-ID review ordering could ignore a later-submitted change request.
+The policy now exempts only the vetted existing routine module, defaults new
+backend modules to Tier 2, and orders decisive owner reviews by submission time
+with ambiguous/missing timestamps failing closed. Focused regressions cover
+new modules, rename sources, inverted IDs and timestamp failures; live review
+event behavior remains a post-merge verification requirement.
+
 ## 2026-12-19: Propose on-demand issue research
 
 Research issues need repeatable investigation without losing previous findings.

@@ -7,8 +7,11 @@ const { reviewTier, ownerApproved, validationSettings, checkReview } = require("
 test("routine feature changes are Tier 1; mixed and renamed sensitive changes are Tier 2", () => {
   assert.equal(reviewTier([{ filename: "frontend/src/components/Widget.tsx" },
     { filename: "factory-dashboard/README.md" }]), 1);
+  assert.equal(reviewTier([{ filename: "backend/app/projects/__init__.py" }]), 1);
   for (const filename of ["factory-dashboard/server.py", "backend/app/main.py",
     "backend/app/reports/routes.py", "backend/app/project_model.py",
+    "backend/app/projects/routes.py", "backend/app/projects/models.py",
+    "backend/app/projects/validation.py", "backend/app/projects/nested/routes.py",
     "backend/migrations/versions/0002.py", "frontend/package-lock.json", "backend/uv.lock"]) {
     assert.equal(reviewTier([{ filename: "factory-dashboard/app.js" }, { filename }]), 2);
     assert.equal(reviewTier([{ filename: "docs/old.md", previous_filename: filename }]), 2);
@@ -16,6 +19,7 @@ test("routine feature changes are Tier 1; mixed and renamed sensitive changes ar
 });
 
 const approval = { id: 1, state: "APPROVED", commit_id: "head",
+  submitted_at: "2026-12-19T20:00:00Z",
   user: { login: "jplane", type: "User" } };
 
 test("sensitive review requires independent designated human approval on the current head", () => {
@@ -27,11 +31,41 @@ test("sensitive review requires independent designated human approval on the cur
   assert.equal(ownerApproved([{ ...approval, user: { login: "jplane", type: "Bot" } }],
     "head", "github-actions[bot]"), false);
   for (const state of ["DISMISSED", "CHANGES_REQUESTED"]) {
-    assert.equal(ownerApproved([approval, { ...approval, id: 2, state }],
+    assert.equal(ownerApproved([approval, { ...approval, id: 2, state,
+      submitted_at: "2026-12-19T20:01:00Z" }],
       "head", "github-actions[bot]"), false);
   }
   assert.equal(ownerApproved([approval, { ...approval, id: 2, state: "COMMENTED" }],
     "head", "github-actions[bot]"), true);
+});
+
+test("decisive reviews follow submission time, not creation IDs or input order", () => {
+  const approved = { ...approval, id: 20 };
+  const requested = { ...approval, id: 10, state: "CHANGES_REQUESTED",
+    submitted_at: "2026-12-19T20:01:00Z" };
+  for (const reviews of [[approved, requested], [requested, approved]]) {
+    assert.equal(ownerApproved(reviews, "head", "github-actions[bot]"), false);
+  }
+  const laterApproval = { ...approval, id: 5, submitted_at: "2026-12-19T20:02:00Z" };
+  assert.equal(ownerApproved([laterApproval, requested, approved],
+    "head", "github-actions[bot]"), true);
+});
+
+test("missing, invalid and ambiguous owner submission timestamps fail closed", () => {
+  for (const submitted_at of [undefined, null, "", "invalid", "1", "2026-12-19", 1797710400000]) {
+    assert.equal(ownerApproved([{ ...approval, submitted_at }],
+      "head", "github-actions[bot]"), false);
+    assert.equal(ownerApproved([approval, { ...approval, id: 2,
+      state: "CHANGES_REQUESTED", submitted_at }],
+    "head", "github-actions[bot]"), false);
+  }
+  assert.equal(ownerApproved([approval, { ...approval, id: 2, state: "CHANGES_REQUESTED" }],
+    "head", "github-actions[bot]"), false);
+  assert.equal(ownerApproved([approval, { ...approval, id: 2,
+    submitted_at: "2026-12-19T15:00:00-05:00" }],
+  "head", "github-actions[bot]"), false);
+  assert.equal(ownerApproved([approval, { id: 2, state: "COMMENTED",
+    user: approval.user }], "head", "github-actions[bot]"), true);
 });
 
 function fixture(files, reviews = [], nextHead = "head") {

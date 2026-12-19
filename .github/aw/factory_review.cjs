@@ -7,7 +7,7 @@ const sensitive = [
   /^factory-dashboard\/index\.html$/,
   /^factory-dashboard\/ui_test_helpers\.cjs$/,
   /^frontend\/index\.html$/,
-  /^backend\/app\/(?!projects\/)/,
+  /^backend\/app\/(?!projects\/__init__\.py$)/,
   /^backend\/migrations\//,
   /^(frontend\/package(?:-lock)?\.json|backend\/(?:pyproject\.toml|uv\.lock))$/,
 ];
@@ -20,14 +20,19 @@ function reviewTier(files) {
 }
 
 function ownerApproved(reviews, head, author, owner = "jplane") {
-  const effective = new Map();
-  for (const review of [...reviews].sort((a, b) => a.id - b.id)) {
-    const login = review.user?.login?.toLowerCase();
-    if (login && ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) {
-      effective.set(login, review);
-    }
+  const decisive = reviews.filter((review) =>
+    review.user?.login?.toLowerCase() === owner.toLowerCase()
+    && ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)
+  );
+  const timestamps = new Set();
+  for (const review of decisive) {
+    const timestamp = typeof review.submitted_at === "string"
+      && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(review.submitted_at)
+      ? Date.parse(review.submitted_at) : NaN;
+    if (!Number.isFinite(timestamp) || timestamps.has(timestamp)) return false;
+    timestamps.add(timestamp);
   }
-  const review = effective.get(owner.toLowerCase());
+  const [review] = decisive.sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at));
   return owner.toLowerCase() !== author.toLowerCase()
     && review?.user?.type === "User"
     && review.state === "APPROVED" && review.commit_id === head;

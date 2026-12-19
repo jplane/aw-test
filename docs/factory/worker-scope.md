@@ -19,7 +19,9 @@ through GitHub APIs. It executes only its base-branch policy, never PR code.
 For Tier 2 factory branches, it fails without an independent human approval
 from `@jplane` on the current head. Comments, bot approvals, author approvals,
 dismissed approvals, and stale approvals do not qualify. A later changes-requested
-review revokes the owner's approval. Classification is conservative by path,
+review revokes the owner's approval. Decisive owner reviews are ordered by
+submission time, not creation IDs; missing, invalid or tied submission times
+fail closed. Classification is conservative by path,
 not an AI judgment. Dependency proposals are also checked against base content:
 frontend package scripts and Python `tool.*` sections cannot change. This keeps
 test commands, coverage floors and lint/test configuration protected even
@@ -37,6 +39,10 @@ though their enclosing manifests permit dependency updates.
   routes, shared root fixtures, auth/access regressions and migration setup
   remain protected. Changes to `main.py` or models must not change token
   validation, CORS security, authorization or owner/tenant isolation.
+  Only the existing `backend/app/projects/__init__.py` routine-logic module
+  is vetted as Tier 1; all other backend application modules, including new
+  files inside `projects/`, default to Tier 2. New routine modules can receive
+  a reviewed policy exemption later, never an automatic directory exemption.
 - Dashboard: server-side read-only data plumbing, HTML, presentation, README,
   UI tests and shared UI fixture. `test_dashboard.py` and `test_security.cjs`
   remain protected because
