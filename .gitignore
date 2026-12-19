@@ -10,3 +10,4 @@ dist/
 coverage/
 .coverage
 *.egg-info/
+/factory-dashboard/start.local.sh

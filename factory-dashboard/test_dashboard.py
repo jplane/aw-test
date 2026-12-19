@@ -1,6 +1,8 @@
 import http.client
 import importlib.util
 import json
+import subprocess
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -13,6 +15,36 @@ dashboard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dashboard)
 
 SHA = "a" * 40
+
+
+class LauncherTests(unittest.TestCase):
+    def test_template_requires_token(self):
+        template = Path(__file__).with_name("start.local.sh.example")
+        result = subprocess.run(
+            ["bash", str(template)], capture_output=True, text=True, check=False
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set your GitHub token", result.stderr)
+
+    def test_local_copy_passes_token_and_arguments(self):
+        template = Path(__file__).with_name("start.local.sh.example")
+        with tempfile.TemporaryDirectory() as directory:
+            local = Path(directory) / "start.local.sh"
+            local.write_text(
+                template.read_text().replace("REPLACE_WITH_YOUR_TOKEN", "test-token", 1)
+            )
+            (Path(directory) / "server.py").write_text(
+                "import json, os, sys\n"
+                "print(json.dumps([os.environ['FACTORY_DASHBOARD_GITHUB_TOKEN'], sys.argv[1:]]))\n"
+            )
+            result = subprocess.run(
+                ["bash", str(local), "--port", "8766"],
+                cwd="/",
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        self.assertEqual(json.loads(result.stdout), ["test-token", ["--port", "8766"]])
 
 
 class FakeGitHub:
