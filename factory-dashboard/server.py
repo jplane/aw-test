@@ -163,6 +163,7 @@ def snapshot(github):
             check_result["data"] = {
                 "check_runs": [
                     {
+                        "name": check.get("name"),
                         "status": check.get("status"),
                         "conclusion": check.get("conclusion"),
                     }
