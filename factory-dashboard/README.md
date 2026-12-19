@@ -83,5 +83,5 @@ Run the focused tests with:
 
 ```sh
 python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
-node --test factory-dashboard/test_ui.cjs
+node --test factory-dashboard/test_ui.cjs factory-dashboard/test_feature_*.cjs
 ```

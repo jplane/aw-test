@@ -73,6 +73,19 @@ via `report_incomplete` in the run. This feedback does not replace the
 independent Safe Outputs check at publication. After recompiling a policy change,
 run `python3 -m unittest discover -s .github/aw` to check the generated rules.
 
+The dashboard boundary additionally permits `factory-dashboard/app.js`,
+`style.css`, Python presentation logic under `factory-dashboard/features/`,
+and root-level `test_feature_*.py` and `test_feature_*.cjs`. Features receive
+sanitized data and narrow operations, not the GitHub client or its token.
+The server, HTML shell, launchers, shared test helpers, and security/integration
+tests remain protected; new endpoints or credential-dependent reads require
+maintainer work. The allowlist is not a runtime sandbox: feature code executes
+in the dashboard process and can affect rendered data, so review the complete
+diff for indirect security effects. Dashboard paths have a Code Owner, but
+CODEOWNERS alone does not enforce approval. Before dispatching work under a
+changed boundary, a maintainer must review the layout, ownership, policy and
+regressions together.
+
 Later, explore a "fuzzy allowlist" between allowing every file and a strict
 file list: a GH-AW check that interprets a proposed change's intent (for
 example, touching authorization logic inside an allowed file) and at minimum

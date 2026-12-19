@@ -106,6 +106,32 @@ class FakeGitHub:
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_feature_receives_sanitized_snapshot_and_trigger_lookup(self):
+        github = FakeGitHub("not-a-real-token")
+        github.responses["/actions/workflows?per_page=100"]["workflows"][0][
+            "private"
+        ] = "private workflow data"
+        original = dashboard.enrich_snapshot
+
+        def check_boundary(snapshot, lookup):
+            workflows = snapshot["workflows"]["data"]["workflows"]
+            self.assertEqual(
+                set(workflows[0]), {"id", "name", "path", "state", "trigger"}
+            )
+            self.assertNotIn("not-a-real-token", json.dumps(snapshot))
+            self.assertNotIn("private body", json.dumps(snapshot))
+            self.assertNotIn("private output", json.dumps(snapshot))
+            self.assertNotIn("private workflow data", json.dumps(snapshot))
+            self.assertIs(lookup, dashboard.workflow_trigger)
+            original(snapshot, lookup)
+
+        with patch.object(
+            dashboard, "enrich_snapshot", side_effect=check_boundary
+        ) as feature:
+            result = dashboard.snapshot(github)
+        feature.assert_called_once()
+        self.assertNotIn("private workflow data", json.dumps(result))
+
     def test_triggers_come_from_checkout_and_unknown_paths_are_not_read(self):
         trigger = dashboard.workflow_trigger(
             ".github/workflows/research-test-gaps.lock.yml"

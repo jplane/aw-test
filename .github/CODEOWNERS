@@ -13,6 +13,9 @@
 /frontend/public/auth-popup.html @jplane
 **/.env.example           @jplane
 
+# The local dashboard handles GitHub data and a server-side credential.
+/factory-dashboard/       @jplane
+
 # Database migrations
 /backend/migrations/      @jplane
 /backend/alembic.ini      @jplane
