@@ -32,6 +32,14 @@ and approval-success behavior has been observed live under the prior publisher;
 the new job-status behavior and stale-approval/head-update trial remain
 unverified until tested against the merged implementation.
 
+For [#75](https://github.com/jplane/aw-test/pull/75), no independent reviewer
+was available. The maintainer explicitly authorized a temporary human/Code
+Owner review exception solely to merge this fix, with all five required checks
+retained and worker dispatch paused. Restore review protection immediately
+after the merge or any failure; keep dispatch paused pending the post-merge
+trial. This authorization is not a standing exception for maintainer or worker
+PRs and does not remove the required App check.
+
 ## 2026-12-19: Preserve runtime repository context in the review gate
 
 The Tier 1 trial for [#71](https://github.com/jplane/aw-test/issues/71) produced
