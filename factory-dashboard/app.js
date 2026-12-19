@@ -105,9 +105,11 @@ function renderAttention(snapshot) {
     if (checks === null) {
       detail += " · checks unknown";
     } else {
-      const failed = checks.filter((check) => ["failure", "timed_out", "action_required"].includes(check.conclusion)).length;
+      const failedChecks = checks.filter((check) => ["failure", "timed_out", "action_required"].includes(check.conclusion));
+      const failedNames = failedChecks.map((check) => check.name).filter((name) => typeof name === "string" && name.trim());
       const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length;
-      detail += ` · ${failed} failed / ${waiting} pending checks`;
+      detail += ` · ${failedChecks.length} failed / ${waiting} pending checks`;
+      if (failedNames.length) detail += `: ${failedNames.join(", ")}`;
       if (result.truncated) detail += " · check list incomplete";
       detail += " (check runs only)";
     }
