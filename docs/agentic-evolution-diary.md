@@ -7,6 +7,28 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Propose on-demand issue research
+
+Research issues need repeatable investigation without losing previous findings.
+The proposed Issue Researcher reacts to the `research` label or a manual issue
+number, validates the target, and can append one comment per run with evidence
+and discrete recommendations. The agent has read-only GitHub access and the
+existing approved-integrity gate; a separate Safe Outputs job owns the
+issue-comment permission. It does not create or update other issues.
+
+The [Issue Triage Gallery example](https://github.github.com/gh-aw/gallery/ai-issue-triage/)
+informed the evidence-based issue analysis. Unlike that example, this workflow
+does not change labels or triage metadata, and it preserves each comment.
+There is no configured general web search provider, so public research is
+limited to the [reviewed source catalog](factory/research-sources.md) and
+matching network allowlist. Network filtering does not prevent sensitive data
+being sent to an allowed host; source and issue content require care.
+
+Strict compilation validates the proposed configuration, not live inference,
+documentation access, comment delivery, or research quality. After merge,
+maintainers must test a separate invocation, inspect its evidence and
+permissions, and review noise before relying on the workflow.
+
 ## 2026-12-19: Propose a bounded dashboard worker scope
 
 The dashboard issues, including [#56](https://github.com/jplane/aw-test/issues/56)
