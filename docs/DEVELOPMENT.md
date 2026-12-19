@@ -115,3 +115,43 @@ excluded). `npm test` runs the tests without coverage. CI enforces both floors.
 Separate GitHub Actions workflows run on pushes to `main` and on pull requests. The backend
 workflow provisions its own PostgreSQL service; neither workflow needs Entra
 credentials or deploys anything.
+
+## Issue research
+
+After the Issue Researcher workflow is merged into `main`, an admin, maintainer,
+write, or triage collaborator can apply the `research` label to an issue. A
+collaborator with permission to manually run workflows can instead select
+**Issue Researcher** in Actions, choose `main`, and enter the issue number,
+or run the following command. An existing `research` label does not
+automatically trigger a run when the workflow is first merged; remove and
+reapply it, or use manual dispatch.
+
+```sh
+gh workflow run research-issue.lock.yml --ref main -f issue_number=62
+```
+
+Each completed research result adds a new findings comment; earlier comments
+are not replaced. Recommendations are suggestions for people, not automatic
+changes to other issues. A run can fail or report incomplete without posting a
+comment, for example if its issue is inaccessible. Manual input must identify
+an issue, not a pull request. Non-`research` label events can appear as skipped
+runs.
+As with other Actions workflows, events produced by the repository's
+`GITHUB_TOKEN` generally do not trigger another workflow; use a human-applied
+label or manual dispatch.
+
+The researcher requires the existing `COPILOT_GITHUB_TOKEN` Actions secret.
+It reads repository material through the approved-integrity GitHub gateway,
+and can fetch public documentation only from the domains in the
+[research source catalog](factory/research-sources.md) and its matching
+workflow network allowlist. It does not have general web search. Maintainers
+must review changes to both the catalog and the allowlist. Agent access is
+read-only; a separate Safe Outputs job may add one comment to the validated
+issue. Network host restrictions are not a content filter: review proposed
+sources and avoid sensitive issue content. Live source availability, token
+access and finding quality still need to be verified after merge.
+
+For workflow changes, compile with `gh aw compile research-issue --strict` and
+run `python3 -m unittest discover -s .github/aw` with Node.js available. The
+workflow source is loaded from `main`; test the merged workflow on a separate
+issue or manual run.

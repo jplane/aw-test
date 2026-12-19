@@ -24,6 +24,11 @@ comment-only PR reviewer. People triage all findings and continue to write and
 merge code. All three workflows use the fine-grained
 [`COPILOT_GITHUB_TOKEN` Actions secret](https://github.github.com/gh-aw/reference/auth/#copilot_github_token).
 
+The proposed Issue Researcher adds on-demand, comment-only research using
+approved public documentation. See the [development guide](../DEVELOPMENT.md#issue-research)
+for triggers and limits. It does not create implementation issues automatically;
+maintainers review its recommendations. Live operation remains to be verified.
+
 The reviewer runs when a same-repository PR is marked ready for review; PRs
 opened as non-drafts and PRs from forks are not reviewed. It keeps
 `min-integrity: approved`: GitHub diff APIs return PR changes at `none`
