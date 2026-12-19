@@ -48,8 +48,17 @@ function validationSettings(path, content) {
 }
 
 async function preserveValidation({ github, context, pr, files }) {
-  for (const path of ["frontend/package.json", "backend/pyproject.toml"]) {
-    if (!files.some((file) => [file.filename, file.previous_filename].includes(path))) continue;
+  const paths = ["frontend/package.json", "backend/pyproject.toml"].filter((path) =>
+    files.some((file) => [file.filename, file.previous_filename].includes(path)));
+  if (!paths.length) return;
+  const { data: comparison } = await github.rest.repos.compareCommits({
+    ...context.repo, base: pr.base.sha, head: pr.head.sha,
+  });
+  const mergeBase = comparison.merge_base_commit?.sha;
+  if (typeof mergeBase !== "string" || !/^[a-f0-9]{40}$/.test(mergeBase)) {
+    throw new Error("Cannot determine the merge base for validation settings.");
+  }
+  for (const path of paths) {
     async function read(ref) {
       const { data } = await github.rest.repos.getContent({ ...context.repo, path, ref });
       if (data.type !== "file" || data.encoding !== "base64" || typeof data.content !== "string") {
@@ -57,15 +66,18 @@ async function preserveValidation({ github, context, pr, files }) {
       }
       return validationSettings(path, Buffer.from(data.content, "base64").toString("utf8"));
     }
-    if (await read(pr.base.sha) !== await read(pr.head.sha)) {
+    if (await read(mergeBase) !== await read(pr.head.sha)) {
       throw new Error(`Worker may change dependencies, not protected validation settings in ${path}.`);
     }
   }
 }
 
-async function checkReview({ github, context, core }) {
+async function checkReview({ github, context, core, expectedHead }) {
   const pull_number = context.payload.pull_request.number;
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number });
+  if (expectedHead && pr.head.sha !== expectedHead) {
+    throw new Error("PR head changed before review evaluation; rerun the check.");
+  }
   if (!/^factory\/issue-[1-9][0-9]*$/.test(pr.head.ref)) {
     core.info("Not a factory worker PR; normal branch review rules apply.");
     return;
@@ -99,4 +111,59 @@ async function checkReview({ github, context, core }) {
   }
 }
 
-module.exports = { reviewTier, ownerApproved, validationSettings, checkReview };
+async function reviewTarget({ github, context }) {
+  if (context.eventName === "pull_request_target") {
+    return context.payload.pull_request.number;
+  }
+  const run = context.payload.workflow_run;
+  if (context.eventName !== "workflow_run" || run?.event !== "pull_request_review") {
+    throw new Error("Expected a PR event or review-notification workflow completion.");
+  }
+  const numbers = new Set((run.pull_requests || []).map((pr) => pr.number));
+  if (!numbers.size) {
+    if (run.head_repository?.full_name !== `${context.repo.owner}/${context.repo.repo}`) {
+      throw new Error("Review notification lacks a same-repository PR association.");
+    }
+    const prs = await github.paginate(github.rest.pulls.list, {
+      ...context.repo, state: "open", head: `${context.repo.owner}:${run.head_branch}`,
+      base: "main", per_page: 100,
+    });
+    for (const pr of prs) numbers.add(pr.number);
+  }
+  if (numbers.size !== 1 || !Number.isSafeInteger([...numbers][0]) || [...numbers][0] < 1) {
+    throw new Error("Review notification must identify exactly one PR.");
+  }
+  return [...numbers][0];
+}
+
+async function publishReview({ github, context, core }) {
+  const pull_number = await reviewTarget({ github, context });
+  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number });
+  if (pr.state !== "open" || pr.base.ref !== "main") {
+    core.info("PR is not open against main; no review check is needed.");
+    return;
+  }
+  const head = pr.head.sha;
+  const { data: check } = await github.rest.checks.create({
+    ...context.repo, name: "factory-review", head_sha: head, status: "in_progress",
+    details_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+  });
+  const failures = [];
+  try {
+    await checkReview({
+      github, context: { ...context, payload: { ...context.payload, pull_request: { number: pull_number } } },
+      core: { ...core, setFailed: (message) => failures.push(message) }, expectedHead: head,
+    });
+  } catch (error) {
+    failures.push(error.message);
+  }
+  await github.rest.checks.update({
+    ...context.repo, check_run_id: check.id, status: "completed",
+    conclusion: failures.length ? "failure" : "success",
+    output: { title: failures.length ? "Factory review blocked" : "Factory review satisfied",
+      summary: `Evaluated PR head: ${head}\n\n${failures.join("\n") || "Applicable factory review requirements passed."}` },
+  });
+  if (failures.length) core.setFailed(failures.join("\n"));
+}
+
+module.exports = { reviewTier, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview };

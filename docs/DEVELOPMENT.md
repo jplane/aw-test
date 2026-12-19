@@ -130,8 +130,10 @@ The [worker scope guide](factory/worker-scope.md) defines Tier 1 routine and
 Tier 2 sensitive draft proposals, protected Tier 3 responsibilities, and the
 mandatory branch-protection activation steps. Tier 2 is not permission to
 change authentication or credential handling. The `factory-review` check uses
-base-branch code and requires fresh designated-owner approval for sensitive
-factory PRs; require the check on `main` for it to block merges.
+trusted main-branch workflow/code and requires fresh designated-owner approval
+for sensitive factory PRs. Its dedicated App and main-only secret environment
+must be configured, and its head-bound check required from that App on `main`.
+Ordinary PR workflow checks with the same name must not satisfy the requirement.
 
 ## Issue research
 

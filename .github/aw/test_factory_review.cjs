@@ -2,22 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { reviewTier, ownerApproved, validationSettings, checkReview } = require("./factory_review.cjs");
-
-test("workflow bootstraps non-worker PRs without loading missing base policy, but fails closed for workers", async () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const workflow = fs.readFileSync(path.join(__dirname, "../workflows/factory-review-gate.yml"), "utf8");
-  const script = workflow.split("          script: |\n")[1]
-    .split("\n").map((line) => line.slice(12)).join("\n");
-  const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-  const run = new AsyncFunction("context", "core", "require", script);
-  function missingPolicy() { throw new Error("Missing base policy"); }
-  await run({ payload: { pull_request: { head: { ref: "feat/worker-tiered-scope" } } } },
-    { info() {} }, missingPolicy);
-  await assert.rejects(run({ payload: { pull_request: { head: { ref: "factory/issue-67" } } } },
-    { info() {} }, missingPolicy), /Missing base policy/);
-});
+const { reviewTier, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview } = require("./factory_review.cjs");
+const MERGE_BASE = "a".repeat(40);
 
 test("routine feature changes are Tier 1; mixed and renamed sensitive changes are Tier 2", () => {
   assert.equal(reviewTier([{ filename: "frontend/src/components/Widget.tsx" },
@@ -87,6 +73,7 @@ function fixture(files, reviews = [], nextHead = "head") {
   let calls = 0;
   const failures = [];
   const pr = { head: { ref: "factory/issue-67", sha: "head" },
+    base: { ref: "main", sha: "target-tip" }, state: "open",
     changed_files: files.length, user: { login: "github-actions[bot]" } };
   const summary = {
     addHeading() { return this; }, addRaw() { return this; }, async write() {},
@@ -133,8 +120,14 @@ test("dependency proposals cannot modify validation commands or Python tool sett
   assert.notEqual(validationSettings("backend/pyproject.toml", base),
     validationSettings("backend/pyproject.toml", base.replace("80", "0")));
   const unchanged = fixture([{ filename: "frontend/package.json" }], [approval]);
-  unchanged.pr.base = { sha: "base" };
-  unchanged.github.rest.repos = { async getContent({ ref }) {
+  unchanged.github.rest.repos = {
+    async compareCommits({ base, head }) {
+      assert.equal(base, "target-tip");
+      assert.equal(head, "head");
+      return { data: { merge_base_commit: { sha: MERGE_BASE } } };
+    },
+    async getContent({ ref }) {
+    assert.notEqual(ref, "target-tip");
     return { data: { type: "file", encoding: "base64", content: Buffer.from(JSON.stringify({
       scripts: { test: "vitest" }, dependencies: { example: ref },
     })).toString("base64") } };
@@ -143,8 +136,97 @@ test("dependency proposals cannot modify validation commands or Python tool sett
   assert.deepEqual(unchanged.failures, []);
   unchanged.github.rest.repos.getContent = async ({ ref }) => ({
     data: { type: "file", encoding: "base64",
-      content: Buffer.from(JSON.stringify({ scripts: { test: ref === "base" ? "vitest" : "true" } }))
+      content: Buffer.from(JSON.stringify({ scripts: { test: ref === MERGE_BASE ? "vitest" : "true" } }))
         .toString("base64") },
   });
   await assert.rejects(checkReview(unchanged), /protected validation settings/);
+});
+
+test("divergent target-branch validation updates do not block dependency-only PRs", async () => {
+  const input = fixture([{ filename: "backend/pyproject.toml" }], [approval]);
+  input.github.rest.repos = {
+    async compareCommits() { return { data: { merge_base_commit: { sha: MERGE_BASE } } }; },
+    async getContent({ ref }) {
+      const floor = ref === "target-tip" ? 90 : 80;
+      const dependency = ref === "head" ? "new" : "old";
+      return { data: { type: "file", encoding: "base64",
+        content: Buffer.from(`[project]\ndependencies = ["${dependency}"]\n[tool.coverage.report]\nfail_under = ${floor}\n`)
+          .toString("base64") } };
+    },
+  };
+  await checkReview(input);
+  assert.deepEqual(input.failures, []);
+  input.github.rest.repos.compareCommits = async () => ({ data: {} });
+  await assert.rejects(checkReview(input), /merge base/);
+});
+
+test("review signals are hints only; invalid or ambiguous PR associations fail closed", async () => {
+  const context = { repo: { owner: "jplane", repo: "aw-test" }, eventName: "workflow_run",
+    payload: { workflow_run: { event: "pull_request_review", pull_requests: [{ number: 67 }],
+      conclusion: "failure" } } };
+  assert.equal(await reviewTarget({ context }), 67);
+  await assert.rejects(reviewTarget({ context: { ...context, eventName: "pull_request" } }),
+    /Expected a PR event/);
+  context.payload.workflow_run.pull_requests.push({ number: 68 });
+  await assert.rejects(reviewTarget({ context }), /exactly one PR/);
+  context.payload.workflow_run.pull_requests = [];
+  await assert.rejects(reviewTarget({ context }), /association/);
+  context.payload.workflow_run.head_repository = { full_name: "jplane/aw-test" };
+  context.payload.workflow_run.head_branch = "factory/issue-67";
+  const github = { rest: { pulls: { list: "list" } }, async paginate(method, args) {
+    assert.equal(args.head, "jplane:factory/issue-67");
+    return [{ number: 67 }];
+  } };
+  assert.equal(await reviewTarget({ context, github }), 67);
+});
+
+test("non-worker PRs receive a success check on their exact head without evaluating PR code", async () => {
+  const input = fixture([]);
+  input.pr.head.ref = "feat/example";
+  input.context.eventName = "pull_request_target";
+  const writes = [];
+  input.github.rest.checks = {
+    async create(args) { writes.push(args); return { data: { id: 1 } }; },
+    async update(args) { writes.push(args); },
+  };
+  input.github.paginate = async () => { throw new Error("No factory file reads expected"); };
+  await publishReview(input);
+  assert.equal(writes[0].head_sha, "head");
+  assert.equal(writes[1].conclusion, "success");
+});
+
+test("trusted publisher anchors decisions to the live PR head, not notifier output", async () => {
+  const input = fixture([{ filename: "factory-dashboard/server.py" }], [approval]);
+  input.context.eventName = "workflow_run";
+  input.context.payload = { workflow_run: { event: "pull_request_review",
+    pull_requests: [{ number: 67 }], head_sha: "untrusted-old-head", conclusion: "failure" } };
+  input.context.runId = 123;
+  const writes = [];
+  input.github.rest.checks = {
+    async create(args) { writes.push(args); return { data: { id: 7 } }; },
+    async update(args) { writes.push(args); },
+  };
+  await publishReview(input);
+  assert.equal(writes[0].head_sha, "head");
+  assert.equal(writes[0].status, "in_progress");
+  assert.equal(writes[1].check_run_id, 7);
+  assert.equal(writes[1].conclusion, "success");
+  assert.deepEqual(input.failures, []);
+});
+
+test("trusted publisher publishes failure for missing approval, API errors and head races", async () => {
+  for (const mode of ["missing", "error", "race"]) {
+    const input = fixture([{ filename: "factory-dashboard/server.py" }],
+      mode === "missing" ? [] : [approval], mode === "race" ? "new-head" : "head");
+    input.context.eventName = "pull_request_target";
+    const updates = [];
+    input.github.rest.checks = {
+      async create() { return { data: { id: 1 } }; },
+      async update(args) { updates.push(args); },
+    };
+    if (mode === "error") input.github.paginate = async () => { throw new Error("API unavailable"); };
+    await publishReview(input);
+    assert.equal(updates[0].conclusion, "failure");
+    assert.ok(input.failures.length);
+  }
 });

@@ -57,6 +57,20 @@ absent from its trusted base. The workflow now excludes non-worker branches
 before loading that module; actual factory branches still fail closed when
 the trusted policy is unavailable. A bootstrap regression covers both cases.
 
+Further Copilot comments on #69 identified that checking out a trusted helper
+does not protect a PR-controlled evaluator workflow, and target-tip comparison
+can reject unrelated validation changes on `main`. The evaluator now uses
+trusted `pull_request_target`/`workflow_run` definitions and publishes a
+head-bound check through a dedicated App. Review signals are unprivileged hints,
+not decision evidence. The App key requires a main-only environment, and branch
+protection must bind the check to that App; ordinary PR workflows cannot be
+allowed access to the key or satisfy the check by copying its name. This adds
+explicit setup prerequisites, not credentials or permissions for the agent.
+Validation comparisons now use the GitHub merge base, with divergent-base,
+head-race, missing-evidence, signal and check-publication regressions. The
+earlier bootstrap path is superseded by trusted-trigger execution; live App,
+environment isolation, producer binding and review refresh remain unverified.
+
 ## 2026-12-19: Propose on-demand issue research
 
 Research issues need repeatable investigation without losing previous findings.

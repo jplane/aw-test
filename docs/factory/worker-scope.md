@@ -15,7 +15,14 @@ protected responsibilities.
 
 Mixed PRs follow Tier 2. The deterministic **factory-review** check reads the
 complete changed-file list (including rename sources) and effective reviews
-through GitHub APIs. It executes only its base-branch policy, never PR code.
+through GitHub APIs. Both the evaluator workflow and helper execute from trusted
+`main`, never PR code. `pull_request_target` evaluates PR changes; an unprivileged
+review signal triggers `workflow_run` to refresh the decision after a review.
+Signal output and conclusion are not evidence: the evaluator rereads the live
+PR and reviews, then publishes the result against the exact evaluated head.
+An independent GitHub App publishes the check, allowing branch protection to
+reject checks with the same name from ordinary PR workflows. Its private key
+belongs only in the `factory-review` environment, restricted to `main`.
 For Tier 2 factory branches, it fails without an independent human approval
 from `@jplane` on the current head. Comments, bot approvals, author approvals,
 dismissed approvals, and stale approvals do not qualify. A later changes-requested
@@ -23,7 +30,9 @@ review revokes the owner's approval. Decisive owner reviews are ordered by
 submission time, not creation IDs; missing, invalid or tied submission times
 fail closed. Classification is conservative by path,
 not an AI judgment. Dependency proposals are also checked against base content:
-frontend package scripts and Python `tool.*` sections cannot change. This keeps
+frontend package scripts and Python `tool.*` sections cannot change relative to
+the GitHub compare API's merge-base commit, not the moving target-branch tip.
+This avoids rejecting unrelated changes already made on `main`. This keeps
 test commands, coverage floors and lint/test configuration protected even
 though their enclosing manifests permit dependency updates.
 
@@ -75,14 +84,23 @@ the broader scope, a maintainer must:
    requires this new opt-in as well as `FACTORY_CODING_WORKER_ENABLED=true`);
    pause any in-flight work as needed. Review and
    merge the scope, CODEOWNERS, tests, and review/check workflows together.
-2. Require **backend**, **frontend**, **dashboard**, **factory-policy**, and
-   **factory-review** from GitHub Actions on `main`. Require independent human
+2. Create a dedicated GitHub App installed only on `jplane/aw-test`, with
+   Contents/read, Pull requests/read, and Checks/write. Create the
+   `factory-review` environment with deployment branches restricted to `main`
+   (not PR refs or arbitrary branches). Store `FACTORY_REVIEW_APP_CLIENT_ID`
+   as its variable and `FACTORY_REVIEW_APP_PRIVATE_KEY` as its environment
+   secret, never a repository secret. Verify that a PR workflow cannot access
+   this environment or key. No credential is exposed to the coding agent.
+3. Require **backend**, **frontend**, **dashboard**, and **factory-policy**
+   from GitHub Actions, and **factory-review** from the dedicated App on `main`.
+   Bind the review check to that App's numeric ID; a same-named GitHub Actions
+   check must not satisfy it. Require independent human
    review and Code Owner review, and dismiss stale approvals. Do not use bypass
    privileges to merge worker proposals.
-3. Test a separate Tier 1 draft and a Tier 2 draft after merge. Verify that
+4. Test a separate Tier 1 draft and a Tier 2 draft after merge. Verify that
    missing/stale/wrong-owner approval blocks Tier 2, current-owner approval
    passes it, and all required CI runs apply to the final head.
-4. Set `FACTORY_TIERED_SCOPE_ENABLED=true` and enable the existing worker switch
+5. Set `FACTORY_TIERED_SCOPE_ENABLED=true` and enable the existing worker switch
    only after these controls are verified. Absent or
    approval-paused CI is not a pass; Actions-token-created PRs can require
    human approval before workflows run.
@@ -90,8 +108,8 @@ the broader scope, a maintainer must:
 At authoring time, `main` required only backend/frontend checks and did not
 require human or Code Owner approval. Until the above branch settings are
 enabled, the tiers are **not an enforced merge policy**. The review workflow
-uses its base-branch implementation, so it cannot validate the PR introducing
-it; validate the merged policy on separate PRs. A review-event rerun must be
+uses its main-branch implementation, so it cannot validate the PR introducing
+it; validate the merged policy on separate PRs. A review-event refresh must be
 observed on the final head; do not treat a job summary alone as a merge gate.
 
 Rollback: pause the worker, revert the scope source and regenerate its lock,

@@ -80,8 +80,9 @@ Before requesting a draft, the worker runs
 does not replace Safe Outputs' independent publication check. Recompile policy
 changes and run `python3 -m unittest discover -s .github/aw` plus
 `node --test .github/aw/test_factory_review.cjs`. Follow the scope guide's
-activation checklist: require dashboard/policy/review checks and human/Code
-Owner review on `main` before enabling broader dispatch. These repository
+activation checklist: require dashboard/policy checks, the dedicated App's
+head-bound review check, and human/Code Owner review on `main` before enabling
+broader dispatch. Keep the App key in a main-only environment. These repository
 files do not themselves change live branch protection.
 
 Later, explore a "fuzzy allowlist" between allowing every file and a strict
