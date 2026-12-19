@@ -23,6 +23,13 @@ PR and reviews, then publishes the result against the exact evaluated head.
 An independent GitHub App publishes the check, allowing branch protection to
 reject checks with the same name from ordinary PR workflows. Its private key
 belongs only in the `factory-review` environment, restricted to `main`.
+The **Publish review decision** Actions job reports whether evaluation and
+publication worked, not whether the PR is approved. Missing Tier 2 approval
+leaves that job successful with a warning while the required App check fails
+with **Awaiting current-head owner approval**. A review refresh updates the
+head-bound App decision without leaving an obsolete failed publisher job.
+API/evaluation errors, head races and publishing failures still fail visibly;
+no error is converted into a successful review check.
 For Tier 2 factory branches, it fails without an independent human approval
 from `@jplane` on the current head. Comments, bot approvals, author approvals,
 dismissed approvals, and stale approvals do not qualify. A later changes-requested

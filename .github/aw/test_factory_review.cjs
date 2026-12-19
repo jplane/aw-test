@@ -72,6 +72,7 @@ test("missing, invalid and ambiguous owner submission timestamps fail closed", (
 function fixture(files, reviews = [], nextHead = "head") {
   let calls = 0;
   const failures = [];
+  const warnings = [];
   const pr = { head: { ref: "factory/issue-67", sha: "head" },
     base: { ref: "main", sha: "target-tip" }, state: "open",
     changed_files: files.length, user: { login: "github-actions[bot]" } };
@@ -80,10 +81,11 @@ function fixture(files, reviews = [], nextHead = "head") {
   };
   const listFiles = Symbol("files"), listReviews = Symbol("reviews");
   return {
-    failures, pr,
+    failures, warnings, pr,
     context: { repo: { owner: "jplane", repo: "aw-test" },
       payload: { pull_request: { number: 67 } } },
-    core: { info() {}, summary, setFailed(message) { failures.push(message); } },
+    core: { info() {}, summary, warning(message) { warnings.push(message); },
+      setFailed(message) { failures.push(message); } },
     github: {
       rest: { pulls: { listFiles, listReviews, async get() {
         calls += 1;
@@ -96,14 +98,15 @@ function fixture(files, reviews = [], nextHead = "head") {
 
 test("gate fails sensitive work without fresh approval and detects head races", async () => {
   const missing = fixture([{ filename: "factory-dashboard/server.py" }]);
-  await checkReview(missing);
-  assert.match(missing.failures[0], /approval/);
+  const blocked = await checkReview(missing);
+  assert.equal(blocked.state, "approval_required");
+  assert.match(blocked.messages[0], /approval/);
   const approved = fixture([{ filename: "factory-dashboard/server.py" }], [approval]);
-  await checkReview(approved);
-  assert.deepEqual(approved.failures, []);
+  assert.deepEqual(await checkReview(approved), { state: "accepted", messages: [] });
   const raced = fixture([{ filename: "factory-dashboard/server.py" }], [approval], "new");
-  await checkReview(raced);
-  assert.match(raced.failures[0], /head changed/);
+  const changed = await checkReview(raced);
+  assert.equal(changed.state, "head_changed");
+  assert.match(changed.messages[0], /head changed/);
 });
 
 test("gate rejects incomplete file evidence instead of defaulting to routine", async () => {
@@ -253,10 +256,35 @@ test("publisher preserves getter-backed repository context for routine and sensi
   }
 });
 
-test("trusted publisher publishes failure for missing approval, API errors and head races", async () => {
-  for (const mode of ["missing", "error", "race"]) {
+test("approval refresh updates the required decision without leaving a failed publisher job", async () => {
+  const reviews = [];
+  const input = fixture([{ filename: "factory-dashboard/server.py" }], reviews);
+  input.context.eventName = "pull_request_target";
+  const creates = [], updates = [];
+  input.github.rest.checks = {
+    async create(args) { creates.push(args); return { data: { id: creates.length } }; },
+    async update(args) { updates.push(args); },
+  };
+  await publishReview(input);
+  assert.deepEqual(input.failures, []);
+  assert.equal(updates[0].conclusion, "failure");
+  assert.match(updates[0].output.title, /Awaiting.*approval/);
+  assert.match(input.warnings[0], /approval/);
+
+  reviews.push(approval);
+  input.context.eventName = "workflow_run";
+  input.context.payload = { workflow_run: { event: "pull_request_review",
+    pull_requests: [{ number: 67 }] } };
+  await publishReview(input);
+  assert.deepEqual(creates.map((check) => check.head_sha), ["head", "head"]);
+  assert.deepEqual(updates.map((check) => check.conclusion), ["failure", "success"]);
+  assert.deepEqual(input.failures, []);
+});
+
+test("publisher blocks missing approval and surfaces API errors and head races", async () => {
+  for (const mode of ["missing", "error", "race", "before-race"]) {
     const input = fixture([{ filename: "factory-dashboard/server.py" }],
-      mode === "missing" ? [] : [approval], mode === "race" ? "new-head" : "head");
+      mode === "missing" ? [] : [approval], mode === "before-race" ? "new-head" : "head");
     input.context.eventName = "pull_request_target";
     const updates = [];
     input.github.rest.checks = {
@@ -264,8 +292,38 @@ test("trusted publisher publishes failure for missing approval, API errors and h
       async update(args) { updates.push(args); },
     };
     if (mode === "error") input.github.paginate = async () => { throw new Error("API unavailable"); };
+    if (mode === "race") {
+      let reads = 0;
+      input.github.rest.pulls.get = async () => ({ data: ++reads < 3 ? input.pr
+        : { ...input.pr, head: { ...input.pr.head, sha: "new-head" } } });
+    }
     await publishReview(input);
     assert.equal(updates[0].conclusion, "failure");
-    assert.ok(input.failures.length);
+    if (mode === "missing") {
+      assert.deepEqual(input.failures, []);
+      assert.match(input.warnings[0], /approval/);
+    } else {
+      assert.ok(input.failures.length);
+      assert.match(updates[0].output.title, mode === "race" ? /head changed/ : /evaluation failed/);
+      if (mode.endsWith("race")) assert.match(updates[0].output.summary, /head changed/);
+    }
+  }
+});
+
+test("check publication errors propagate without reporting a completed successful check", async () => {
+  for (const stage of ["create", "update"]) {
+    const input = fixture([{ filename: "factory-dashboard/server.py" }], [approval]);
+    input.context.eventName = "pull_request_target";
+    let status;
+    input.github.rest.checks = {
+      async create(args) {
+        if (stage === "create") throw new Error("Checks API unavailable");
+        status = args.status;
+        return { data: { id: 1 } };
+      },
+      async update() { throw new Error("Checks API unavailable"); },
+    };
+    await assert.rejects(publishReview(input), /Checks API unavailable/);
+    assert.equal(status, stage === "create" ? undefined : "in_progress");
   }
 });

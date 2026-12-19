@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   evaluate:
+    name: Publish review decision
     if: github.event_name == 'pull_request_target' || github.event.workflow_run.event == 'pull_request_review'
     runs-on: ubuntu-latest
     environment: factory-review

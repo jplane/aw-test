@@ -7,6 +7,39 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Separate review decisions from publisher execution
+
+The Tier 2 trial [#74](https://github.com/jplane/aw-test/pull/74) correctly
+failed without owner approval, then automatically passed its App check after
+approval in [the refresh run](https://github.com/jplane/aw-test/actions/runs/50555303310).
+However, the original Actions job stayed red because a missing approval also
+failed the publisher. That obsolete job made the approved PR look unsafe to
+merge. A manual rerun cleared it, but repeated maintainer reruns are not a
+durable solution.
+
+Return explicit evaluation decisions and publish the App's failed approval
+decision without failing the successful publisher job. Label that job
+**Publish review decision** and the blocked App check **Awaiting current-head
+owner approval**. The App-bound check remains required and fails until approval
+is valid on the exact head; this does not relax branch protection or reviews.
+Evaluation/API errors, head races and publication failures remain visible
+failures, not success-shaped fallbacks. The approval-refresh regression checks
+both App decisions and the absence of a stale failed publisher job.
+
+The change needs a maintainer PR and a separate post-merge Tier 2 validation.
+Existing failed run history is not rewritten by this change. Missing-approval
+and approval-success behavior has been observed live under the prior publisher;
+the new job-status behavior and stale-approval/head-update trial remain
+unverified until tested against the merged implementation.
+
+For [#75](https://github.com/jplane/aw-test/pull/75), no independent reviewer
+was available. The maintainer explicitly authorized a temporary human/Code
+Owner review exception solely to merge this fix, with all five required checks
+retained and worker dispatch paused. Restore review protection immediately
+after the merge or any failure; keep dispatch paused pending the post-merge
+trial. This authorization is not a standing exception for maintainer or worker
+PRs and does not remove the required App check.
+
 ## 2026-12-19: Preserve runtime repository context in the review gate
 
 The Tier 1 trial for [#71](https://github.com/jplane/aw-test/issues/71) produced
