@@ -134,6 +134,11 @@ trusted main-branch workflow/code and requires fresh designated-owner approval
 for sensitive factory PRs. Its dedicated App and main-only secret environment
 must be configured, and its head-bound check required from that App on `main`.
 Ordinary PR workflow checks with the same name must not satisfy the requirement.
+Public repositories also require an Actions event policy allowing
+`pull_request_target` and `workflow_run` only for
+`.github/workflows/factory-review-gate.yml`; otherwise GitHub blocks the target
+event before any job starts. See the
+[GitHub event policy guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
 
 ## Issue research
 

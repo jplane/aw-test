@@ -27,6 +27,23 @@ The broken gate also blocks the patch's own PR, so deployment requires an
 explicit maintainer recovery decision, not a bypass of the worker proposal.
 Tier 2 live validation remains planned; local tests do not prove deployment.
 
+The recovery PR [#73](https://github.com/jplane/aw-test/pull/73) also exposed a
+separate startup blocker: [its target-event run](https://github.com/jplane/aw-test/actions/runs/50552239802)
+was denied by GitHub's default public-repository event policy, before any job
+started. Configure an explicit event allowance for the trusted evaluator file
+only, not every repository workflow. The main-only checkout, App secret
+environment and read-only default token remain unchanged.
+
+With explicit maintainer authorization, live recovery pauses tiered dispatch
+and temporarily removes only the App's `factory-review` requirement from
+`main`. The four ordinary CI requirements, human/Code Owner approval, stale
+approval dismissal and admin enforcement remain intact. This exception is
+branch-wide; it is solely for landing the reviewed maintainer fix, not for
+merging #72 or other worker proposals. After #73 merges, restore the App-bound
+requirement immediately, refresh #72 and verify its final-head check before
+resuming supervised trials. Restoration and post-merge validation remain
+pending; a configured event policy alone does not prove successful evaluation.
+
 ## 2026-12-19: Propose tiered implementation scope and review gates
 
 The worker's feature-only scope prevented complete dashboard proposals:
