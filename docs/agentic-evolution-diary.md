@@ -7,6 +7,54 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Preserve runtime repository context in the review gate
+
+The Tier 1 trial for [#71](https://github.com/jplane/aw-test/issues/71) produced
+[#72](https://github.com/jplane/aw-test/pull/72), with passing ordinary CI and
+human approval, but its App check failed in
+[the trusted evaluator run](https://github.com/jplane/aw-test/actions/runs/50551827591).
+GitHub's runtime context exposes `repo` through a prototype getter. Spreading
+that context into the nested evaluator dropped the repository identity, causing
+an invalid GitHub API path rather than a policy decision.
+
+Explicitly preserve `context.repo` when forwarding the context. A regression
+uses a getter-backed runtime context and verifies repository-scoped reads and
+check publication for both trigger types and both implementation tiers.
+The App identity, main-only environment, approval policy and required checks
+remain unchanged. The regression fails before the fix; live recovery requires
+deploying this maintainer patch to trusted `main` and refreshing #72.
+The broken gate also blocks the patch's own PR, so deployment requires an
+explicit maintainer recovery decision, not a bypass of the worker proposal.
+Tier 2 live validation remains planned; local tests do not prove deployment.
+
+The recovery PR [#73](https://github.com/jplane/aw-test/pull/73) also exposed a
+separate startup blocker: [its target-event run](https://github.com/jplane/aw-test/actions/runs/50552239802)
+was denied by GitHub's default public-repository event policy, before any job
+started. Configure an explicit event allowance for the trusted evaluator file
+only, not every repository workflow. The main-only checkout, App secret
+environment and read-only default token remain unchanged.
+
+With explicit maintainer authorization, live recovery pauses tiered dispatch
+and temporarily removes only the App's `factory-review` requirement from
+`main`. The four ordinary CI requirements, human/Code Owner approval, stale
+approval dismissal and admin enforcement remain intact. This exception is
+branch-wide; it is solely for landing the reviewed maintainer fix, not for
+merging #72 or other worker proposals. After #73 merges, restore the App-bound
+requirement immediately, refresh #72 and verify its final-head check before
+resuming supervised trials. Restoration and post-merge validation remain
+pending; a configured event policy alone does not prove successful evaluation.
+
+No independent reviewer was available for #73, whose GitHub author is also the
+designated owner. With additional explicit maintainer authorization, recovery
+temporarily sets the required approval count to zero and disables Code Owner
+review. All four CI checks remain required, stale-approval dismissal and admin
+enforcement remain configured, and tiered dispatch stays paused. This second
+branch-wide exception is only for the maintainer recovery PR. Immediately after
+#73 merges, restore one independent approval, Code Owner review, and the
+App-bound `factory-review` requirement before considering #72 or resuming
+trials. These controls have not yet been restored; this entry is not approval
+to merge any worker proposal.
+
 ## 2026-12-19: Propose tiered implementation scope and review gates
 
 The worker's feature-only scope prevented complete dashboard proposals:

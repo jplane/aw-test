@@ -214,6 +214,45 @@ test("trusted publisher anchors decisions to the live PR head, not notifier outp
   assert.deepEqual(input.failures, []);
 });
 
+test("publisher preserves getter-backed repository context for routine and sensitive PRs", async () => {
+  class RuntimeContext {
+    get repo() { return { owner: "jplane", repo: "aw-test" }; }
+  }
+  for (const eventName of ["pull_request_target", "workflow_run"]) {
+    for (const filename of ["factory-dashboard/app.js", "factory-dashboard/server.py"]) {
+      const input = fixture([{ filename }], [approval]);
+      input.context = Object.assign(new RuntimeContext(), {
+        eventName,
+        payload: eventName === "pull_request_target"
+          ? { pull_request: { number: 67 } }
+          : { workflow_run: { event: "pull_request_review", pull_requests: [{ number: 67 }] } },
+      });
+      const assertRepo = (args) => {
+        assert.equal(args.owner, "jplane");
+        assert.equal(args.repo, "aw-test");
+      };
+      const get = input.github.rest.pulls.get;
+      input.github.rest.pulls.get = async (args) => {
+        assertRepo(args);
+        return get(args);
+      };
+      const paginate = input.github.paginate;
+      input.github.paginate = async (method, args) => {
+        assertRepo(args);
+        return paginate(method, args);
+      };
+      const updates = [];
+      input.github.rest.checks = {
+        async create(args) { assertRepo(args); return { data: { id: 1 } }; },
+        async update(args) { assertRepo(args); updates.push(args); },
+      };
+      await publishReview(input);
+      assert.equal(updates[0].conclusion, "success");
+      assert.deepEqual(input.failures, []);
+    }
+  }
+});
+
 test("trusted publisher publishes failure for missing approval, API errors and head races", async () => {
   for (const mode of ["missing", "error", "race"]) {
     const input = fixture([{ filename: "factory-dashboard/server.py" }],

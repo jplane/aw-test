@@ -91,6 +91,11 @@ the broader scope, a maintainer must:
    as its variable and `FACTORY_REVIEW_APP_PRIVATE_KEY` as its environment
    secret, never a repository secret. Verify that a PR workflow cannot access
    this environment or key. No credential is exposed to the coding agent.
+   For public repositories, also configure an active Actions event policy
+   scoped only to `.github/workflows/factory-review-gate.yml`, allowing
+   `pull_request_target` and `workflow_run`. GitHub otherwise blocks the target
+   event by default. Do not allow the event repository-wide or change the
+   evaluator's main-only checkout and secret boundary.
 3. Require **backend**, **frontend**, **dashboard**, and **factory-policy**
    from GitHub Actions, and **factory-review** from the dedicated App on `main`.
    Bind the review check to that App's numeric ID; a same-named GitHub Actions
