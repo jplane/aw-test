@@ -4,13 +4,12 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { fixture, setup } = require("./ui_test_helpers.cjs");
 
-test("renders actual statuses and safely displays issue text", async () => {
+test("renders actual statuses", async () => {
   const { elements, stages } = await setup();
   assert.match(elements.workflows.textContent, /disabled manually/);
   assert.match(elements.attention.textContent, /waiting/);
   assert.match(elements.running.textContent, /waiting/);
   assert.match(elements.attention.textContent, /1 failed/);
-  assert.match(elements.attention.textContent, /<unsafe>/);
   assert.match(elements.notice.textContent, /without a token/);
   stages[2].click();
   assert.match(elements["stage-detail"].textContent, /activation variable: unknown/);

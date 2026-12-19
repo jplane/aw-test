@@ -17,9 +17,17 @@
 /factory-dashboard/       @jplane
 
 # Database migrations
+/backend/app/             @jplane
 /backend/migrations/      @jplane
 /backend/alembic.ini      @jplane
 /backend/app/project_model.py @jplane
+
+# Dependency changes and browser shell require designated implementation review.
+/backend/pyproject.toml   @jplane
+/backend/uv.lock          @jplane
+/frontend/package.json   @jplane
+/frontend/package-lock.json @jplane
+/frontend/index.html     @jplane
 
 # Automation, workflows, and ownership rules
 /.github/                 @jplane

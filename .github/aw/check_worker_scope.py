@@ -20,17 +20,24 @@ def blocked_paths(lock, paths):
         if line.strip().startswith(key)
     ]
     policy = json.loads(json.loads(config))["create_pull_request"]
+
     # GH-AW's ** spans separators (including in **.tsx); * does not.
-    allowed = [
-        re.compile(re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*"))
-        for pattern in policy["allowed_files"]
-    ]
+    def patterns(values):
+        return [
+            re.compile(
+                re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+            )
+            for pattern in values
+        ]
+
+    allowed = patterns(policy["allowed_files"])
+    exceptions = patterns(policy.get("protected_files_path_exclude", []))
     protected = policy["protected_files"]
     for path in paths:
-        if (
-            path in protected
-            or PurePosixPath(path).name in protected
-            or not any(pattern.fullmatch(path) for pattern in allowed)
+        is_protected = path in protected or PurePosixPath(path).name in protected
+        exempt = any(pattern.fullmatch(path) for pattern in exceptions)
+        if (is_protected and not exempt) or not any(
+            pattern.fullmatch(path) for pattern in allowed
         ):
             yield path
 

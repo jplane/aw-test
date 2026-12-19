@@ -1,0 +1,93 @@
+# Factory implementation scope
+
+The coding worker may propose Tier 1 and Tier 2 changes as draft PRs. It never
+approves or merges. Admission, unchanged-issue rechecks, read-only agent
+permissions, sandbox egress restrictions, threat detection, and Safe Outputs
+publication remain unchanged. The compiled `allowed_files` policy is the
+authoritative path boundary; a permitted path is not permission to alter
+protected responsibilities.
+
+| Tier | Examples | Required review and checks |
+| --- | --- | --- |
+| 1: routine implementation | Frontend feature/components and styles, backend feature logic, dashboard presentation, documentation, non-security tests | Normal required CI and independent human review |
+| 2: sensitive implementation | Dashboard server/data acquisition, HTML shell and shared UI fixture, backend composition/new route modules/models, migration versions, dependency manifests and lockfiles | Tier 1 requirements plus designated-owner approval on the current PR head and risk-specific regressions |
+| 3: protected authority/security | Workflows, ownership, worker policy, agent instructions, authentication/authorization, token transport, owner/tenant isolation, credential handling, security regressions, validation gates | Maintainer work; no worker publication |
+
+Mixed PRs follow Tier 2. The deterministic **factory-review** check reads the
+complete changed-file list (including rename sources) and effective reviews
+through GitHub APIs. It executes only its base-branch policy, never PR code.
+For Tier 2 factory branches, it fails without an independent human approval
+from `@jplane` on the current head. Comments, bot approvals, author approvals,
+dismissed approvals, and stale approvals do not qualify. A later changes-requested
+review revokes the owner's approval. Classification is conservative by path,
+not an AI judgment. Dependency proposals are also checked against base content:
+frontend package scripts and Python `tool.*` sections cannot change. This keeps
+test commands, coverage floors and lint/test configuration protected even
+though their enclosing manifests permit dependency updates.
+
+## Boundaries
+
+- Frontend: feature directories under `src/`, styles, HTML shell, and
+  package manifest/lockfile. Existing `App.tsx`, `App.test.tsx`, `main.tsx`,
+  `api.ts`, auth popup, test setup and lint/build/coverage configuration remain
+  protected. New directories do not authorize authentication code.
+- Backend: feature modules, `main.py` composition, `project_model.py`,
+  project tests and new `test_feature_*.py` modules, migration versions,
+  manifest/lockfile. Existing auth/config/database dependencies, ownership
+  routes, shared root fixtures, auth/access regressions and migration setup
+  remain protected. Changes to `main.py` or models must not change token
+  validation, CORS security, authorization or owner/tenant isolation.
+- Dashboard: server-side read-only data plumbing, HTML, presentation, README,
+  UI tests and shared UI fixture. `test_dashboard.py` and `test_security.cjs`
+  remain protected because
+  it holds sanitization, credential, request-validation and read-only security
+  regressions; add ordinary behavior tests in `test_feature_*.py`/`.cjs`.
+  Launchers remain protected. New summary fields/endpoints must be bounded and
+  sanitized, never raw credentials/logs or unsafe HTML. Keep network and
+  credential operations out of presentation features.
+- Root README and development guidance are writable. Factory policy,
+  evolution diary, `.github/`, `AGENTS.md`, environment files and secrets are
+  not. Dependency exceptions apply only to the listed application manifests
+  and lockfiles; they are not repository-wide protected-file exemptions.
+
+Tier 2 regressions must cover the affected risk: data exposure and unavailable
+sources for server reads, authorization/isolation for new routes, schema
+behavior and disposable-database upgrade/Alembic checks for migrations, and
+locked restoration/build/tests for dependencies. Existing protected security
+tests must continue to pass unchanged. Do not lower coverage floors, disable
+checks, or change credential handling through an allowed file. A file policy
+cannot mechanically detect every indirect security effect; owner review is
+essential. Report genuinely protected requirements with a concrete handoff,
+not a partial PR claiming completion.
+
+## Activation and enforcement
+
+This PR changes repository files, not live branch protection. Before enabling
+the broader scope, a maintainer must:
+
+1. Keep `FACTORY_TIERED_SCOPE_ENABLED` unset or `false` (the broader worker
+   requires this new opt-in as well as `FACTORY_CODING_WORKER_ENABLED=true`);
+   pause any in-flight work as needed. Review and
+   merge the scope, CODEOWNERS, tests, and review/check workflows together.
+2. Require **backend**, **frontend**, **dashboard**, **factory-policy**, and
+   **factory-review** from GitHub Actions on `main`. Require independent human
+   review and Code Owner review, and dismiss stale approvals. Do not use bypass
+   privileges to merge worker proposals.
+3. Test a separate Tier 1 draft and a Tier 2 draft after merge. Verify that
+   missing/stale/wrong-owner approval blocks Tier 2, current-owner approval
+   passes it, and all required CI runs apply to the final head.
+4. Set `FACTORY_TIERED_SCOPE_ENABLED=true` and enable the existing worker switch
+   only after these controls are verified. Absent or
+   approval-paused CI is not a pass; Actions-token-created PRs can require
+   human approval before workflows run.
+
+At authoring time, `main` required only backend/frontend checks and did not
+require human or Code Owner approval. Until the above branch settings are
+enabled, the tiers are **not an enforced merge policy**. The review workflow
+uses its base-branch implementation, so it cannot validate the PR introducing
+it; validate the merged policy on separate PRs. A review-event rerun must be
+observed on the final head; do not treat a job summary alone as a merge gate.
+
+Rollback: pause the worker, revert the scope source and regenerate its lock,
+then review affected pending PRs. Do not relax the review/check gates merely
+to unblock publication.

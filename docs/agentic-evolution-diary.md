@@ -7,6 +7,43 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Propose tiered implementation scope and review gates
+
+The worker's feature-only scope prevented complete dashboard proposals:
+[#59](https://github.com/jplane/aw-test/issues/59) needs server summary data,
+[#64](https://github.com/jplane/aw-test/issues/64) was blocked by README access,
+and [#67](https://github.com/jplane/aw-test/issues/67) needs association data,
+HTML and shared UI tests. The
+[#67 run](https://github.com/jplane/aw-test/actions/runs/50537399727) reported
+incomplete without a PR. Documentation-only and routine layout dependencies
+should not automatically prevent useful implementation proposals.
+
+The new [scope](factory/worker-scope.md) permits routine Tier 1 and sensitive
+Tier 2 drafts while retaining Tier 3 auth, credential, security-regression and
+automation-authority restrictions. It adds exact per-worker manifest/README
+exceptions, not global protected-file exemptions. Existing admission, no
+network agent access, threat detection, Safe Outputs and human merge remain.
+The [Code Improvement Gallery](https://github.github.com/gh-aw/gallery/code-improvement/)
+continues to inform draft-only publication; the deterministic review/CI checks
+are traditional Actions, not another agent.
+
+Sensitive PRs get a deterministic current-head designated-owner review check;
+dashboard and policy regressions gain CI, and CODEOWNERS covers Tier 2 paths.
+The review gate preserves frontend package scripts and Python tool configuration
+while permitting dependency changes in those same manifests.
+Path checks cannot detect every indirect authorization or credential change.
+Protected dashboard and auth/access tests remain outside worker access.
+The browser text-rendering regression is separated into protected
+`test_security.cjs` so ordinary layout tests can change without deleting that
+security assertion; shared UI-fixture changes are conservatively Tier 2.
+At authoring time, live branch protection required only backend/frontend and
+no human/Code Owner approvals. The new mandatory review policy is not enabled
+until a maintainer installs the documented required checks/reviews and verifies
+separate post-merge Tier 1/Tier 2 trials. A new
+`FACTORY_TIERED_SCOPE_ENABLED` opt-in prevents immediate broad dispatch after
+merge while those settings are incomplete. No live worker dispatch was performed
+for this scope change.
+
 ## 2026-12-19: Propose on-demand issue research
 
 Research issues need repeatable investigation without losing previous findings.

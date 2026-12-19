@@ -116,6 +116,23 @@ Separate GitHub Actions workflows run on pushes to `main` and on pull requests. 
 workflow provisions its own PostgreSQL service; neither workflow needs Entra
 credentials or deploys anything.
 
+Dashboard and factory-policy CI additionally run the dashboard Python/Node
+suites and factory scope/review regressions. Locally:
+
+```sh
+python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
+node --test factory-dashboard/test_*.cjs
+python3 -m unittest discover -s .github/aw
+node --test .github/aw/test_factory_review.cjs
+```
+
+The [worker scope guide](factory/worker-scope.md) defines Tier 1 routine and
+Tier 2 sensitive draft proposals, protected Tier 3 responsibilities, and the
+mandatory branch-protection activation steps. Tier 2 is not permission to
+change authentication or credential handling. The `factory-review` check uses
+base-branch code and requires fresh designated-owner approval for sensitive
+factory PRs; require the check on `main` for it to block merges.
+
 ## Issue research
 
 After the Issue Researcher workflow is merged into `main`, an admin, maintainer,
