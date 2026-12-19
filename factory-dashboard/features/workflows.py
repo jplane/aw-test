@@ -6,4 +6,4 @@ def enrich_snapshot(snapshot, lookup):
     if workflows is None:
         return
     for workflow in workflows.get("workflows", []):
-        workflow["trigger"] = lookup(workflow.get("path", ""))
+        workflow["trigger"] = lookup(workflow.get("path") or "")
