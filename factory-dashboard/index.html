@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Factory dashboard</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div><p class="eyebrow">JPLANE / AW-TEST</p><h1>Factory dashboard</h1><p class="subtitle">A read-only view of the automation and the people in its loop.</p></div>
+    <div class="controls">
+      <label for="interval">Auto-refresh</label>
+      <select id="interval"><option value="0">Off</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
+      <button id="refresh" type="button">Refresh now</button>
+    </div>
+  </header>
+  <main>
+    <div id="notice" class="notice" role="status">Loading GitHub data…</div>
+    <section aria-labelledby="map-title">
+      <div class="section-title"><div><p class="eyebrow">THE BIG PICTURE</p><h2 id="map-title">Factory flow</h2></div><p>Choose a stage to inspect its evidence.</p></div>
+      <div class="map" aria-label="Factory flow">
+        <button class="stage" data-stage="research"><span class="stage-number">01</span><strong>Find</strong><span>Scheduled researchers</span><small id="map-research">Loading</small></button>
+        <span class="arrow" aria-hidden="true">→</span>
+        <button class="stage" data-stage="issues"><span class="stage-number">02</span><strong>Triage</strong><span>People choose issues</span><small id="map-issues">Loading</small></button>
+        <span class="arrow" aria-hidden="true">→</span>
+        <button class="stage" data-stage="worker"><span class="stage-number">03</span><strong>Build</strong><span>Worker proposes a draft</span><small id="map-worker">Loading</small></button>
+        <span class="arrow" aria-hidden="true">→</span>
+        <button class="stage" data-stage="review"><span class="stage-number">04</span><strong>Review</strong><span>CI, Copilot and people</span><small id="map-review">Loading</small></button>
+        <span class="arrow" aria-hidden="true">→</span>
+        <button class="stage" data-stage="merge"><span class="stage-number">05</span><strong>Merge</strong><span>Human decision</span><small>Manual</small></button>
+      </div>
+      <div id="stage-detail" class="stage-detail" aria-live="polite">Select a stage for details. Arrows describe the intended flow, not proof that each step ran.</div>
+    </section>
+    <section class="live-section" aria-labelledby="running-title">
+      <div class="section-title"><div><p class="eyebrow">LIVE ACTIVITY</p><h2 id="running-title">Running &amp; queued</h2></div><span id="running-count" class="pill">—</span></div>
+      <p class="hint">Active and waiting runs found in the most recent 100 runs. Waiting does not necessarily mean a person must act.</p>
+      <div id="running" class="running-grid"></div>
+    </section>
+    <div class="columns">
+      <section aria-labelledby="attention-title">
+        <div class="section-title"><div><p class="eyebrow">HUMAN LOOP</p><h2 id="attention-title">Needs a look</h2></div><span id="attention-count" class="pill">—</span></div>
+        <p class="hint">Candidates for human attention, not proof that every item is blocked.</p>
+        <div id="attention" class="list"></div>
+      </section>
+      <section aria-labelledby="workflows-title">
+        <div class="section-title"><div><p class="eyebrow">AUTOMATION</p><h2 id="workflows-title">Workflows</h2></div><span id="workflow-count" class="pill">—</span></div>
+        <p class="hint">Enabled state and latest observed run. Select a workflow for triggers and evidence.</p>
+        <div id="workflows" class="list"></div>
+      </section>
+    </div>
+    <footer><span id="provenance"></span> <a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">Open GitHub Actions ↗</a></footer>
+  </main>
+</body>
+</html>

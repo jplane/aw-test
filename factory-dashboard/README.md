@@ -1,0 +1,73 @@
+# Factory dashboard
+
+A local, read-only view of `jplane/aw-test` automation. It shows a graphical
+factory flow, recent workflow runs, triggers from the local checkout, and
+issues, PRs and runs that may need attention. It does not start workflows,
+approve changes, modify GitHub, or require any third-party packages.
+
+## Run
+
+Requires Python 3.10 or later:
+
+```sh
+python3 factory-dashboard/server.py
+```
+
+Open <http://127.0.0.1:8765>. Use `--port 8766` to choose another port.
+The server binds only to `127.0.0.1`; it is not a shared or production server.
+Stop it with Ctrl+C.
+
+The public repository works without a token, but GitHub limits unauthenticated
+API requests to 60 per hour per IP. Auto-refresh is off by default; 10, 30 and
+60 second intervals are available. Each refresh can require several requests.
+Conditional requests reduce repeated transfers, but do not assume they remove
+the unauthenticated rate limit. Errors and incomplete pages are displayed.
+
+For a higher rate limit and the worker activation variable, optionally provide
+`FACTORY_DASHBOARD_GITHUB_TOKEN` **to the server process**, not the browser.
+[Create a separate, expiring fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+limited to this repository. For the worker switch, request repository
+**Variables: read-only**; the account must also have access to that variable.
+The other data is public here; if GitHub denies a needed endpoint, add only
+its required read-only permission (Actions, Issues, Pull requests or Checks).
+Do not grant write permissions.
+
+In Bash, start the server without placing the token in shell history:
+
+```sh
+read -rs -p "GitHub token: " FACTORY_DASHBOARD_GITHUB_TOKEN; echo
+export FACTORY_DASHBOARD_GITHUB_TOKEN
+python3 factory-dashboard/server.py
+unset FACTORY_DASHBOARD_GITHUB_TOKEN
+```
+
+Never put the token in source, a URL, or a frontend variable. The dashboard
+makes only GET requests to fixed GitHub API paths and does not send the token
+to the browser. Do not expose this local server on a network or run it on a
+machine where untrusted users can access its loopback interface.
+
+## Reading the view
+
+- Workflow enabled state, recent runs, issues, PRs and check runs come from the
+  GitHub API. The view uses the first 100 results per endpoint and checks at
+  most 20 PR heads; it marks incomplete pages. It is not a complete audit.
+- Trigger names and cron expressions come from checked-out workflow files, not
+  live GitHub settings. The checkout can differ from the default branch and
+  include uncommitted changes. Dynamic workflows without a local file show an
+  unknown trigger. Cron times are UTC unless the workflow specifies otherwise;
+  scheduled runs can be late or skipped.
+- The attention lane contains candidates, not a definitive list of blockers.
+  A waiting run does not identify its cause; use its GitHub link to investigate.
+  PR check counts cover check runs only, not all status contexts or merge rules.
+- The worker's activation variable is **unknown** without sufficient access.
+  Workflow enabled status alone does not establish that the worker will run.
+  A successful run does not prove that an issue or PR was produced.
+- If an API request fails, its state is unknown, not healthy. A failed dashboard
+  refresh marks the previous snapshot stale. No secrets or logs are fetched.
+
+Run the focused tests with:
+
+```sh
+python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
+node --test factory-dashboard/test_ui.cjs
+```
