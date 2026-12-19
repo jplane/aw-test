@@ -41,7 +41,21 @@ python3 factory-dashboard/server.py
 unset FACTORY_DASHBOARD_GITHUB_TOKEN
 ```
 
-Never put the token in source, a URL, or a frontend variable. The dashboard
+Alternatively, make a local launcher with the token saved in it:
+
+```sh
+cp -i factory-dashboard/start.local.sh.example factory-dashboard/start.local.sh
+chmod 700 factory-dashboard/start.local.sh
+```
+
+Replace `REPLACE_WITH_YOUR_TOKEN` in `factory-dashboard/start.local.sh`, then run
+`factory-dashboard/start.local.sh` (or add `--port 8766`). The local copy is
+gitignored; the `.example` file is tracked and must not contain a real token.
+The local copy contains a plaintext credential, so keep its permissions
+restricted and do not share it. The launcher binds to loopback just like the
+standard command.
+
+Never put the token in tracked files, a URL, or a frontend variable. The dashboard
 makes only GET requests to fixed GitHub API paths and does not send the token
 to the browser. Do not expose this local server on a network or run it on a
 machine where untrusted users can access its loopback interface.

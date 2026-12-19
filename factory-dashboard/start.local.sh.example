@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Copy this file to start.local.sh and replace the placeholder in that copy.
+export FACTORY_DASHBOARD_GITHUB_TOKEN='REPLACE_WITH_YOUR_TOKEN'
+
+if [[ -z "$FACTORY_DASHBOARD_GITHUB_TOKEN" || "$FACTORY_DASHBOARD_GITHUB_TOKEN" == REPLACE_WITH_* ]]; then
+  echo "Set your GitHub token in the ignored start.local.sh copy first." >&2
+  exit 1
+fi
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+exec python3 "$script_dir/server.py" "$@"
