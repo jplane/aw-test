@@ -151,7 +151,8 @@ async function publishReview({ github, context, core }) {
   const failures = [];
   try {
     await checkReview({
-      github, context: { ...context, payload: { ...context.payload, pull_request: { number: pull_number } } },
+      github, context: { ...context, repo: context.repo,
+        payload: { ...context.payload, pull_request: { number: pull_number } } },
       core: { ...core, setFailed: (message) => failures.push(message) }, expectedHead: head,
     });
   } catch (error) {

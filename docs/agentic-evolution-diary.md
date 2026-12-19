@@ -7,6 +7,26 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Preserve runtime repository context in the review gate
+
+The Tier 1 trial for [#71](https://github.com/jplane/aw-test/issues/71) produced
+[#72](https://github.com/jplane/aw-test/pull/72), with passing ordinary CI and
+human approval, but its App check failed in
+[the trusted evaluator run](https://github.com/jplane/aw-test/actions/runs/50551827591).
+GitHub's runtime context exposes `repo` through a prototype getter. Spreading
+that context into the nested evaluator dropped the repository identity, causing
+an invalid GitHub API path rather than a policy decision.
+
+Explicitly preserve `context.repo` when forwarding the context. A regression
+uses a getter-backed runtime context and verifies repository-scoped reads and
+check publication for both trigger types and both implementation tiers.
+The App identity, main-only environment, approval policy and required checks
+remain unchanged. The regression fails before the fix; live recovery requires
+deploying this maintainer patch to trusted `main` and refreshing #72.
+The broken gate also blocks the patch's own PR, so deployment requires an
+explicit maintainer recovery decision, not a bypass of the worker proposal.
+Tier 2 live validation remains planned; local tests do not prove deployment.
+
 ## 2026-12-19: Propose tiered implementation scope and review gates
 
 The worker's feature-only scope prevented complete dashboard proposals:
