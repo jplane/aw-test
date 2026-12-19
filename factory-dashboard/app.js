@@ -267,6 +267,7 @@ async function refresh() {
   if (busy) return;
   busy = true;
   $("refresh").disabled = true;
+  $("refresh").textContent = "Refreshing...";
   try {
     const response = await fetch("/api/snapshot", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -277,6 +278,7 @@ async function refresh() {
   } finally {
     busy = false;
     $("refresh").disabled = false;
+    $("refresh").textContent = "Refresh now";
   }
 }
 
