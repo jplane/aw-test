@@ -32,3 +32,42 @@ test("workflow on GitHub links point at the workflow file, not its numeric id", 
   assert.equal(workflowLinkOf(1).href, "https://github.com/jplane/aw-test/actions/workflows/factory%20coding%23worker.yml");
   assert.equal(workflowLinkOf(2).href, "https://github.com/jplane/aw-test/actions");
 });
+
+test("refresh shows pending state and suppresses a simultaneous request", async () => {
+  const snapshot = fixture();
+  const { elements, setFetch } = await setup(snapshot);
+  let resolveFetch;
+  let fetchCount = 0;
+  setFetch(() => {
+    fetchCount++;
+    return new Promise((resolve) => { resolveFetch = resolve; });
+  });
+
+  const first = elements.refresh.click();
+  assert.equal(elements.refresh.disabled, true);
+  assert.equal(elements.refresh.textContent, "Refreshing...");
+
+  await elements.refresh.click();
+  assert.equal(fetchCount, 1);
+
+  resolveFetch({ ok: true, json: async () => snapshot });
+  await first;
+  assert.equal(elements.refresh.disabled, false);
+  assert.equal(elements.refresh.textContent, "Refresh now");
+});
+
+test("refresh restores the idle label after success and failure", async () => {
+  const snapshot = fixture();
+  const { elements, setFetch } = await setup(snapshot);
+
+  setFetch(async () => ({ ok: true, json: async () => snapshot }));
+  await elements.refresh.click();
+  assert.equal(elements.refresh.disabled, false);
+  assert.equal(elements.refresh.textContent, "Refresh now");
+
+  setFetch(async () => ({ ok: false, status: 503 }));
+  await elements.refresh.click();
+  assert.equal(elements.refresh.disabled, false);
+  assert.equal(elements.refresh.textContent, "Refresh now");
+  assert.match(elements.notice.textContent, /Refresh failed \(HTTP 503\).*stale/i);
+});
