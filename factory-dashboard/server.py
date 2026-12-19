@@ -111,6 +111,13 @@ def workflow_trigger(path):
         text = workflow_file.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return None
+    inline = re.search(
+        r"(?m)^on:[ \t]*(\[[^\n]*\]|[A-Za-z_][A-Za-z_0-9]*)[ \t]*(?:#.*)?$",
+        text,
+    )
+    if inline:
+        events = re.findall(r"[A-Za-z_][A-Za-z_0-9]*", inline.group(1))
+        return {"events": events, "crons": []}
     match = re.search(r"(?m)^on:\s*(?:\[[^\n]*\])?\s*\n((?:[ \t].*\n|\s*\n)*)", text)
     if not match:
         return None

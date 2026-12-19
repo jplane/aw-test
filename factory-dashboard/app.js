@@ -98,7 +98,7 @@ function renderAttention(snapshot) {
       detail += " · checks unknown";
     } else {
       const failed = checks.filter((check) => ["failure", "timed_out", "action_required"].includes(check.conclusion)).length;
-      const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress"].includes(check.status)).length;
+      const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length;
       detail += ` · ${failed} failed / ${waiting} pending checks`;
       if (result.truncated) detail += " · check list incomplete";
       detail += " (check runs only)";
