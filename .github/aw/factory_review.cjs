@@ -73,6 +73,7 @@ async function preserveValidation({ github, context, pr, files }) {
 }
 
 async function checkReview({ github, context, core, expectedHead }) {
+  const decision = { state: "accepted", messages: [] };
   const pull_number = context.payload.pull_request.number;
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number });
   if (expectedHead && pr.head.sha !== expectedHead) {
@@ -80,7 +81,7 @@ async function checkReview({ github, context, core, expectedHead }) {
   }
   if (!/^factory\/issue-[1-9][0-9]*$/.test(pr.head.ref)) {
     core.info("Not a factory worker PR; normal branch review rules apply.");
-    return;
+    return decision;
   }
   const files = await github.paginate(github.rest.pulls.listFiles, {
     ...context.repo, pull_number, per_page: 100,
@@ -102,13 +103,16 @@ async function checkReview({ github, context, core, expectedHead }) {
       ...context.repo, pull_number, per_page: 100,
     });
     if (!ownerApproved(reviews, pr.head.sha, pr.user.login)) {
-      core.setFailed("Tier 2 requires @jplane's independent approval on the current PR head.");
+      decision.state = "approval_required";
+      decision.messages.push("Tier 2 requires @jplane's independent approval on the current PR head.");
     }
   }
   const { data: latest } = await github.rest.pulls.get({ ...context.repo, pull_number });
   if (latest.head.sha !== pr.head.sha) {
-    core.setFailed("PR head changed during review evaluation; rerun the check.");
+    decision.state = "head_changed";
+    decision.messages.push("PR head changed during review evaluation; rerun the check.");
   }
+  return decision;
 }
 
 async function reviewTarget({ github, context }) {
@@ -148,23 +152,34 @@ async function publishReview({ github, context, core }) {
     ...context.repo, name: "factory-review", head_sha: head, status: "in_progress",
     details_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
   });
-  const failures = [];
+  let decision;
   try {
-    await checkReview({
+    decision = await checkReview({
       github, context: { ...context, repo: context.repo,
         payload: { ...context.payload, pull_request: { number: pull_number } } },
-      core: { ...core, setFailed: (message) => failures.push(message) }, expectedHead: head,
+      core, expectedHead: head,
     });
   } catch (error) {
-    failures.push(error.message);
+    decision = { state: "evaluation_error",
+      messages: [error instanceof Error ? error.message : String(error)] };
   }
+  const titles = {
+    accepted: "Factory review satisfied",
+    approval_required: "Awaiting current-head owner approval",
+    head_changed: "PR head changed; rerun review",
+    evaluation_error: "Factory review evaluation failed",
+  };
   await github.rest.checks.update({
     ...context.repo, check_run_id: check.id, status: "completed",
-    conclusion: failures.length ? "failure" : "success",
-    output: { title: failures.length ? "Factory review blocked" : "Factory review satisfied",
-      summary: `Evaluated PR head: ${head}\n\n${failures.join("\n") || "Applicable factory review requirements passed."}` },
+    conclusion: decision.state === "accepted" ? "success" : "failure",
+    output: { title: titles[decision.state],
+      summary: `Evaluated PR head: ${head}\n\n${decision.messages.join("\n") || "Applicable factory review requirements passed."}` },
   });
-  if (failures.length) core.setFailed(failures.join("\n"));
+  if (decision.state === "approval_required") {
+    core.warning(decision.messages.join("\n"));
+  } else if (decision.state !== "accepted") {
+    core.setFailed(decision.messages.join("\n"));
+  }
 }
 
 module.exports = { reviewTier, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview };

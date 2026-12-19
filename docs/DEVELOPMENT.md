@@ -134,6 +134,11 @@ trusted main-branch workflow/code and requires fresh designated-owner approval
 for sensitive factory PRs. Its dedicated App and main-only secret environment
 must be configured, and its head-bound check required from that App on `main`.
 Ordinary PR workflow checks with the same name must not satisfy the requirement.
+The **Publish review decision** job can succeed while the required App check
+fails awaiting owner approval: successful publication is not approval.
+Review refreshes update the App decision; infrastructure/evaluation failures
+still fail the publisher. Use the required `factory-review` check to judge
+review readiness, alongside the other required CI and human review controls.
 Public repositories also require an Actions event policy allowing
 `pull_request_target` and `workflow_run` only for
 `.github/workflows/factory-review-gate.yml`; otherwise GitHub blocks the target
