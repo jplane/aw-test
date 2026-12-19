@@ -5,6 +5,8 @@ let current = null;
 let selectedStage = null;
 let timer = null;
 let busy = false;
+let workflowCards = new Map();
+const expandedWorkflows = new Set();
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -136,6 +138,15 @@ function renderAttention(snapshot) {
 
 function renderWorkflows(snapshot) {
   const container = $("workflows");
+  let focusedControl = null;
+  for (const [id, card] of workflowCards) {
+    for (const name of ["button", "workflowLink", "runLink"]) {
+      if (card[name] && document.activeElement === card[name]) {
+        focusedControl = { id, name, href: card[name].href };
+      }
+    }
+  }
+  workflowCards = new Map();
   container.replaceChildren();
   const workflows = data(snapshot.workflows, "workflows");
   const runs = data(snapshot.runs, "workflow_runs");
@@ -145,20 +156,25 @@ function renderWorkflows(snapshot) {
     return;
   }
   $("workflow-count").textContent = `${workflows.length} shown`;
+  const present = new Set(workflows.map((workflow) => workflow.id));
+  for (const id of expandedWorkflows) {
+    if (!present.has(id)) expandedWorkflows.delete(id);
+  }
   for (const workflow of workflows) {
     const recent = (runs || []).find((run) => run.workflow_id === workflow.id);
     const state = workflow.state || "unknown";
     const item = element("div", undefined, "item");
     const button = element("button", undefined, "workflow-button");
     button.type = "button";
-    button.setAttribute("aria-expanded", "false");
+    const expanded = expandedWorkflows.has(workflow.id);
+    button.setAttribute("aria-expanded", String(expanded));
     const heading = element("div", undefined, "item-title");
     heading.append(element("span", workflow.name || workflow.path), badge(state.replaceAll("_", " "), statusKind(state)));
     button.append(heading);
     const observed = runs === null ? "Latest run unknown" : stateText(recent);
     button.append(element("p", `Latest observed: ${observed}${recent ? ` · ${when(recent.created_at)}` : ""} · Select for details`));
     const detail = element("div", undefined, "workflow-detail");
-    detail.hidden = true;
+    detail.hidden = !expanded;
     const trigger = workflow.trigger;
     detail.append(element("p", trigger && trigger.events.length ? `Checkout triggers: ${trigger.events.join(", ")}` : "Trigger details unavailable from the local checkout."));
     if (trigger && trigger.crons.length) detail.append(element("p", `Schedule: ${trigger.crons.join("; ")} (cron, UTC unless configured otherwise; actual runs may be delayed).`));
@@ -168,18 +184,30 @@ function renderWorkflows(snapshot) {
       detail.append(element("p", value ? `Worker activation variable: ${value.enabled ? "enabled" : "not enabled"}` : "Worker activation variable: unknown (missing, invalid, or inaccessible)."));
     }
     const links = element("p");
-    links.append(githubLink("Workflow on GitHub ↗", `actions/workflows/${workflow.id}`));
+    const workflowLink = githubLink("Workflow on GitHub ↗", `actions/workflows/${workflow.id}`);
+    links.append(workflowLink);
+    let runLink = null;
     if (recent) {
       links.append(document.createTextNode(" · "));
-      links.append(githubLink("Latest run ↗", `actions/runs/${recent.id}`));
+      runLink = githubLink("Latest run ↗", `actions/runs/${recent.id}`);
+      links.append(runLink);
     }
     detail.append(links);
     button.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
       button.setAttribute("aria-expanded", String(!detail.hidden));
+      if (detail.hidden) expandedWorkflows.delete(workflow.id);
+      else expandedWorkflows.add(workflow.id);
     });
     item.append(button, detail);
     container.append(item);
+    workflowCards.set(workflow.id, { button, workflowLink, runLink });
+  }
+  if (focusedControl) {
+    const card = workflowCards.get(focusedControl.id);
+    const control = card?.[focusedControl.name];
+    if (control && (focusedControl.name === "button" || control.href === focusedControl.href)) control.focus();
+    else card?.button.focus();
   }
 }
 

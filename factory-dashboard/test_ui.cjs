@@ -28,6 +28,7 @@ class Element {
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, callback) { this.events[name] = callback; }
   click() { return this.events.click(); }
+  focus() { this.ownerDocument.activeElement = this; }
 }
 
 function fixture() {
@@ -62,10 +63,11 @@ async function setup(snapshot = fixture()) {
   let fetchImpl = async () => ({ ok: true, json: async () => snapshot });
   const document = {
     getElementById: (id) => elements[id],
-    createElement: (tag) => new Element(tag),
+    createElement: (tag) => { const node = new Element(tag); node.ownerDocument = document; return node; },
     createTextNode: (text) => { const node = new Element("#text"); node.textContent = text; return node; },
     querySelectorAll: () => stages,
   };
+  for (const node of Object.values(elements)) node.ownerDocument = document;
   const context = {
     document,
     fetch: (...args) => fetchImpl(...args),
@@ -76,7 +78,7 @@ async function setup(snapshot = fixture()) {
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "app.js"), "utf8"), context);
   await new Promise(setImmediate);
-  return { elements, stages, intervals, setFetch: (fn) => { fetchImpl = fn; } };
+  return { document, elements, stages, intervals, setFetch: (fn) => { fetchImpl = fn; } };
 }
 
 test("renders actual statuses and safely displays issue text", async () => {
@@ -120,4 +122,44 @@ test("auto-refresh is off until selected and uses the selected interval", async 
   elements.interval.value = "0";
   elements.interval.events.change();
   assert.equal(intervals[1].cleared, true);
+});
+
+test("refresh preserves expanded workflows and the focused workflow control", async () => {
+  const { document, elements, intervals } = await setup();
+  const first = elements.workflows.children[0];
+  first.children[0].click();
+  first.children[0].focus();
+  elements.interval.value = "10";
+  elements.interval.events.change();
+  await intervals[0].fn();
+
+  const updated = elements.workflows.children[0];
+  assert.equal(updated.children[1].hidden, false);
+  assert.equal(updated.children[0].attributes["aria-expanded"], "true");
+  assert.equal(document.activeElement, updated.children[0]);
+
+  const workflowLink = updated.children[1].children.at(-1).children[0];
+  workflowLink.focus();
+  await intervals[0].fn();
+  const refreshed = elements.workflows.children[0];
+  assert.equal(document.activeElement, refreshed.children[1].children.at(-1).children[0]);
+  assert.equal(refreshed.children[1].hidden, false);
+});
+
+test("refresh does not steal focus and falls back when a focused run link changes", async () => {
+  const snapshot = fixture();
+  const { document, elements, setFetch } = await setup(snapshot);
+  const card = elements.workflows.children[0];
+  card.children[0].click();
+  const runLink = card.children[1].children.at(-1).children[2];
+  runLink.focus();
+  const next = fixture();
+  next.runs.data.workflow_runs[0].id = 12;
+  setFetch(async () => ({ ok: true, json: async () => next }));
+  await elements.refresh.click();
+  assert.equal(document.activeElement, elements.workflows.children[0].children[0]);
+
+  elements.refresh.focus();
+  await elements.refresh.click();
+  assert.equal(document.activeElement, elements.refresh);
 });
