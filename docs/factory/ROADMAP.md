@@ -60,36 +60,30 @@ and unchanged in title and body, and that no worker PR already exists for it
 (including closed PRs). It repeats these checks just before publishing. To
 approve a revised issue, remove and reapply the label.
 
-The pilot scopes drafts by feature, not individual files. Projects UI,
-component tests and CSS modules (`.ts`, `.tsx`, `.module.css`) live under
-`frontend/src/projects/`, Python application logic under `backend/app/projects/`,
-and behavior tests (`test_*.py`) under `backend/tests/projects/`. Follow the
-[feature boundary guidance](../../AGENTS.md#design-features-for-bounded-agent-changes)
-when adding code or tests. Authenticated project routes and ownership
-queries (`project_routes.py`), the table schema (`project_model.py`), and the
-access regressions (`test_project_access.py`) are outside the allowlist. So are
-sign-in and token validation, app and database setup, test fixtures, migrations,
-manifests, and workflow/config files. Reviewers must still watch for indirect
-effects on access or data exposure from allowed files. Work outside that scope
-goes back to a maintainer without a partial PR. Before requesting a draft,
-the worker runs `python3 .github/aw/check_worker_scope.py` against the checked-out
-`origin/main` policy, corrects accidental edits, or reports the blocked paths
-via `report_incomplete` in the run. This feedback does not replace the
-independent Safe Outputs check at publication. After recompiling a policy change,
-run `python3 -m unittest discover -s .github/aw` to check the generated rules.
+The proposed [tiered implementation scope](worker-scope.md) permits routine
+UI/business logic/documentation changes (Tier 1) and sensitive server/data,
+composition, model, migration and dependency changes (Tier 2). Both produce
+drafts with required CI and human review; Tier 2 additionally requires fresh
+designated-owner approval and risk-specific regressions. Authentication,
+authorization, credential handling, ownership isolation, protected security
+tests, workflow/config gates and worker authority remain Tier 3 maintainer
+work. Existing ownership routes and token-transport files are not writable.
 
-The dashboard boundary additionally permits `factory-dashboard/app.js`,
-`style.css`, Python presentation logic under `factory-dashboard/features/`,
-and root-level `test_feature_*.py` and `test_feature_*.cjs`. Features receive
-sanitized data and narrow operations, not the GitHub client or its token.
-The server, HTML shell, launchers, shared test helpers, and security/integration
-tests remain protected; new endpoints or credential-dependent reads require
-maintainer work. The allowlist is not a runtime sandbox: feature code executes
-in the dashboard process and can affect rendered data, so review the complete
-diff for indirect security effects. Dashboard paths have a Code Owner, but
-CODEOWNERS alone does not enforce approval. Before dispatching work under a
-changed boundary, a maintainer must review the layout, ownership, policy and
-regressions together.
+The dashboard HTML, README and shared UI tests can change; its server can
+receive reviewed Tier 2 data-path changes. Presentation features still receive
+only sanitized data and narrow operations. Credential handling, request
+security and protected security regressions remain unchanged. The policy is
+not a runtime sandbox or a detector of every indirect security effect.
+
+Before requesting a draft, the worker runs
+`python3 .github/aw/check_worker_scope.py` against `origin/main`. This feedback
+does not replace Safe Outputs' independent publication check. Recompile policy
+changes and run `python3 -m unittest discover -s .github/aw` plus
+`node --test .github/aw/test_factory_review.cjs`. Follow the scope guide's
+activation checklist: require dashboard/policy checks, the dedicated App's
+head-bound review check, and human/Code Owner review on `main` before enabling
+broader dispatch. Keep the App key in a main-only environment. These repository
+files do not themselves change live branch protection.
 
 Later, explore a "fuzzy allowlist" between allowing every file and a strict
 file list: a GH-AW check that interprets a proposed change's intent (for
@@ -97,7 +91,9 @@ example, touching authorization logic inside an allowed file) and at minimum
 gives reviewers guidance. It would add to the strict allowlist, not replace it.
 
 After merging the workflow, create the `factory:ready` label and set the
-Actions variable `FACTORY_CODING_WORKER_ENABLED` to `true` for the pilot.
+Actions variables `FACTORY_CODING_WORKER_ENABLED` and
+`FACTORY_TIERED_SCOPE_ENABLED` to `true` only after the scope guide's review-gate
+activation checks pass.
 Check that Actions can create PRs with its repository token. Label one fresh
 issue, inspect the resulting draft and its check evidence, and verify
 Backend CI and Frontend CI against the final PR head. GitHub may require a

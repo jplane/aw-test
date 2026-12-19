@@ -1,0 +1,117 @@
+# Factory implementation scope
+
+The coding worker may propose Tier 1 and Tier 2 changes as draft PRs. It never
+approves or merges. Admission, unchanged-issue rechecks, read-only agent
+permissions, sandbox egress restrictions, threat detection, and Safe Outputs
+publication remain unchanged. The compiled `allowed_files` policy is the
+authoritative path boundary; a permitted path is not permission to alter
+protected responsibilities.
+
+| Tier | Examples | Required review and checks |
+| --- | --- | --- |
+| 1: routine implementation | Frontend feature/components and styles, backend feature logic, dashboard presentation, documentation, non-security tests | Normal required CI and independent human review |
+| 2: sensitive implementation | Dashboard server/data acquisition, HTML shell and shared UI fixture, backend composition/new route modules/models, migration versions, dependency manifests and lockfiles | Tier 1 requirements plus designated-owner approval on the current PR head and risk-specific regressions |
+| 3: protected authority/security | Workflows, ownership, worker policy, agent instructions, authentication/authorization, token transport, owner/tenant isolation, credential handling, security regressions, validation gates | Maintainer work; no worker publication |
+
+Mixed PRs follow Tier 2. The deterministic **factory-review** check reads the
+complete changed-file list (including rename sources) and effective reviews
+through GitHub APIs. Both the evaluator workflow and helper execute from trusted
+`main`, never PR code. `pull_request_target` evaluates PR changes; an unprivileged
+review signal triggers `workflow_run` to refresh the decision after a review.
+Signal output and conclusion are not evidence: the evaluator rereads the live
+PR and reviews, then publishes the result against the exact evaluated head.
+An independent GitHub App publishes the check, allowing branch protection to
+reject checks with the same name from ordinary PR workflows. Its private key
+belongs only in the `factory-review` environment, restricted to `main`.
+For Tier 2 factory branches, it fails without an independent human approval
+from `@jplane` on the current head. Comments, bot approvals, author approvals,
+dismissed approvals, and stale approvals do not qualify. A later changes-requested
+review revokes the owner's approval. Decisive owner reviews are ordered by
+submission time, not creation IDs; missing, invalid or tied submission times
+fail closed. Classification is conservative by path,
+not an AI judgment. Dependency proposals are also checked against base content:
+frontend package scripts and Python `tool.*` sections cannot change relative to
+the GitHub compare API's merge-base commit, not the moving target-branch tip.
+This avoids rejecting unrelated changes already made on `main`. This keeps
+test commands, coverage floors and lint/test configuration protected even
+though their enclosing manifests permit dependency updates.
+
+## Boundaries
+
+- Frontend: feature directories under `src/`, styles, HTML shell, and
+  package manifest/lockfile. Existing `App.tsx`, `App.test.tsx`, `main.tsx`,
+  `api.ts`, auth popup, test setup and lint/build/coverage configuration remain
+  protected. New directories do not authorize authentication code.
+- Backend: feature modules, `main.py` composition, `project_model.py`,
+  project tests and new `test_feature_*.py` modules, migration versions,
+  manifest/lockfile. Existing auth/config/database dependencies, ownership
+  routes, shared root fixtures, auth/access regressions and migration setup
+  remain protected. Changes to `main.py` or models must not change token
+  validation, CORS security, authorization or owner/tenant isolation.
+  Only the existing `backend/app/projects/__init__.py` routine-logic module
+  is vetted as Tier 1; all other backend application modules, including new
+  files inside `projects/`, default to Tier 2. New routine modules can receive
+  a reviewed policy exemption later, never an automatic directory exemption.
+- Dashboard: server-side read-only data plumbing, HTML, presentation, README,
+  UI tests and shared UI fixture. `test_dashboard.py` and `test_security.cjs`
+  remain protected because
+  it holds sanitization, credential, request-validation and read-only security
+  regressions; add ordinary behavior tests in `test_feature_*.py`/`.cjs`.
+  Launchers remain protected. New summary fields/endpoints must be bounded and
+  sanitized, never raw credentials/logs or unsafe HTML. Keep network and
+  credential operations out of presentation features.
+- Root README and development guidance are writable. Factory policy,
+  evolution diary, `.github/`, `AGENTS.md`, environment files and secrets are
+  not. Dependency exceptions apply only to the listed application manifests
+  and lockfiles; they are not repository-wide protected-file exemptions.
+
+Tier 2 regressions must cover the affected risk: data exposure and unavailable
+sources for server reads, authorization/isolation for new routes, schema
+behavior and disposable-database upgrade/Alembic checks for migrations, and
+locked restoration/build/tests for dependencies. Existing protected security
+tests must continue to pass unchanged. Do not lower coverage floors, disable
+checks, or change credential handling through an allowed file. A file policy
+cannot mechanically detect every indirect security effect; owner review is
+essential. Report genuinely protected requirements with a concrete handoff,
+not a partial PR claiming completion.
+
+## Activation and enforcement
+
+This PR changes repository files, not live branch protection. Before enabling
+the broader scope, a maintainer must:
+
+1. Keep `FACTORY_TIERED_SCOPE_ENABLED` unset or `false` (the broader worker
+   requires this new opt-in as well as `FACTORY_CODING_WORKER_ENABLED=true`);
+   pause any in-flight work as needed. Review and
+   merge the scope, CODEOWNERS, tests, and review/check workflows together.
+2. Create a dedicated GitHub App installed only on `jplane/aw-test`, with
+   Contents/read, Pull requests/read, and Checks/write. Create the
+   `factory-review` environment with deployment branches restricted to `main`
+   (not PR refs or arbitrary branches). Store `FACTORY_REVIEW_APP_CLIENT_ID`
+   as its variable and `FACTORY_REVIEW_APP_PRIVATE_KEY` as its environment
+   secret, never a repository secret. Verify that a PR workflow cannot access
+   this environment or key. No credential is exposed to the coding agent.
+3. Require **backend**, **frontend**, **dashboard**, and **factory-policy**
+   from GitHub Actions, and **factory-review** from the dedicated App on `main`.
+   Bind the review check to that App's numeric ID; a same-named GitHub Actions
+   check must not satisfy it. Require independent human
+   review and Code Owner review, and dismiss stale approvals. Do not use bypass
+   privileges to merge worker proposals.
+4. Test a separate Tier 1 draft and a Tier 2 draft after merge. Verify that
+   missing/stale/wrong-owner approval blocks Tier 2, current-owner approval
+   passes it, and all required CI runs apply to the final head.
+5. Set `FACTORY_TIERED_SCOPE_ENABLED=true` and enable the existing worker switch
+   only after these controls are verified. Absent or
+   approval-paused CI is not a pass; Actions-token-created PRs can require
+   human approval before workflows run.
+
+At authoring time, `main` required only backend/frontend checks and did not
+require human or Code Owner approval. Until the above branch settings are
+enabled, the tiers are **not an enforced merge policy**. The review workflow
+uses its main-branch implementation, so it cannot validate the PR introducing
+it; validate the merged policy on separate PRs. A review-event refresh must be
+observed on the final head; do not treat a job summary alone as a merge gate.
+
+Rollback: pause the worker, revert the scope source and regenerate its lock,
+then review affected pending PRs. Do not relax the review/check gates merely
+to unblock publication.

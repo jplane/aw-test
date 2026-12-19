@@ -1,0 +1,13 @@
+name: Factory Review Signal
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  review-notification:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Request fresh trusted factory review evaluation."

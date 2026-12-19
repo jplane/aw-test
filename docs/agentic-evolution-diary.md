@@ -7,6 +7,70 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Propose tiered implementation scope and review gates
+
+The worker's feature-only scope prevented complete dashboard proposals:
+[#59](https://github.com/jplane/aw-test/issues/59) needs server summary data,
+[#64](https://github.com/jplane/aw-test/issues/64) was blocked by README access,
+and [#67](https://github.com/jplane/aw-test/issues/67) needs association data,
+HTML and shared UI tests. The
+[#67 run](https://github.com/jplane/aw-test/actions/runs/50537399727) reported
+incomplete without a PR. Documentation-only and routine layout dependencies
+should not automatically prevent useful implementation proposals.
+
+The new [scope](factory/worker-scope.md) permits routine Tier 1 and sensitive
+Tier 2 drafts while retaining Tier 3 auth, credential, security-regression and
+automation-authority restrictions. It adds exact per-worker manifest/README
+exceptions, not global protected-file exemptions. Existing admission, no
+network agent access, threat detection, Safe Outputs and human merge remain.
+The [Code Improvement Gallery](https://github.github.com/gh-aw/gallery/code-improvement/)
+continues to inform draft-only publication; the deterministic review/CI checks
+are traditional Actions, not another agent.
+
+Sensitive PRs get a deterministic current-head designated-owner review check;
+dashboard and policy regressions gain CI, and CODEOWNERS covers Tier 2 paths.
+The review gate preserves frontend package scripts and Python tool configuration
+while permitting dependency changes in those same manifests.
+Path checks cannot detect every indirect authorization or credential change.
+Protected dashboard and auth/access tests remain outside worker access.
+The browser text-rendering regression is separated into protected
+`test_security.cjs` so ordinary layout tests can change without deleting that
+security assertion; shared UI-fixture changes are conservatively Tier 2.
+At authoring time, live branch protection required only backend/frontend and
+no human/Code Owner approvals. The new mandatory review policy is not enabled
+until a maintainer installs the documented required checks/reviews and verifies
+separate post-merge Tier 1/Tier 2 trials. A new
+`FACTORY_TIERED_SCOPE_ENABLED` opt-in prevents immediate broad dispatch after
+merge while those settings are incomplete. No live worker dispatch was performed
+for this scope change.
+
+Copilot review on [#69](https://github.com/jplane/aw-test/pull/69) found that
+the directory-wide `projects/` exemption could misclassify new routes/models,
+and creation-ID review ordering could ignore a later-submitted change request.
+The policy now exempts only the vetted existing routine module, defaults new
+backend modules to Tier 2, and orders decisive owner reviews by submission time
+with ambiguous/missing timestamps failing closed. Focused regressions cover
+new modules, rename sources, inverted IDs and timestamp failures; live review
+event behavior remains a post-merge verification requirement.
+The introducing PR's review check failed because it loaded a policy module
+absent from its trusted base. The workflow now excludes non-worker branches
+before loading that module; actual factory branches still fail closed when
+the trusted policy is unavailable. A bootstrap regression covers both cases.
+
+Further Copilot comments on #69 identified that checking out a trusted helper
+does not protect a PR-controlled evaluator workflow, and target-tip comparison
+can reject unrelated validation changes on `main`. The evaluator now uses
+trusted `pull_request_target`/`workflow_run` definitions and publishes a
+head-bound check through a dedicated App. Review signals are unprivileged hints,
+not decision evidence. The App key requires a main-only environment, and branch
+protection must bind the check to that App; ordinary PR workflows cannot be
+allowed access to the key or satisfy the check by copying its name. This adds
+explicit setup prerequisites, not credentials or permissions for the agent.
+Validation comparisons now use the GitHub merge base, with divergent-base,
+head-race, missing-evidence, signal and check-publication regressions. The
+earlier bootstrap path is superseded by trusted-trigger execution; live App,
+environment isolation, producer binding and review refresh remain unverified.
+
 ## 2026-12-19: Propose on-demand issue research
 
 Research issues need repeatable investigation without losing previous findings.
