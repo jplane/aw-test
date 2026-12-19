@@ -18,6 +18,12 @@ class WorkerScopeTest(unittest.TestCase):
             "backend/app/projects/validation.py",
             "backend/tests/projects/test_projects.py",
             "backend/tests/projects/paging/test_order.py",
+            "factory-dashboard/app.js",
+            "factory-dashboard/style.css",
+            "factory-dashboard/features/workflows.py",
+            "factory-dashboard/features/nested/view.py",
+            "factory-dashboard/test_feature_workflows.py",
+            "factory-dashboard/test_feature_ui.cjs",
         ]
         self.assertEqual(list(blocked_paths(LOCK, paths)), [])
 
@@ -43,5 +49,14 @@ class WorkerScopeTest(unittest.TestCase):
             "backend/tests/projects/conftest.py",
             "backend/tests/projects/test_nested/conftest.py",
             ".github/workflows/backend-ci.yml",
+            "factory-dashboard/server.py",
+            "factory-dashboard/index.html",
+            "factory-dashboard/start.local.sh.example",
+            "factory-dashboard/test_dashboard.py",
+            "factory-dashboard/test_ui.cjs",
+            "factory-dashboard/ui_test_helpers.cjs",
+            "factory-dashboard/README.md",
+            "factory-dashboard/features/package.json",
+            "factory-dashboard/test_feature_security.js",
         ]
         self.assertEqual(list(blocked_paths(LOCK, paths)), paths)

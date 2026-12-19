@@ -7,6 +7,24 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Propose a bounded dashboard worker scope
+
+The dashboard issues, including [#56](https://github.com/jplane/aw-test/issues/56)
+and [#58](https://github.com/jplane/aw-test/issues/58), exposed that the worker
+could not propose dashboard changes. This change proposes a dashboard UI and
+presentation boundary, with sanitized inputs and narrow operations, while
+keeping the credential-bearing server, routing, security regressions, and
+shared test helpers outside the allowlist. It adds dashboard ownership and
+scope regression checks without changing admission or publication gates.
+
+The Code Improvement Gallery pattern continues to inform the existing bounded
+worker; it was not copied again. In-process feature code is not a sandbox and
+still needs human review for indirect security effects. A maintainer must
+review the layout, CODEOWNERS, worker policy, and regressions before enabling
+the new scope. The change is not yet merged or validated in a live worker run;
+artifact and summary features requiring new server endpoints remain maintainer
+work.
+
 ## 2026-12-15: Establish guardrails before adding agents
 
 The starting point was a human-driven React/FastAPI app with Microsoft Entra

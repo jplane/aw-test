@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from features.workflows import enrich_snapshot
+
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parent
 OWNER = "jplane"
@@ -147,10 +149,6 @@ def snapshot(github):
         }
 
     workflows = results["workflows"].get("data")
-    if workflows:
-        for workflow in workflows.get("workflows", []):
-            workflow["trigger"] = workflow_trigger(workflow.get("path", ""))
-
     pulls = results["pulls"].get("data")
     checks = {}
     if pulls is not None:
@@ -235,6 +233,7 @@ def snapshot(github):
     results["authenticated"] = bool(github.token)
     results["repo_url"] = WEB
     results["generated_at"] = now()
+    enrich_snapshot(results, workflow_trigger)
     return results
 
 

@@ -52,6 +52,13 @@
   handling, ownership filters, database models, shared fixtures and security
   regressions outside worker-editable directories. Never move a sensitive
   responsibility or its tests into a feature just to make a change fit.
+- Dashboard worker changes are limited to `factory-dashboard/app.js`,
+  `style.css`, Python presentation logic under `factory-dashboard/features/`,
+  and root-level `test_feature_*.py` and `test_feature_*.cjs`. Pass only
+  sanitized data and narrow operations into dashboard features; keep server
+  routing, credential handling, security regressions and shared test helpers
+  outside the worker scope. Feature tests cover behavior, not security
+  regressions. In-process feature code is not a security sandbox.
 - Assert copy, styling and feature behavior in feature tests. In protected
   integration tests, assert stable outcomes such as request authorization,
   tenant isolation and returned data, not incidental UI wording.
