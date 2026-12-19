@@ -4,6 +4,21 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { reviewTier, ownerApproved, validationSettings, checkReview } = require("./factory_review.cjs");
 
+test("workflow bootstraps non-worker PRs without loading missing base policy, but fails closed for workers", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const workflow = fs.readFileSync(path.join(__dirname, "../workflows/factory-review-gate.yml"), "utf8");
+  const script = workflow.split("          script: |\n")[1]
+    .split("\n").map((line) => line.slice(12)).join("\n");
+  const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
+  const run = new AsyncFunction("context", "core", "require", script);
+  function missingPolicy() { throw new Error("Missing base policy"); }
+  await run({ payload: { pull_request: { head: { ref: "feat/worker-tiered-scope" } } } },
+    { info() {} }, missingPolicy);
+  await assert.rejects(run({ payload: { pull_request: { head: { ref: "factory/issue-67" } } } },
+    { info() {} }, missingPolicy), /Missing base policy/);
+});
+
 test("routine feature changes are Tier 1; mixed and renamed sensitive changes are Tier 2", () => {
   assert.equal(reviewTier([{ filename: "frontend/src/components/Widget.tsx" },
     { filename: "factory-dashboard/README.md" }]), 1);

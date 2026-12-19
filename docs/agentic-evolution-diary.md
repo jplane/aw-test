@@ -52,6 +52,10 @@ backend modules to Tier 2, and orders decisive owner reviews by submission time
 with ambiguous/missing timestamps failing closed. Focused regressions cover
 new modules, rename sources, inverted IDs and timestamp failures; live review
 event behavior remains a post-merge verification requirement.
+The introducing PR's review check failed because it loaded a policy module
+absent from its trusted base. The workflow now excludes non-worker branches
+before loading that module; actual factory branches still fail closed when
+the trusted policy is unavailable. A bootstrap regression covers both cases.
 
 ## 2026-12-19: Propose on-demand issue research
 

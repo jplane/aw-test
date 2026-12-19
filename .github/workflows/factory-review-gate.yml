@@ -23,5 +23,9 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
+            if (!/^factory\/issue-[1-9][0-9]*$/.test(context.payload.pull_request.head.ref)) {
+              core.info("Not a factory worker PR; normal branch review rules apply.");
+              return;
+            }
             const { checkReview } = require("./.github/aw/factory_review.cjs");
             await checkReview({ github, context, core });
