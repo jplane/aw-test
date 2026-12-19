@@ -44,6 +44,17 @@ requirement immediately, refresh #72 and verify its final-head check before
 resuming supervised trials. Restoration and post-merge validation remain
 pending; a configured event policy alone does not prove successful evaluation.
 
+No independent reviewer was available for #73, whose GitHub author is also the
+designated owner. With additional explicit maintainer authorization, recovery
+temporarily sets the required approval count to zero and disables Code Owner
+review. All four CI checks remain required, stale-approval dismissal and admin
+enforcement remain configured, and tiered dispatch stays paused. This second
+branch-wide exception is only for the maintainer recovery PR. Immediately after
+#73 merges, restore one independent approval, Code Owner review, and the
+App-bound `factory-review` requirement before considering #72 or resuming
+trials. These controls have not yet been restored; this entry is not approval
+to merge any worker proposal.
+
 ## 2026-12-19: Propose tiered implementation scope and review gates
 
 The worker's feature-only scope prevented complete dashboard proposals:
