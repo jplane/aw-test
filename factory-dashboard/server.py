@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Local, read-only view of the repository's GitHub automation."""
+
+import argparse
+import copy
+import json
+import os
+import re
+import subprocess
+import threading
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+ROOT = Path(__file__).resolve().parent
+REPO_ROOT = ROOT.parent
+OWNER = "jplane"
+REPO = "aw-test"
+API = f"https://api.github.com/repos/{OWNER}/{REPO}"
+WEB = f"https://github.com/{OWNER}/{REPO}"
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class GitHub:
+    def __init__(self, token=None):
+        self.token = token
+        self.opener = build_opener(NoRedirect())
+        self.cache = {}
+
+    def get(self, path):
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "factory-dashboard",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        cached = self.cache.get(path)
+        if cached and cached.get("etag"):
+            headers["If-None-Match"] = cached["etag"]
+        request = Request(API + path, headers=headers, method="GET")
+        try:
+            with self.opener.open(request, timeout=15) as response:
+                data = json.load(response)
+                result = {
+                    "data": data,
+                    "checked_at": now(),
+                    "truncated": 'rel="next"' in response.headers.get("Link", ""),
+                    "etag": response.headers.get("ETag"),
+                    "remaining": response.headers.get("X-RateLimit-Remaining"),
+                }
+                self.cache[path] = result
+                return result
+        except HTTPError as error:
+            if error.code == 304 and cached:
+                return {**cached, "checked_at": now()}
+            if error.code in (401, 403, 404):
+                message = f"GitHub returned HTTP {error.code}; access or rate limit may prevent this read."
+            else:
+                message = f"GitHub returned HTTP {error.code}."
+            return {"data": None, "checked_at": now(), "error": message}
+        except (URLError, TimeoutError, OSError, ValueError):
+            return {
+                "data": None,
+                "checked_at": now(),
+                "error": "Could not read GitHub data.",
+            }
+
+
+def checkout_revision():
+    try:
+        return subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "rev-parse", "--short", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=3,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def workflow_trigger(path):
+    """Extract trigger names and cron strings from the checked-out workflow."""
+    relative = Path(path)
+    if relative.parent != Path(".github/workflows") or relative.suffix not in (
+        ".yml",
+        ".yaml",
+    ):
+        return None
+    try:
+        workflow_dir = (REPO_ROOT / ".github/workflows").resolve()
+        workflow_file = (REPO_ROOT / relative).resolve()
+        if workflow_file.parent != workflow_dir:
+            return None
+        text = workflow_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    match = re.search(r"(?m)^on:\s*(?:\[[^\n]*\])?\s*\n((?:[ \t].*\n|\s*\n)*)", text)
+    if not match:
+        return None
+    block = match.group(1)
+    events = re.findall(r"(?m)^  ([A-Za-z_][A-Za-z_0-9]*):", block)
+    crons = re.findall(r"""(?m)^\s*-\s*cron:\s*["']([^"']+)["']""", block)
+    return {"events": events, "crons": crons}
+
+
+def snapshot(github):
+    paths = {
+        "workflows": "/actions/workflows?per_page=100",
+        "runs": "/actions/runs?per_page=100",
+        "issues": "/issues?state=open&per_page=100",
+        "pulls": "/pulls?state=open&per_page=100",
+    }
+    results = {name: copy.deepcopy(github.get(path)) for name, path in paths.items()}
+    if github.token:
+        results["worker_switch"] = copy.deepcopy(
+            github.get("/actions/variables/FACTORY_CODING_WORKER_ENABLED")
+        )
+    else:
+        results["worker_switch"] = {
+            "data": None,
+            "checked_at": now(),
+            "error": "Requires authenticated repository variable access.",
+        }
+
+    workflows = results["workflows"].get("data")
+    if workflows:
+        for workflow in workflows.get("workflows", []):
+            workflow["trigger"] = workflow_trigger(workflow.get("path", ""))
+
+    pulls = results["pulls"].get("data")
+    checks = {}
+    if pulls is not None:
+        for pull in pulls[:20]:
+            sha = pull.get("head", {}).get("sha", "")
+            if re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+                checks[str(pull["number"])] = copy.deepcopy(
+                    github.get(f"/commits/{sha}/check-runs?per_page=100")
+                )
+    for check_result in checks.values():
+        if check_result["data"] is not None:
+            check_result["data"] = {
+                "check_runs": [
+                    {
+                        "status": check.get("status"),
+                        "conclusion": check.get("conclusion"),
+                    }
+                    for check in check_result["data"].get("check_runs", [])
+                ]
+            }
+    results["checks"] = checks
+    if workflows is not None:
+        results["workflows"]["data"] = {
+            "workflows": [
+                {
+                    key: workflow.get(key)
+                    for key in ("id", "name", "path", "state", "trigger")
+                }
+                for workflow in workflows.get("workflows", [])
+            ]
+        }
+    runs = results["runs"].get("data")
+    if runs is not None:
+        results["runs"]["data"] = {
+            "workflow_runs": [
+                {
+                    key: run.get(key)
+                    for key in (
+                        "id",
+                        "name",
+                        "workflow_id",
+                        "status",
+                        "conclusion",
+                        "created_at",
+                    )
+                }
+                for run in runs.get("workflow_runs", [])
+            ]
+        }
+    issues = results["issues"].get("data")
+    if issues is not None:
+        results["issues"]["data"] = [
+            {
+                "number": issue.get("number"),
+                "title": issue.get("title"),
+                "pull_request": bool(issue.get("pull_request")),
+                "labels": [
+                    {"name": label.get("name")}
+                    for label in issue.get("labels", [])
+                    if isinstance(label, dict)
+                ],
+            }
+            for issue in issues
+        ]
+    if pulls is not None:
+        results["pulls"]["data"] = [
+            {key: pull.get(key) for key in ("number", "title", "draft")}
+            for pull in pulls
+        ]
+    switch = results["worker_switch"].get("data")
+    if switch is not None:
+        value = switch.get("value")
+        results["worker_switch"]["data"] = (
+            {"enabled": value == "true"} if value in ("true", "false") else None
+        )
+        if value not in ("true", "false"):
+            results["worker_switch"]["error"] = (
+                "Worker activation variable is not true or false."
+            )
+    results["checks_limit_reached"] = pulls is not None and len(pulls) > 20
+    results["checkout_revision"] = checkout_revision()
+    results["authenticated"] = bool(github.token)
+    results["repo_url"] = WEB
+    results["generated_at"] = now()
+    return results
+
+
+class DashboardServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, github):
+        super().__init__(address, Handler)
+        self.github = github
+        self.snapshot_lock = threading.Lock()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        host = self.headers.get("Host", "")
+        port = self.server.server_port
+        if host not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            self.send_error(403, "Invalid host")
+            return
+        origin = self.headers.get("Origin")
+        if origin and origin not in (
+            f"http://127.0.0.1:{port}",
+            f"http://localhost:{port}",
+        ):
+            self.send_error(403, "Invalid origin")
+            return
+        if self.headers.get("Sec-Fetch-Site") == "cross-site":
+            self.send_error(403, "Cross-site request denied")
+            return
+        if self.path == "/api/snapshot":
+            with self.server.snapshot_lock:
+                content = json.dumps(snapshot(self.server.github)).encode()
+            self.respond(content, "application/json; charset=utf-8")
+        elif self.path in STATIC:
+            filename, content_type = STATIC[self.path]
+            self.respond((ROOT / filename).read_bytes(), content_type)
+        else:
+            self.send_error(404)
+
+    def respond(self, content, content_type):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(content)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    server = DashboardServer(
+        ("127.0.0.1", args.port), GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN"))
+    )
+    print(f"Factory dashboard: http://127.0.0.1:{server.server_port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
