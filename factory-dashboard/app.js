@@ -27,6 +27,12 @@ function githubLink(text, path) {
   return link(text, `https://github.com/jplane/aw-test/${path}`);
 }
 
+// GitHub's workflow pages are addressed by file name, not by numeric workflow id.
+function workflowPagePath(workflow) {
+  const file = String(workflow.path || "").split("/").pop();
+  return file ? `actions/workflows/${encodeURIComponent(file)}` : "actions";
+}
+
 function when(value) {
   if (!value) return "unknown time";
   const date = new Date(value);
@@ -184,7 +190,7 @@ function renderWorkflows(snapshot) {
       detail.append(element("p", value ? `Worker activation variable: ${value.enabled ? "enabled" : "not enabled"}` : "Worker activation variable: unknown (missing, invalid, or inaccessible)."));
     }
     const links = element("p");
-    const workflowLink = githubLink("Workflow on GitHub ↗", `actions/workflows/${workflow.id}`);
+    const workflowLink = githubLink("Workflow on GitHub ↗", workflowPagePath(workflow));
     links.append(workflowLink);
     let runLink = null;
     if (recent) {
