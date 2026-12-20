@@ -9,9 +9,9 @@ const SHA = "abcdef1234567890abcdef1234567890abcdef12";
 
 async function prDetail(pull) {
   const snapshot = fixture();
-  snapshot.pulls = ok([{ number: 7, title: "Test PR", draft: true, ...pull }]);
+  snapshot.pulls = ok([{ ...snapshot.pulls.data[0], ...pull }]);
   const { elements } = await setup(snapshot);
-  return elements.attention.children[0].children[1].textContent;
+  return elements["issue-flows"].children[0].children[1].children[1].children[1].textContent;
 }
 
 test("PR entries show the seven-character head prefix", async () => {
@@ -21,9 +21,9 @@ test("PR entries show the seven-character head prefix", async () => {
 
 test("a refreshed snapshot with a different head updates the displayed prefix", async () => {
   const snapshot = fixture();
-  snapshot.pulls = ok([{ number: 7, title: "Test PR", draft: true, head_sha: SHA }]);
+  snapshot.pulls = ok([{ ...snapshot.pulls.data[0], head_sha: SHA }]);
   const { elements, setFetch } = await setup(snapshot);
-  const detail = () => elements.attention.children[0].children[1].textContent;
+  const detail = () => elements["issue-flows"].children[0].children[1].children[1].children[1].textContent;
   assert.match(detail(), /PR head: abcdef1$/);
 
   const refreshed = { ...snapshot,
@@ -44,9 +44,9 @@ test("missing, null, non-string, malformed and short heads show unknown", async 
 
 test("head text is appended without removing draft status or check details", async () => {
   const snapshot = fixture();
-  snapshot.pulls = ok([{ number: 7, title: "Test PR", draft: true, head_sha: SHA }]);
+  snapshot.pulls = ok([{ ...snapshot.pulls.data[0], head_sha: SHA }]);
   snapshot.checks = { 7: ok({ check_runs: [{ name: "backend", status: "completed", conclusion: "failure" }] }) };
   const { elements } = await setup(snapshot);
-  const detail = elements.attention.children[0].children[1].textContent;
-  assert.match(detail, /^Draft PR · needs author or maintainer follow-up · 1 failed \/ 0 pending checks: backend \(check runs only\) · PR head: abcdef1$/);
+  const detail = elements["issue-flows"].children[0].children[1].children[1].children[1].textContent;
+  assert.match(detail, /^Draft pull request · 1 failed \/ 0 pending checks: backend \(check runs only\) · PR head: abcdef1$/);
 });

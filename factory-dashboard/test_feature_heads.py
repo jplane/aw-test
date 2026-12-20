@@ -62,7 +62,7 @@ class PullHeadSanitizationTests(unittest.TestCase):
         result = dashboard.snapshot(github)
         self.assertEqual(
             result["pulls"]["data"],
-            [{"number": 1, "title": "PR 1", "draft": False, "head_sha": SHA}],
+            [{"number": 1, "title": "PR 1", "draft": False, "head_sha": SHA, "issue_numbers": [76]}],
         )
         serialized = json.dumps(result["pulls"])
         for private in ("factory/issue-76", "private/fork", "private-user", "private-label"):

@@ -13,6 +13,12 @@ protected responsibilities.
 | 2: sensitive implementation | Dashboard server/data acquisition, HTML shell and shared UI fixture, backend composition/new route modules/models, migration versions, dependency manifests and lockfiles | Tier 1 requirements plus designated-owner approval on the current PR head and risk-specific regressions |
 | 3: protected authority/security | Workflows, ownership, worker policy, agent instructions, authentication/authorization, token transport, owner/tenant isolation, credential handling, security regressions, validation gates | Maintainer work; no worker publication |
 
+Independent human review remains a working agreement, but the solo-maintainer
+configuration of `main` no longer requires a human or code-owner approval for
+every PR. In particular, branch protection alone does not enforce that review
+for Tier 1 proposals. The App check described below still enforces the
+current-head owner approval for applicable Tier 2 factory branches.
+
 Mixed PRs follow Tier 2. The deterministic **factory-review** check reads the
 complete changed-file list (including rename sources) and effective reviews
 through GitHub APIs. Both the evaluator workflow and helper execute from trusted
@@ -113,9 +119,11 @@ the broader scope, a maintainer must:
 3. Require **backend**, **frontend**, **dashboard**, and **factory-policy**
    from GitHub Actions, and **factory-review** from the dedicated App on `main`.
    Bind the review check to that App's numeric ID; a same-named GitHub Actions
-   check must not satisfy it. Require independent human
-   review and Code Owner review, and dismiss stale approvals. Do not use bypass
-   privileges to merge worker proposals.
+   check must not satisfy it. The original activation plan required independent
+   human and Code Owner review on every PR; the solo-maintainer exception and
+   its resulting enforcement gap are recorded in the
+   [evolution diary](../agentic-evolution-diary.md). Dismiss stale approvals
+   and do not use bypass privileges to merge worker proposals.
 4. Test a separate Tier 1 draft and a Tier 2 draft after merge. Verify that
    missing/stale/wrong-owner approval blocks Tier 2, current-owner approval
    passes it, and all required CI runs apply to the final head.

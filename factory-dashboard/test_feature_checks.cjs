@@ -14,7 +14,7 @@ function snapshotWithChecks(checkRuns, extra = {}) {
 
 async function prDetail(snapshot) {
   const { elements } = await setup(snapshot);
-  const item = elements.attention.children[0];
+  const item = elements["issue-flows"].children[0].children[1].children[1];
   return { title: item.children[0].textContent, detail: item.children[1].textContent };
 }
 
@@ -66,7 +66,7 @@ test("check names render as literal text, not markup", async () => {
   const name = "<img src=x onerror=alert(1)>";
   const snapshot = snapshotWithChecks([{ name, status: "completed", conclusion: "failure" }]);
   const { elements } = await setup(snapshot);
-  const detailNode = elements.attention.children[0].children[1];
+  const detailNode = elements["issue-flows"].children[0].children[1].children[1].children[1];
   assert.equal(detailNode.children.length, 0);
   assert.match(detailNode.textContent, new RegExp(`: ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(check runs only\\) · PR head: unknown$`));
 });

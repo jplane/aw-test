@@ -1,5 +1,6 @@
 ---
 description: Propose routine and sensitive implementation changes with human review.
+run-name: "Factory Coding Worker - Issue #${{ github.event.issue.number }}"
 intent: Reduce implementation effort while preserving independent review of sensitive changes.
 on:
   issues:

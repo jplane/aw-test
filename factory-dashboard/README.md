@@ -77,9 +77,12 @@ machine where untrusted users can access its loopback interface.
   include uncommitted changes. Dynamic workflows without a local file show an
   unknown trigger. Cron times are UTC unless the workflow specifies otherwise;
   scheduled runs can be late or skipped.
-- The attention lane contains candidates, not a definitive list of blockers.
-  A waiting run does not identify its cause; use its GitHub link to investigate.
-  PR check counts cover check runs only, not all status contexts or merge rules.
+- Issue flows group observed coding-worker runs and PRs using run titles and
+  PR references. Unmatched activity remains separate; when issue data is
+  unavailable, its association is unknown. Historical runs without identifiers
+  may not be associated. Waiting runs do not identify their cause; use their
+  GitHub links to investigate. PR check counts cover check runs only, not all
+  status contexts or merge rules; missing or truncated checks are incomplete.
 - The worker's activation variable is **unknown** without sufficient access.
   Workflow enabled status alone does not establish that the worker will run.
   A successful run does not prove that an issue or PR was produced.
