@@ -4,22 +4,25 @@ on:
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  workflow_run:
-    workflows: [Factory Review Signal]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: PR to refresh; approval is read from GitHub, not this input
+        required: true
+        type: number
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: factory-review-${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch }}
+  group: factory-review-${{ github.event.pull_request.number || inputs.pull_request_number }}
   cancel-in-progress: false
 
 jobs:
   evaluate:
     name: Publish review decision
-    if: github.event_name == 'pull_request_target' || github.event.workflow_run.event == 'pull_request_review'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: factory-review
     steps:

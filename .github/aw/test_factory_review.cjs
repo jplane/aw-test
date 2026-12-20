@@ -5,6 +5,23 @@ const test = require("node:test");
 const { reviewTier, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview } = require("./factory_review.cjs");
 const MERGE_BASE = "a".repeat(40);
 
+test("manual/relay refresh uses a validated PR number from trusted main only", async () => {
+  const context = {
+    eventName: "workflow_dispatch", ref: "refs/heads/main",
+    payload: { inputs: { pull_request_number: "77" } },
+  };
+  assert.equal(await reviewTarget({ context }), 77);
+  for (const value of [undefined, null, true, {}, ["77"], "0", "-1", "01", "1.5",
+    " 77 ", "1e2", Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(reviewTarget({
+      context: { ...context, payload: { inputs: { pull_request_number: value } } },
+    }), /positive safe-integer/);
+  }
+  await assert.rejects(reviewTarget({
+    context: { ...context, ref: "refs/heads/untrusted" },
+  }), /execute from main/);
+});
+
 test("routine feature changes are Tier 1; mixed and renamed sensitive changes are Tier 2", () => {
   assert.equal(reviewTier([{ filename: "frontend/src/components/Widget.tsx" },
     { filename: "factory-dashboard/README.md" }]), 1);
@@ -221,13 +238,16 @@ test("publisher preserves getter-backed repository context for routine and sensi
   class RuntimeContext {
     get repo() { return { owner: "jplane", repo: "aw-test" }; }
   }
-  for (const eventName of ["pull_request_target", "workflow_run"]) {
+  for (const eventName of ["pull_request_target", "workflow_run", "workflow_dispatch"]) {
     for (const filename of ["factory-dashboard/app.js", "factory-dashboard/server.py"]) {
       const input = fixture([{ filename }], [approval]);
       input.context = Object.assign(new RuntimeContext(), {
         eventName,
+        ref: "refs/heads/main",
         payload: eventName === "pull_request_target"
           ? { pull_request: { number: 67 } }
+          : eventName === "workflow_dispatch"
+          ? { inputs: { pull_request_number: "67" } }
           : { workflow_run: { event: "pull_request_review", pull_requests: [{ number: 67 }] } },
       });
       const assertRepo = (args) => {
@@ -272,9 +292,9 @@ test("approval refresh updates the required decision without leaving a failed pu
   assert.match(input.warnings[0], /approval/);
 
   reviews.push(approval);
-  input.context.eventName = "workflow_run";
-  input.context.payload = { workflow_run: { event: "pull_request_review",
-    pull_requests: [{ number: 67 }] } };
+  input.context.eventName = "workflow_dispatch";
+  input.context.ref = "refs/heads/main";
+  input.context.payload = { inputs: { pull_request_number: "67" } };
   await publishReview(input);
   assert.deepEqual(creates.map((check) => check.head_sha), ["head", "head"]);
   assert.deepEqual(updates.map((check) => check.conclusion), ["failure", "success"]);

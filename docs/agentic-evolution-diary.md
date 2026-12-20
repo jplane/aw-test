@@ -7,6 +7,50 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Prototype a protected local review-event relay
+
+The human-only job filter in [#78](https://github.com/jplane/aw-test/pull/78)
+appeared to work on a draft, but its non-draft control produced another
+[approval-held bot notification](https://github.com/jplane/aw-test/actions/runs/50563068637).
+The [corrected result](https://github.com/jplane/aw-test/pull/78#issuecomment-7878006531)
+stopped deployment before any review exception was applied. That experiment
+remains unmerged; a job condition does not establish safe admission behavior.
+
+Add a [protected relay](../factory-relay/README.md) alongside the read-only
+dashboard. Signed owner-review events persist in a bounded local queue and
+dispatch the existing evaluator on trusted `main`. Remove the PR-merge-context
+notifier rather than trying another bot filter. The evaluator still rereads
+authoritative reviews/files and publishes the independent App check on the
+exact head. Its key stays in the main-only GitHub environment; the relay uses
+a separate repository-scoped dispatch credential. Manual main dispatch is
+the fallback for missed delivery or a stopped local service.
+
+This deterministic transport is not an agent job: agent execution and writes
+remain in GH-AW with their existing safety gates. The new relay and its
+security tests remain outside worker-editable paths. The dashboard gets only
+sanitized transport metadata, not credentials, payloads or write operations.
+No permanent merge, autonomy, scope or branch-protection relaxation is introduced.
+
+Use devtunnel only for signed intake during local development; do not expose
+the dashboard or status port. SQLite, one locked worker and bounded retries
+provide local durability, not a production service guarantee. Container Apps
+hosting, managed queue/secrets, authenticated dashboard access and delivery
+monitoring remain future work. Local signed-ingress, queue/retry, protected
+dashboard, main-dispatch and worker-boundary regressions pass. An isolated
+non-root container passes health, signed-ping, unsigned-rejection,
+endpoint-separation and graceful SIGTERM checks. Main deployment and the
+live bot-owner-head-update trial remain unverified; do not yet claim automatic
+refresh works.
+
+The maintainer explicitly authorized a new
+[#79-only deployment exception](https://github.com/jplane/aw-test/pull/79#issuecomment-7879257174):
+pause factory dispatch, retain all five App-bound checks and admin enforcement,
+temporarily remove the required review/Code Owner requirement, merge only the
+validated final head, and restore reviews and the original flags immediately.
+This brief review setting affects all of `main`; it is not technically per-PR.
+The unused #78 authorization does not carry over. Restoration and live-delivery
+evidence will be recorded on #79; this is not standing merge authorization.
+
 ## 2026-12-19: Separate review decisions from publisher execution
 
 The Tier 2 trial [#74](https://github.com/jplane/aw-test/pull/74) correctly

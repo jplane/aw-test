@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
+from relay_status import read_relay_status
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parent
@@ -137,7 +138,7 @@ def _validated_head_sha(pull):
     return None
 
 
-def snapshot(github):
+def snapshot(github, relay_port=None):
     paths = {
         "workflows": "/actions/workflows?per_page=100",
         "runs": "/actions/runs?per_page=100",
@@ -245,6 +246,7 @@ def snapshot(github):
     results["authenticated"] = bool(github.token)
     results["repo_url"] = WEB
     results["generated_at"] = now()
+    results["relay"] = read_relay_status(relay_port)
     enrich_snapshot(results, workflow_trigger)
     return results
 
@@ -252,9 +254,10 @@ def snapshot(github):
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, github):
+    def __init__(self, address, github, relay_port=None):
         super().__init__(address, Handler)
         self.github = github
+        self.relay_port = relay_port
         self.snapshot_lock = threading.Lock()
 
 
@@ -277,7 +280,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/snapshot":
             with self.server.snapshot_lock:
-                content = json.dumps(snapshot(self.server.github)).encode()
+                content = json.dumps(
+                    snapshot(self.server.github, self.server.relay_port)
+                ).encode()
             self.respond(content, "application/json; charset=utf-8")
         elif self.path in STATIC:
             filename, content_type = STATIC[self.path]
@@ -302,9 +307,11 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--relay-port", type=int, help="Optional local relay status port")
     args = parser.parse_args()
     server = DashboardServer(
-        ("127.0.0.1", args.port), GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN"))
+        ("127.0.0.1", args.port), GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN")),
+        args.relay_port,
     )
     print(f"Factory dashboard: http://127.0.0.1:{server.server_port}", flush=True)
     try:

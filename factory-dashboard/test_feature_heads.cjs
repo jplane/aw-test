@@ -20,10 +20,17 @@ test("PR entries show the seven-character head prefix", async () => {
 });
 
 test("a refreshed snapshot with a different head updates the displayed prefix", async () => {
-  const first = await prDetail({ head_sha: SHA });
-  const second = await prDetail({ head_sha: "1234567" + "0".repeat(33) });
-  assert.match(first, /PR head: abcdef1$/);
-  assert.match(second, /PR head: 1234567$/);
+  const snapshot = fixture();
+  snapshot.pulls = ok([{ number: 7, title: "Test PR", draft: true, head_sha: SHA }]);
+  const { elements, setFetch } = await setup(snapshot);
+  const detail = () => elements.attention.children[0].children[1].textContent;
+  assert.match(detail(), /PR head: abcdef1$/);
+
+  const refreshed = { ...snapshot,
+    pulls: ok([{ ...snapshot.pulls.data[0], head_sha: "1234567" + "0".repeat(33) }]) };
+  setFetch(async () => ({ ok: true, json: async () => refreshed }));
+  await elements.refresh.click();
+  assert.match(detail(), /PR head: 1234567$/);
 });
 
 test("missing, null, non-string, malformed and short heads show unknown", async () => {

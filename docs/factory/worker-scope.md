@@ -16,10 +16,17 @@ protected responsibilities.
 Mixed PRs follow Tier 2. The deterministic **factory-review** check reads the
 complete changed-file list (including rename sources) and effective reviews
 through GitHub APIs. Both the evaluator workflow and helper execute from trusted
-`main`, never PR code. `pull_request_target` evaluates PR changes; an unprivileged
-review signal triggers `workflow_run` to refresh the decision after a review.
-Signal output and conclusion are not evidence: the evaluator rereads the live
-PR and reviews, then publishes the result against the exact evaluated head.
+`main`, never PR code. `pull_request_target` evaluates PR changes. The protected
+[local review relay](../../factory-relay/README.md) receives signed GitHub owner
+review events and dispatches the main-only gate with a validated PR number.
+Webhook state is not evidence: the evaluator rereads the live PR and reviews,
+then publishes the result against the exact evaluated head. The old
+PR-merge-context review notifier is removed because bot-triggered workflow
+approval can happen before its human-only job condition.
+The relay has a separate, repository-scoped dispatch credential; the read-only
+dashboard and worker cannot edit its authority or acquire that credential.
+This is a file/process boundary, not a security sandbox for arbitrary local code.
+If delivery fails, maintainers can run the same gate manually on `main`.
 An independent GitHub App publishes the check, allowing branch protection to
 reject checks with the same name from ordinary PR workflows. Its private key
 belongs only in the `factory-review` environment, restricted to `main`.
