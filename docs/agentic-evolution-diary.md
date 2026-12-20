@@ -7,7 +7,7 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
-## 2026-12-19: Deploy tested human-only review notifications
+## 2026-12-19: Human-only notifier fails the non-draft admission test
 
 In [#77](https://github.com/jplane/aw-test/pull/77), Copilot's bot review
 triggered an [approval-held notification](https://github.com/jplane/aw-test/actions/runs/50558531935).
@@ -17,28 +17,37 @@ The notifier has no checkout, secrets or write permissions; it only requests
 fresh evaluation from trusted `main`. This is execution-admission noise, not
 a missing code approval or a reason to weaken required checks.
 
-The bounded experiment in [#78](https://github.com/jplane/aw-test/pull/78)
+The initial bounded experiment in draft [#78](https://github.com/jplane/aw-test/pull/78)
 tested a positive human-review condition with one automatic Copilot review and
-one owner COMMENT review on the unchanged published head
-`6126f92c511862f2f031e43463d2f17e1ddd7652`.
-The bot review produced no notification run or approval-held check suite before
+one owner COMMENT review on
+`6126f92c511862f2f031e43463d2f17e1ddd7652`. In that draft-only observation,
+the bot review produced no notification run or approval-held check suite before
 the human review. The human review triggered
 [the successful notifier](https://github.com/jplane/aw-test/actions/runs/50562055891)
 and [automatic trusted App refresh](https://github.com/jplane/aw-test/actions/runs/50562077783)
 on that exact head. [Recorded evidence](https://github.com/jplane/aw-test/pull/78#issuecomment-7877855283)
 includes the review identities and absence of manual approvals or reruns.
-This supports the tested bot/human paths, not every outside-contributor case.
-Historical held runs are not rewritten, and the worker's new-head/stale-approval
-trial remains pending until the fix is deployed.
 
-No independent reviewer was available because the maintainer is also #78's
-author. The maintainer [explicitly authorized](https://github.com/jplane/aw-test/pull/78#issuecomment-7877950741)
-a temporary exception solely for #78: zero required human approvals and no
-Code Owner review during the merge attempt. Tiered dispatch is paused, while
-all five required checks, stale-approval dismissal and admin enforcement remain
-intact. Restore one required approval, Code Owner review and the original
-dispatch setting immediately after the merge attempt, including failure.
-This is not a standing exception or authorization to bypass #77's review.
+Before deployment, repeat both controls after making the PR ready for review.
+On `7ff287526283a516edd2803af1bf6e7b9b6abffa`, the
+[Copilot review](https://github.com/jplane/aw-test/pull/78#pullrequestreview-6427463016)
+created [an approval-held notifier](https://github.com/jplane/aw-test/actions/runs/50563068637)
+despite the human-only job condition. The later human COMMENT notification
+succeeded without clearing that held run. The
+[corrected result](https://github.com/jplane/aw-test/pull/78#issuecomment-7878006531)
+is failure for the required non-draft case; the earlier draft-only observation
+does not establish a deployable fix. The exact admission-ordering cause remains
+unverified, and existing held runs are not rewritten.
+
+The maintainer [explicitly authorized](https://github.com/jplane/aw-test/pull/78#issuecomment-7877950741)
+a temporary human/Code Owner review exception solely for #78, whose author
+cannot self-approve. Tiered dispatch was paused during preparation. The failed
+non-draft control stopped deployment before any protection was relaxed or any
+merge attempted; dispatch was restored to its original enabled setting.
+All five required checks, one human approval, Code Owner review, stale-approval
+dismissal and admin enforcement remain intact. The exception was not used and
+is not standing authorization. #77 and its new-head/stale-approval trial remain
+unchanged; an alternative notifier needs a separate decision.
 
 ## 2026-12-19: Separate review decisions from publisher execution
 
