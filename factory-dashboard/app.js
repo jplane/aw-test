@@ -104,6 +104,11 @@ function renderIssueFlows(snapshot) {
   const issues = data(snapshot.issues);
   const pulls = data(snapshot.pulls);
   const runs = data(snapshot.runs, "workflow_runs");
+  const workflows = data(snapshot.workflows, "workflows");
+  const workerIds = new Set((workflows || [])
+    .filter((workflow) => workflow.path === ".github/workflows/factory-coding-worker.lock.yml")
+    .map((workflow) => workflow.id));
+  const isWorker = (run) => workerIds.has(run.workflow_id);
   if (issues === null) {
     container.append(element("div", "Issue flows unknown: open issue data could not be read.", "empty"));
   }
@@ -118,7 +123,7 @@ function renderIssueFlows(snapshot) {
     const relatedRuns = (runs || []).filter((run) => {
       const title = run.display_title || run.name || "";
       const branch = run.head_branch || "";
-      const match = run.name === "Factory Coding Worker"
+      const match = isWorker(run)
         && (issueNumber(title) === number || issueNumber(branch) === number);
       if (match) usedRuns.add(run.id);
       return match;
@@ -202,7 +207,7 @@ function renderIssueFlows(snapshot) {
   }
 
   const unassociatedRuns = (runs || []).filter((run) =>
-    !usedRuns.has(run.id) && (run.name === "Factory Coding Worker"
+    !usedRuns.has(run.id) && (isWorker(run)
       || ["queued", "in_progress", "requested", "pending", "waiting", "action_required", "failure", "timed_out"].includes(stateText(run))));
   const unassociatedPulls = (pulls || []).filter((pr) =>
     !usedPulls.has(pr.number));

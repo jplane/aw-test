@@ -45,7 +45,7 @@ function fixture() {
     checkout_revision: "abc123",
     workflows: result({ workflows: [
       { id: 1, name: "Test-gap Researcher", state: "active", trigger: { events: ["schedule"], crons: ["25 4 * * 1-5"] } },
-      { id: 2, name: "Factory Coding Worker", state: "active", trigger: { events: ["issues"], crons: [] } },
+      { id: 2, name: "Factory Coding Worker", path: ".github/workflows/factory-coding-worker.lock.yml", state: "active", trigger: { events: ["issues"], crons: [] } },
       { id: 3, name: "Pull Request Review Assistant", state: "disabled_manually", trigger: null },
     ] }),
     runs: result({ workflow_runs: [{
