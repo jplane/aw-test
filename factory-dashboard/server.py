@@ -130,6 +130,14 @@ def workflow_trigger(path):
     return {"events": events, "crons": crons}
 
 
+def _validated_head_sha(pull):
+    head = pull.get("head")
+    sha = head.get("sha") if isinstance(head, dict) else None
+    if isinstance(sha, str) and re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+        return sha
+    return None
+
+
 def snapshot(github, relay_port=None):
     paths = {
         "workflows": "/actions/workflows?per_page=100",
@@ -154,8 +162,8 @@ def snapshot(github, relay_port=None):
     checks = {}
     if pulls is not None:
         for pull in pulls[:20]:
-            sha = pull.get("head", {}).get("sha", "")
-            if re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+            sha = _validated_head_sha(pull)
+            if sha is not None:
                 checks[str(pull["number"])] = copy.deepcopy(
                     github.get(f"/commits/{sha}/check-runs?per_page=100")
                 )
@@ -217,7 +225,10 @@ def snapshot(github, relay_port=None):
         ]
     if pulls is not None:
         results["pulls"]["data"] = [
-            {key: pull.get(key) for key in ("number", "title", "draft")}
+            {
+                **{key: pull.get(key) for key in ("number", "title", "draft")},
+                "head_sha": _validated_head_sha(pull),
+            }
             for pull in pulls
         ]
     switch = results["worker_switch"].get("data")
