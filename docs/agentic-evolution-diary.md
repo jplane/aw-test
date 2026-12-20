@@ -41,6 +41,13 @@ production hosting, managed queue/secrets, authenticated dashboard access and
 multi-replica operation remain planned. Add the event-policy prerequisite and
 execution-versus-acceptance distinction to operator documentation.
 
+The documentation follow-up has its own
+[#80-only authorization](https://github.com/jplane/aw-test/pull/80#issuecomment-7879547708):
+pause factory dispatch, retain all required App checks/admin enforcement,
+temporarily remove the review requirement only for its validated merge, and
+restore the original protection and flags immediately. The #79 exception is
+not reused; verified restoration will be recorded on #80.
+
 ## 2026-12-19: Prototype a protected local review-event relay
 
 The human-only job filter in [#78](https://github.com/jplane/aw-test/pull/78)
