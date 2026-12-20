@@ -7,7 +7,7 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
-## 2026-12-19: Test human-only review notifications
+## 2026-12-19: Deploy tested human-only review notifications
 
 In [#77](https://github.com/jplane/aw-test/pull/77), Copilot's bot review
 triggered an [approval-held notification](https://github.com/jplane/aw-test/actions/runs/50558531935).
@@ -17,15 +17,28 @@ The notifier has no checkout, secrets or write permissions; it only requests
 fresh evaluation from trusted `main`. This is execution-admission noise, not
 a missing code approval or a reason to weaken required checks.
 
-Test a positive human-review condition on the notifier job in a separate PR.
-The experiment uses one automatic Copilot review and one owner COMMENT review.
-Success requires the bot notification to be skipped without an approval hold,
-and the human notification to run and trigger the trusted App refresh.
-A skipped job after manual approval does not establish success: the ordering
-of GitHub's admission check and job condition is the unresolved question.
-Do not merge the experiment or change approval policy during the test.
-The existing worker PR remains untouched. Local syntax validation is not live
-evidence; run identities and results must be recorded in the experiment PR.
+The bounded experiment in [#78](https://github.com/jplane/aw-test/pull/78)
+tested a positive human-review condition with one automatic Copilot review and
+one owner COMMENT review on the unchanged published head
+`6126f92c511862f2f031e43463d2f17e1ddd7652`.
+The bot review produced no notification run or approval-held check suite before
+the human review. The human review triggered
+[the successful notifier](https://github.com/jplane/aw-test/actions/runs/50562055891)
+and [automatic trusted App refresh](https://github.com/jplane/aw-test/actions/runs/50562077783)
+on that exact head. [Recorded evidence](https://github.com/jplane/aw-test/pull/78#issuecomment-7877855283)
+includes the review identities and absence of manual approvals or reruns.
+This supports the tested bot/human paths, not every outside-contributor case.
+Historical held runs are not rewritten, and the worker's new-head/stale-approval
+trial remains pending until the fix is deployed.
+
+No independent reviewer was available because the maintainer is also #78's
+author. The maintainer [explicitly authorized](https://github.com/jplane/aw-test/pull/78#issuecomment-7877950741)
+a temporary exception solely for #78: zero required human approvals and no
+Code Owner review during the merge attempt. Tiered dispatch is paused, while
+all five required checks, stale-approval dismissal and admin enforcement remain
+intact. Restore one required approval, Code Owner review and the original
+dispatch setting immediately after the merge attempt, including failure.
+This is not a standing exception or authorization to bypass #77's review.
 
 ## 2026-12-19: Separate review decisions from publisher execution
 
