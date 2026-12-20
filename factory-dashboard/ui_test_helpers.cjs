@@ -50,7 +50,7 @@ function fixture() {
 }
 
 async function setup(snapshot = fixture()) {
-  const ids = ["interval", "refresh", "notice", "attention", "attention-count", "running", "running-count", "workflows", "workflow-count", "stage-detail", "map-research", "map-issues", "map-worker", "map-review", "provenance"];
+  const ids = ["interval", "refresh", "notice", "attention", "attention-count", "running", "running-count", "workflows", "workflow-count", "stage-detail", "map-research", "map-issues", "map-worker", "map-review", "provenance", "relay-section", "relay-state", "relay-summary", "relay-events"];
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
   const stages = ["research", "issues", "worker", "review", "merge"].map((stage) => {
     const node = new Element("button");

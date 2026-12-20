@@ -121,6 +121,7 @@ suites and factory scope/review regressions. Locally:
 
 ```sh
 python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
+python3 -m unittest discover -s factory-relay
 node --test factory-dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs

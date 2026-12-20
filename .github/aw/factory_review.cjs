@@ -116,6 +116,18 @@ async function checkReview({ github, context, core, expectedHead }) {
 }
 
 async function reviewTarget({ github, context }) {
+  if (context.eventName === "workflow_dispatch") {
+    if (context.ref !== "refs/heads/main") {
+      throw new Error("Review refresh must execute from main.");
+    }
+    const value = context.payload.inputs?.pull_request_number;
+    if (!["string", "number"].includes(typeof value)
+      || !/^[1-9][0-9]*$/.test(String(value))
+      || !Number.isSafeInteger(Number(value))) {
+      throw new Error("Review refresh requires a positive safe-integer PR number.");
+    }
+    return Number(value);
+  }
   if (context.eventName === "pull_request_target") {
     return context.payload.pull_request.number;
   }

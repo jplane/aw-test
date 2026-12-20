@@ -1,0 +1,153 @@
+# Local review relay
+
+A deterministic event gateway beside the read-only factory dashboard. It verifies
+GitHub webhook signatures, ignores bot/non-owner reviews, persists owner review
+notifications, and requests `Factory Review Gate` on trusted `main`. It never
+approves, merges, publishes checks itself, or runs PR code. Agents cannot edit
+this directory under the worker's existing allowlist.
+
+## Configure and run
+
+Requires Python 3.10+ on Linux or another Unix platform. No Python packages are
+required. From the repository root:
+
+```sh
+python3 factory-relay/relay.py init
+```
+
+This creates a private, gitignored `.factory-relay/config.json` with a generated
+webhook secret and an empty `dispatch_token`. Edit the file locally; never paste
+its values into issues, chat, logs or tracked files. Use a separate, expiring
+fine-grained GitHub token selected only for `jplane/aw-test`, with **Actions:
+read and write** and mandatory Metadata/read. Do not reuse the dashboard read
+token. `FACTORY_RELAY_DISPATCH_TOKEN`, supplied only to the relay process, can
+override the configured dispatch token.
+
+The relay credential can dispatch Actions; its code fixes the repository,
+workflow and ref to `jplane/aw-test`, `factory-review-gate.yml`, and `main`.
+Protect and rotate it accordingly. The independent review App's private key
+remains exclusively in GitHub's main-only `factory-review` environment.
+
+```sh
+python3 factory-relay/relay.py serve
+```
+
+The signed intake is `http://127.0.0.1:8767/webhooks/github`; `/healthz` reports
+whether the dispatch worker is running. Public intake exposes no status/history
+or operator commands. A separate loopback-only status server listens on
+`http://127.0.0.1:8768/status`. Stop with Ctrl+C. One process may own a data
+directory; a file lock prevents competing workers.
+
+Optionally start the dashboard with `--relay-port 8768`. Its small transport
+status view uses only sanitized metadata and never receives relay credentials.
+An accepted dispatch is **not** an approval or a passing review check.
+
+## Live development using devtunnel
+
+First merge the maintainer change enabling `workflow_dispatch` in the gate and
+removing the old review-signal workflow. The gate executes from `main`, so a
+PR cannot activate its own new dispatch entry point.
+
+Use Microsoft's standard
+[devtunnel CLI](https://learn.microsoft.com/en-us/azure/developer/dev-tunnels/get-started),
+not an Azure-hosted service you need to deploy. On Linux x64, install it once in
+the normal user-tools directory:
+
+```sh
+mkdir -p ~/.local/bin
+curl --fail --location https://aka.ms/TunnelsCliDownload/linux-x64 \
+  --output ~/.local/bin/devtunnel
+chmod 755 ~/.local/bin/devtunnel
+```
+
+Ensure `~/.local/bin` is on your `PATH` (or use `~/.local/bin/devtunnel` directly).
+Sign in once with your GitHub account; `-g` selects GitHub and `-d` gives a
+browser/device-code sign-in. The CLI caches the login locally. Then expose
+**only port 8767**, never the dashboard or status port:
+
+```sh
+devtunnel user login -g -d
+devtunnel host -p 8767 --allow-anonymous
+```
+
+Anonymous tunnel access is necessary for GitHub delivery, but intake still
+requires the valid webhook signature. Anyone who knows the URL can connect;
+request size, read time and concurrent connections are bounded. Devtunnel is
+development infrastructure, not a production availability guarantee.
+
+Using the HTTPS URL ending in `.devtunnels.ms` (without a port), create a
+repository webhook through the operator's separately authenticated `gh` CLI:
+
+```sh
+python3 factory-relay/relay.py hook --url https://YOUR-TUNNEL.devtunnels.ms/
+```
+
+The command sends the generated secret directly to GitHub through stdin, without
+printing it or putting it in command arguments. It subscribes only to
+`pull_request_review`; do not create duplicate hooks. Record the returned hook ID.
+GitHub's signed ping must succeed. Verify an actual bot review is ignored, then
+a human current-head approval causes a main gate run and the App's successful
+check on that exact head. A COMMENT review tests transport, not Tier 2 approval.
+
+When finished, remove the specific repository hook through GitHub settings or
+`gh api --method DELETE repos/jplane/aw-test/hooks/HOOK_ID` and stop devtunnel.
+Stop both services when they are no longer needed. Do not leave a hook pointing
+at an expired temporary tunnel.
+
+## Failure and recovery
+
+Owner review submissions, edits and dismissals are refresh hints, not approval
+evidence. GitHub is reread by the protected gate. The webhook is acknowledged
+only after durable queue insertion. Duplicate IDs and identical signed payloads
+do not enqueue twice; conflicting IDs fail. No raw payload, review body, header
+or credential is stored in the queue or dashboard status.
+
+Network failures, HTTP 429 and HTTP 5xx retry up to five attempts with bounded
+backoff. Authentication/permission errors and unexpected responses remain failed
+and visible; fix configuration, restart the relay if credentials changed, then:
+
+```sh
+python3 factory-relay/relay.py retry DELIVERY_UUID
+```
+
+Dispatch is at-least-once: a crash after GitHub accepts a request may cause an
+extra refresh. Main gate concurrency and fresh authoritative reads prevent a
+duplicate notification from granting approval. Completed history is bounded;
+up to 1,000 unfinished/failed deliveries are retained before intake returns 503.
+Operator retry requires local access; it is not a public HTTP endpoint.
+
+GitHub does not automatically redeliver every failed webhook. If the laptop or
+tunnel was unavailable, inspect and redeliver failed deliveries in GitHub.
+Alternatively, use **Actions → Factory Review Gate → Run workflow**, choose
+`main`, and enter the PR number. This manual fallback preserves the same
+head-bound approval policy and does not require approving an old bot workflow.
+
+## Container and eventual Azure hosting
+
+Build from the repository root:
+
+```sh
+docker build -f factory-relay/Dockerfile -t factory-relay:local .
+docker run --rm --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:8767:8767 -p 127.0.0.1:8768:8768 \
+  -v "$PWD/.factory-relay:/data" factory-relay:local
+```
+
+Keep the private state directory writable by that UID. The image contains only
+the relay code; credentials and queue state enter through the private mounted
+directory. Both published ports remain loopback-only; tunnel only 8767.
+
+For Container Apps, retain the protected event gateway and read-only dashboard
+as separately configured components. Add managed secrets, authenticated
+dashboard access, HTTPS ingress, monitoring and missed-delivery recovery.
+Replace local SQLite with a managed durable queue before using multiple replicas
+or ephemeral revision storage. Do not expose the current local dashboard or
+status endpoint publicly or claim this prototype is production-ready.
+
+## Checks
+
+```sh
+python3 -m unittest discover -s factory-relay
+python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
+node --test factory-dashboard/test_*.cjs .github/aw/test_factory_review.cjs
+```
