@@ -29,7 +29,7 @@ This deterministic transport is not an agent job: agent execution and writes
 remain in GH-AW with their existing safety gates. The new relay and its
 security tests remain outside worker-editable paths. The dashboard gets only
 sanitized transport metadata, not credentials, payloads or write operations.
-No merge, autonomy, scope or branch-protection policy is relaxed.
+No permanent merge, autonomy, scope or branch-protection relaxation is introduced.
 
 Use devtunnel only for signed intake during local development; do not expose
 the dashboard or status port. SQLite, one locked worker and bounded retries
@@ -41,6 +41,15 @@ non-root container passes health, signed-ping, unsigned-rejection,
 endpoint-separation and graceful SIGTERM checks. Main deployment and the
 live bot-owner-head-update trial remain unverified; do not yet claim automatic
 refresh works.
+
+The maintainer explicitly authorized a new
+[#79-only deployment exception](https://github.com/jplane/aw-test/pull/79#issuecomment-7879257174):
+pause factory dispatch, retain all five App-bound checks and admin enforcement,
+temporarily remove the required review/Code Owner requirement, merge only the
+validated final head, and restore reviews and the original flags immediately.
+This brief review setting affects all of `main`; it is not technically per-PR.
+The unused #78 authorization does not carry over. Restoration and live-delivery
+evidence will be recorded on #79; this is not standing merge authorization.
 
 ## 2026-12-19: Separate review decisions from publisher execution
 
