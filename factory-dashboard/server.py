@@ -130,6 +130,14 @@ def workflow_trigger(path):
     return {"events": events, "crons": crons}
 
 
+def _validated_head_sha(pull):
+    head = pull.get("head")
+    sha = head.get("sha") if isinstance(head, dict) else None
+    if isinstance(sha, str) and re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+        return sha
+    return None
+
+
 def snapshot(github, relay_port=None):
     paths = {
         "workflows": "/actions/workflows?per_page=100",
@@ -154,8 +162,8 @@ def snapshot(github, relay_port=None):
     checks = {}
     if pulls is not None:
         for pull in pulls[:20]:
-            sha = pull.get("head", {}).get("sha", "")
-            if re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+            sha = _validated_head_sha(pull)
+            if sha is not None:
                 checks[str(pull["number"])] = copy.deepcopy(
                     github.get(f"/commits/{sha}/check-runs?per_page=100")
                 )
@@ -225,8 +233,8 @@ def snapshot(github, relay_port=None):
         for pull in pulls:
             title = pull.get("title")
             body = pull.get("body")
-            head = pull.get("head") or {}
-            branch = head.get("ref")
+            head = pull.get("head")
+            branch = head.get("ref") if isinstance(head, dict) else None
             issue_numbers = set()
             text = "\n".join(
                 value for value in (title, body) if isinstance(value, str)
@@ -245,7 +253,7 @@ def snapshot(github, relay_port=None):
                     "number": pull.get("number"),
                     "title": title,
                     "draft": pull.get("draft"),
-                    "head_branch": branch if isinstance(branch, str) else None,
+                    "head_sha": _validated_head_sha(pull),
                     "issue_numbers": sorted(issue_numbers),
                 }
             )

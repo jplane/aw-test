@@ -174,6 +174,7 @@ function renderIssueFlows(snapshot) {
       } else {
         detail += " · checks unknown";
       }
+      detail += ` · ${prHeadText(pr)}`;
       addItem(subitems, `PR #${pr.number} ${pr.title}`, detail, pr.draft ? "Draft" : "Open PR",
         pr.draft ? "warn" : "", `https://github.com/jplane/aw-test/pull/${pr.number}`);
     }
@@ -207,7 +208,7 @@ function renderIssueFlows(snapshot) {
         run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
     }
     for (const pr of unassociatedPulls) {
-      addItem(subitems, `PR #${pr.number} ${pr.title}`, "Not tied to an issue by branch or PR reference",
+      addItem(subitems, `PR #${pr.number} ${pr.title}`, `Not tied to an issue by branch or PR reference · ${prHeadText(pr)}`,
         pr.draft ? "Draft" : "Open PR", pr.draft ? "warn" : "",
         `https://github.com/jplane/aw-test/pull/${pr.number}`);
     }
@@ -244,6 +245,13 @@ function renderRunning(snapshot) {
   $("running-count").textContent = `${active.length} shown`;
 }
 
+function prHeadText(pr) {
+  const sha = pr.head_sha;
+  return typeof sha === "string" && /^[a-fA-F0-9]{40}$/.test(sha)
+    ? `PR head: ${sha.slice(0, 7)}`
+    : "PR head: unknown";
+}
+
 function renderAttention(snapshot) {
   const container = $("attention");
   container.replaceChildren();
@@ -269,6 +277,7 @@ function renderAttention(snapshot) {
       if (result.truncated) detail += " · check list incomplete";
       detail += " (check runs only)";
     }
+    detail += ` · ${prHeadText(pr)}`;
     addItem(container, `#${pr.number} ${pr.title}`, detail, pr.draft ? "Draft" : "Open PR", "warn",
       `https://github.com/jplane/aw-test/pull/${pr.number}`);
     count++;
