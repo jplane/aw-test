@@ -6,6 +6,30 @@ const { fixture, setup } = require("./ui_test_helpers.cjs");
 
 const result = (data, extra = {}) => ({ data, truncated: false, ...extra });
 
+test("dynamic worker run names associate by workflow identity, not display name", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].name = "Factory Coding Worker - Issue #46";
+  snapshot.runs.data.workflow_runs[0].status = "completed";
+  snapshot.runs.data.workflow_runs[0].conclusion = "failure";
+  snapshot.runs.data.workflow_runs.push({
+    id: 12, workflow_id: 1, name: "Factory Coding Worker - Issue #46",
+    display_title: "Factory Coding Worker - Issue #46", status: "in_progress",
+  });
+  const { elements } = await setup(snapshot);
+  const flows = elements["issue-flows"];
+  assert.match(flows.children[0].textContent, /Issue #46.*failure/);
+  assert.match(flows.children[1].textContent, /Unassociated activity.*Issue #46/);
+});
+
+test("unidentified worker runs remain unassociated when workflow data is unavailable", async () => {
+  const snapshot = fixture();
+  snapshot.workflows = result(null, { error: "HTTP 403" });
+  snapshot.runs.data.workflow_runs[0].name = "Factory Coding Worker - Issue #46";
+  const { elements } = await setup(snapshot);
+  assert.doesNotMatch(elements["issue-flows"].children[0].textContent, /Worker running/);
+  assert.match(elements["issue-flows"].textContent, /Unassociated activity.*Issue #46/);
+});
+
 test("refresh restores the focused resource, or falls back to the section heading", async () => {
   const snapshot = fixture();
   const { document, elements, setFetch } = await setup(snapshot);
