@@ -7,6 +7,24 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Remove mandatory branch review approvals for a sole maintainer
+
+The sole code owner opened [#82](https://github.com/jplane/aw-test/pull/82)
+and could not approve their own PR. The maintainer authorized removing the
+repository-wide approval and code-owner approval requirements on `main`.
+The pull-request protection remains configured with zero required approvals;
+admin enforcement, the five App-bound required checks, and the automatic
+Copilot review ruleset remain enabled.
+
+This removes the independent-human-review branch gate for all PRs, including
+Tier 1 worker proposals. The separate `factory-review` check still requires
+current-head owner approval for applicable Tier 2 factory branches; it is not
+a general substitute for human review. Human review remains a working
+agreement, not a branch-protection guarantee. Adding another eligible reviewer
+and restoring required independent review remain future options. A direct-push
+attempt was not performed, so live enforcement of the retained PR protection
+has not been independently tested.
+
 ## 2026-12-19: Correlate coding workers with issue flows
 
 [Issue #67](https://github.com/jplane/aw-test/issues/67) exposed that the
