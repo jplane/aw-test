@@ -23,6 +23,14 @@ class Element {
   get textContent() { return (this.text || "") + this.children.map((child) => child.textContent).join(""); }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.text = ""; this.children = children; }
+  get tagName() { return this.tag.toUpperCase(); }
+  contains(node) { return this === node || this.children.some((child) => child.contains(node)); }
+  querySelectorAll(tag) {
+    return this.children.flatMap((child) => [
+      ...(child.tag === tag ? [child] : []),
+      ...child.querySelectorAll(tag),
+    ]);
+  }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, callback) { this.events[name] = callback; }
   click() { return this.events.click(); }

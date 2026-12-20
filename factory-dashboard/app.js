@@ -76,24 +76,44 @@ function issueNumber(value) {
   return match && Number.isSafeInteger(Number(match[1])) ? Number(match[1]) : null;
 }
 
+function addPull(parent, pr, snapshot) {
+  const result = snapshot.checks[String(pr.number)];
+  const checks = data(result, "check_runs");
+  let detail = pr.draft ? "Draft pull request" : "Open pull request";
+  if (Array.isArray(checks)) {
+    const failed = checks.filter((check) => ["failure", "timed_out", "action_required"].includes(check.conclusion));
+    const names = failed.map((check) => check.name).filter((name) => typeof name === "string" && name.trim());
+    const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length;
+    detail += ` · ${failed.length} failed / ${waiting} pending checks`;
+    if (names.length) detail += `: ${names.join(", ")}`;
+    if (result.truncated) detail += " · check list incomplete";
+    detail += " (check runs only)";
+  } else {
+    detail += " · checks unknown";
+  }
+  detail += ` · ${prHeadText(pr)}`;
+  addItem(parent, `PR #${pr.number} ${pr.title}`, detail, pr.draft ? "Draft" : "Open PR",
+    pr.draft ? "warn" : "", `https://github.com/jplane/aw-test/pull/${pr.number}`);
+}
+
 function renderIssueFlows(snapshot) {
   const container = $("issue-flows");
+  const active = document.activeElement;
+  const focusedHref = container.contains(active) && active.tagName === "A" ? active.href : null;
   container.replaceChildren();
   const issues = data(snapshot.issues);
   const pulls = data(snapshot.pulls);
   const runs = data(snapshot.runs, "workflow_runs");
   if (issues === null) {
     container.append(element("div", "Issue flows unknown: open issue data could not be read.", "empty"));
-    $("issue-flows-count").textContent = "Unknown";
-    return;
   }
 
-  const openIssues = issues.filter((issue) => !issue.pull_request);
+  const openIssues = (issues || []).filter((issue) => !issue.pull_request);
   const usedRuns = new Set();
   const usedPulls = new Set();
   let flowCount = 0;
 
-  for (const issue of openIssues.slice(0, 8)) {
+  for (const issue of openIssues) {
     const number = issue.number;
     const relatedRuns = (runs || []).filter((run) => {
       const title = run.display_title || run.name || "";
@@ -133,6 +153,12 @@ function renderIssueFlows(snapshot) {
       } else if (waiting.length) {
         state = "Checks running";
         kind = "warn";
+      } else if (relatedPulls.some((pr) => {
+        const result = snapshot.checks[String(pr.number)];
+        return !Array.isArray(data(result, "check_runs")) || result.truncated;
+      })) {
+        state = "Checks unknown or incomplete";
+        kind = "warn";
       } else if (relatedPulls.some((pr) => pr.draft)) {
         state = "Draft PR opened";
       } else {
@@ -161,22 +187,7 @@ function renderIssueFlows(snapshot) {
         stateText(run), statusKind(stateText(run)), run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
     }
     for (const pr of relatedPulls) {
-      const checks = data(snapshot.checks[String(pr.number)], "check_runs");
-      let detail = pr.draft ? "Draft pull request" : "Open pull request";
-      if (Array.isArray(checks)) {
-        const failedChecks = checks.filter((check) => ["failure", "timed_out", "action_required"].includes(check.conclusion));
-        const names = failedChecks.map((check) => check.name).filter((name) => typeof name === "string" && name.trim());
-        const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length;
-        detail += ` · ${failedChecks.length} failed / ${waiting} pending checks`;
-        if (names.length) detail += `: ${names.join(", ")}`;
-        if (snapshot.checks[String(pr.number)].truncated) detail += " · check list incomplete";
-        detail += " (check runs only)";
-      } else {
-        detail += " · checks unknown";
-      }
-      detail += ` · ${prHeadText(pr)}`;
-      addItem(subitems, `PR #${pr.number} ${pr.title}`, detail, pr.draft ? "Draft" : "Open PR",
-        pr.draft ? "warn" : "", `https://github.com/jplane/aw-test/pull/${pr.number}`);
+      addPull(subitems, pr, snapshot);
     }
     if (!relatedRuns.length && !relatedPulls.length) {
       subitems.append(element("div",
@@ -191,40 +202,38 @@ function renderIssueFlows(snapshot) {
   }
 
   const unassociatedRuns = (runs || []).filter((run) =>
-    run.name === "Factory Coding Worker"
-    && !usedRuns.has(run.id));
+    !usedRuns.has(run.id) && (run.name === "Factory Coding Worker"
+      || ["queued", "in_progress", "requested", "pending", "waiting", "action_required", "failure", "timed_out"].includes(stateText(run))));
   const unassociatedPulls = (pulls || []).filter((pr) =>
     !usedPulls.has(pr.number));
   if (unassociatedRuns.length || unassociatedPulls.length) {
     const card = element("article", undefined, "issue-flow");
     const head = element("div", undefined, "issue-flow-head");
-    head.append(element("h3", "Unassociated activity"), badge("Unassigned", "warn"));
+    head.append(element("h3", issues === null ? "Association unknown" : "Unassociated activity"), badge("Unassigned", "warn"));
     card.append(head);
     const subitems = element("div", undefined, "issue-flow-subitems");
     for (const run of unassociatedRuns) {
       addItem(subitems, run.display_title || run.name || "Coding worker",
-        `Not tied to an issue by run title or branch · ${when(run.created_at)}`,
+        `${issues === null ? "Issue data unavailable" : "Not tied to a displayed issue"} · ${when(run.created_at)}`,
         stateText(run), statusKind(stateText(run)),
         run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
     }
     for (const pr of unassociatedPulls) {
-      addItem(subitems, `PR #${pr.number} ${pr.title}`, `Not tied to an issue by branch or PR reference · ${prHeadText(pr)}`,
-        pr.draft ? "Draft" : "Open PR", pr.draft ? "warn" : "",
-        `https://github.com/jplane/aw-test/pull/${pr.number}`);
+      addPull(subitems, pr, snapshot);
     }
     card.append(subitems);
     container.append(card);
   }
 
-  if (!flowCount && !unassociatedRuns.length && !unassociatedPulls.length) {
+  if (issues !== null && !flowCount && !unassociatedRuns.length && !unassociatedPulls.length) {
     container.append(element("div", "No open issue or unassociated factory activity found.", "empty"));
   }
-  if (openIssues.length > 8) {
-    const more = element("p", `Showing 8 of ${openIssues.length} open issues in the fetched page. `, "empty");
-    more.append(githubLink("See all issues ↗", "issues"));
-    container.append(more);
+  $("issue-flows-count").textContent = issues === null ? "Unknown"
+    : `${flowCount} issues${unassociatedRuns.length || unassociatedPulls.length ? " + unassociated" : ""}`;
+  if (focusedHref) {
+    const replacement = [...container.querySelectorAll("a")].find((item) => item.href === focusedHref);
+    (replacement || $("issue-flows-title")).focus();
   }
-  $("issue-flows-count").textContent = `${flowCount}${openIssues.length > 8 ? "+" : ""} issues${unassociatedRuns.length || unassociatedPulls.length ? " + unassociated" : ""}`;
 }
 
 function renderRunning(snapshot) {
