@@ -48,6 +48,16 @@ First merge the maintainer change enabling `workflow_dispatch` in the gate and
 removing the old review-signal workflow. The gate executes from `main`, so a
 PR cannot activate its own new dispatch entry point.
 
+Check the gate's **workflow-specific Actions event policy** as part of that
+one-time deployment. It must permit `pull_request_target` and `workflow_dispatch`
+for `.github/workflows/factory-review-gate.yml`. If it still permits the old
+`workflow_run` notifier, replace that event rather than widening the rule to all
+workflows. Keep the main-only environment, required App check and integrity
+gates unchanged. This repository's initial live dispatch was accepted by the API
+but failed before jobs started because of that old allowlist; the corrected
+[deployment evidence](https://github.com/jplane/aw-test/pull/79#issuecomment-7879498500)
+includes an actual successful owner-approval refresh.
+
 Use Microsoft's standard
 [devtunnel CLI](https://learn.microsoft.com/en-us/azure/developer/dev-tunnels/get-started),
 not an Azure-hosted service you need to deploy. On Linux x64, install it once in
@@ -121,6 +131,14 @@ tunnel was unavailable, inspect and redeliver failed deliveries in GitHub.
 Alternatively, use **Actions → Factory Review Gate → Run workflow**, choose
 `main`, and enter the PR number. This manual fallback preserves the same
 head-bound approval policy and does not require approving an old bot workflow.
+If an accepted request ends in `startup_failure`, inspect the run's annotations
+and the exact-workflow event policy; accepted transport does not prove execution.
+
+An owner must submit **Review changes → Approve → Submit review** on GitHub.
+A chat confirmation or COMMENT review does not grant approval. Verify the
+submitted review's commit SHA and the resulting App check, not just the relay
+counter. Normal GitHub Actions startup time still applies; there is no scheduled
+polling delay or second workflow-approval step.
 
 ## Container and eventual Azure hosting
 
