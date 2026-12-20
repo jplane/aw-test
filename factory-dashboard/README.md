@@ -17,6 +17,13 @@ Open <http://127.0.0.1:8765>. Use `--port 8766` to choose another port.
 The server binds only to `127.0.0.1`; it is not a shared or production server.
 Stop it with Ctrl+C.
 
+The optional [protected review relay](../factory-relay/README.md) runs alongside
+this app. Add `--relay-port 8768` to show a small read-only delivery view. The
+dashboard does not dispatch, retry, approve or merge; accepted transport does
+not mean a passing review check. Relay status is opt-in and never contains its
+credentials or webhook payloads. Expose only the relay's signed intake through
+devtunnel, not this dashboard.
+
 The public repository works without a token, but GitHub limits unauthenticated
 API requests to 60 per hour per IP. Auto-refresh is off by default; 10, 30 and
 60 second intervals are available. Each refresh can require several requests.

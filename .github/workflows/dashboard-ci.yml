@@ -21,6 +21,8 @@ jobs:
           package-manager-cache: false
       - run: python3 -m unittest discover -s .github/aw
       - run: node --test .github/aw/test_factory_review.cjs
+      - run: python3 -m unittest discover -s factory-relay
+      - run: docker build -f factory-relay/Dockerfile -t factory-relay:test .
   dashboard:
     runs-on: ubuntu-latest
     steps:
