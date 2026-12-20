@@ -19,18 +19,11 @@ test("auto-refresh is off until selected and uses the selected interval", async 
   assert.equal(intervals[1].cleared, true);
 });
 
-test("workflow on GitHub links point at the workflow file, not its numeric id", async () => {
+test("issue flow links point to the associated worker run", async () => {
   const snapshot = fixture();
-  snapshot.workflows.data.workflows[0].path = ".github/workflows/research-test-gaps.lock.yml";
-  snapshot.workflows.data.workflows[1].path = ".github/workflows/factory coding#worker.yml";
   const { elements } = await setup(snapshot);
-  const workflowLinkOf = (index) => {
-    const detail = elements.workflows.children[index].children[1];
-    return detail.children.at(-1).children[0];
-  };
-  assert.equal(workflowLinkOf(0).href, "https://github.com/jplane/aw-test/actions/workflows/research-test-gaps.lock.yml");
-  assert.equal(workflowLinkOf(1).href, "https://github.com/jplane/aw-test/actions/workflows/factory%20coding%23worker.yml");
-  assert.equal(workflowLinkOf(2).href, "https://github.com/jplane/aw-test/actions");
+  const runLink = elements["issue-flows"].children[0].children[1].children[0].children[0].children[0];
+  assert.equal(runLink.href, "https://github.com/jplane/aw-test/actions/runs/11");
 });
 
 test("refresh shows pending state and suppresses a simultaneous request", async () => {

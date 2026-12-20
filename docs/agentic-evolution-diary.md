@@ -7,6 +7,24 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Correlate coding workers with issue flows
+
+[Issue #67](https://github.com/jplane/aw-test/issues/67) exposed that the
+factory dashboard had no reliable association between issue-triggered coding
+worker runs and their parent issue. A worker run can be `success` in the agent
+job while explicitly reporting that the task could not be completed, so run
+success is not itself a delivery result.
+
+The coding worker now names issue-triggered runs as
+`Factory Coding Worker - Issue #N`. The dashboard uses that title, the
+`factory/issue-N` branch, and sanitized PR `Refs #N`/branch references to group
+workers, runs, PRs and checks. Unassociated activity remains separate rather
+than being attributed to an unrelated issue.
+
+This is a correlation and presentation change, not evidence that issue #67 has
+been implemented or that the worker run is healthy. Live dispatch and publication
+remain maintainer-controlled.
+
 ## 2026-12-19: Verify relay execution, not just accepted delivery
 
 [#79](https://github.com/jplane/aw-test/pull/79) deployed the local relay.

@@ -191,10 +191,15 @@ def snapshot(github, relay_port=None):
                     for key in (
                         "id",
                         "name",
+                        "display_title",
                         "workflow_id",
                         "status",
                         "conclusion",
                         "created_at",
+                        "html_url",
+                        "head_branch",
+                        "head_sha",
+                        "run_attempt",
                     )
                 }
                 for run in runs.get("workflow_runs", [])
@@ -216,10 +221,35 @@ def snapshot(github, relay_port=None):
             for issue in issues
         ]
     if pulls is not None:
-        results["pulls"]["data"] = [
-            {key: pull.get(key) for key in ("number", "title", "draft")}
-            for pull in pulls
-        ]
+        sanitized_pulls = []
+        for pull in pulls:
+            title = pull.get("title")
+            body = pull.get("body")
+            head = pull.get("head") or {}
+            branch = head.get("ref")
+            issue_numbers = set()
+            text = "\n".join(
+                value for value in (title, body) if isinstance(value, str)
+            )
+            for match in re.finditer(
+                r"(?i)\b(?:refs?|issues?|fix(?:es|ed)?|close(?:s|d)?|resolve(?:s|d)?)[\s:]*#(\d+)\b",
+                text,
+            ):
+                issue_numbers.add(int(match.group(1)))
+            if isinstance(branch, str):
+                branch_match = re.fullmatch(r"factory/issue-(\d+)", branch)
+                if branch_match:
+                    issue_numbers.add(int(branch_match.group(1)))
+            sanitized_pulls.append(
+                {
+                    "number": pull.get("number"),
+                    "title": title,
+                    "draft": pull.get("draft"),
+                    "head_branch": branch if isinstance(branch, str) else None,
+                    "issue_numbers": sorted(issue_numbers),
+                }
+            )
+        results["pulls"]["data"] = sanitized_pulls
     switch = results["worker_switch"].get("data")
     if switch is not None:
         value = switch.get("value")

@@ -9,11 +9,11 @@ test("untrusted issue titles are displayed as text rather than HTML", async () =
   const title = '<img src=x onerror="alert(1)">';
   snapshot.issues.data[0].title = title;
   const { elements } = await setup(snapshot);
-  assert.ok(elements.attention.textContent.includes(title));
+  assert.ok(elements["issue-flows"].textContent.includes(title));
   function inspect(node) {
     assert.equal(node.innerHTML, undefined);
     assert.notEqual(node.tag, "img");
     for (const child of node.children || []) inspect(child);
   }
-  inspect(elements.attention);
+  inspect(elements["issue-flows"]);
 });

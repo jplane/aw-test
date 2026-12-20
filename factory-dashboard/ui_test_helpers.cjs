@@ -40,9 +40,18 @@ function fixture() {
       { id: 2, name: "Factory Coding Worker", state: "active", trigger: { events: ["issues"], crons: [] } },
       { id: 3, name: "Pull Request Review Assistant", state: "disabled_manually", trigger: null },
     ] }),
-    runs: result({ workflow_runs: [{ id: 11, workflow_id: 1, name: "Test-gap Researcher", status: "waiting", created_at: "2026-01-01T00:00:00Z" }] }),
-    issues: result([{ number: 46, title: "<unsafe>", labels: [], pull_request: false }]),
-    pulls: result([{ number: 7, title: "Test PR", draft: true }]),
+    runs: result({ workflow_runs: [{
+      id: 11,
+      workflow_id: 2,
+      name: "Factory Coding Worker",
+      display_title: "Factory Coding Worker - Issue #46",
+      status: "in_progress",
+      created_at: "2026-01-01T00:00:00Z",
+      head_branch: "main",
+      html_url: "https://github.com/jplane/aw-test/actions/runs/11",
+    }] }),
+    issues: result([{ number: 46, title: "<unsafe>", labels: [{ name: "factory:ready" }], pull_request: false }]),
+    pulls: result([{ number: 7, title: "Test PR", draft: true, head_branch: "factory/issue-46", issue_numbers: [46] }]),
     checks: { 7: result({ check_runs: [{ status: "completed", conclusion: "failure" }] }) },
     checks_limit_reached: false,
     worker_switch: { data: null, error: "Not available" },
@@ -50,7 +59,8 @@ function fixture() {
 }
 
 async function setup(snapshot = fixture()) {
-  const ids = ["interval", "refresh", "notice", "attention", "attention-count", "running", "running-count", "workflows", "workflow-count", "stage-detail", "map-research", "map-issues", "map-worker", "map-review", "provenance", "relay-section", "relay-state", "relay-summary", "relay-events"];
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
   const stages = ["research", "issues", "worker", "review", "merge"].map((stage) => {
     const node = new Element("button");

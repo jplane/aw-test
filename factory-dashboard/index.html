@@ -33,23 +33,11 @@
       </div>
       <div id="stage-detail" class="stage-detail" aria-live="polite">Select a stage for details. Arrows describe the intended flow, not proof that each step ran.</div>
     </section>
-    <section class="live-section" aria-labelledby="running-title">
-      <div class="section-title"><div><p class="eyebrow">LIVE ACTIVITY</p><h2 id="running-title">Running &amp; queued</h2></div><span id="running-count" class="pill">—</span></div>
-      <p class="hint">Active and waiting runs found in the most recent 100 runs. Waiting does not necessarily mean a person must act.</p>
-      <div id="running" class="running-grid"></div>
+    <section class="live-section" aria-labelledby="issue-flows-title">
+      <div class="section-title"><div><p class="eyebrow">FACTORY DELIVERY</p><h2 id="issue-flows-title">Issue flows</h2></div><span id="issue-flows-count" class="pill">—</span></div>
+      <p class="hint">Open issues with their associated workers, runs, pull requests and checks. Unassociated activity remains separate.</p>
+      <div id="issue-flows" class="issue-flows"></div>
     </section>
-    <div class="columns">
-      <section aria-labelledby="attention-title">
-        <div class="section-title"><div><p class="eyebrow">HUMAN LOOP</p><h2 id="attention-title">Needs a look</h2></div><span id="attention-count" class="pill">—</span></div>
-        <p class="hint">Candidates for human attention, not proof that every item is blocked.</p>
-        <div id="attention" class="list"></div>
-      </section>
-      <section aria-labelledby="workflows-title">
-        <div class="section-title"><div><p class="eyebrow">AUTOMATION</p><h2 id="workflows-title">Workflows</h2></div><span id="workflow-count" class="pill">—</span></div>
-        <p class="hint">Enabled state and latest observed run. Select a workflow for triggers and evidence.</p>
-        <div id="workflows" class="list"></div>
-      </section>
-    </div>
     <section id="relay-section" class="live-section" aria-labelledby="relay-title" hidden>
       <div class="section-title"><div><p class="eyebrow">EVENT DELIVERY</p><h2 id="relay-title">Review relay</h2></div><span id="relay-state" class="pill">Unknown</span></div>
       <p id="relay-summary" class="hint"></p>
