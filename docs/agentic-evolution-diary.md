@@ -7,6 +7,40 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Verify relay execution, not just accepted delivery
+
+[#79](https://github.com/jplane/aw-test/pull/79) deployed the local relay.
+The explicitly authorized, one-PR review exception was used only for its
+validated head; the complete original main protection and both factory flags
+were restored immediately. No other PR was merged.
+
+The first real signed owner-review dismissal was accepted and dispatched,
+but [the run failed before jobs started](https://github.com/jplane/aw-test/actions/runs/50572748746):
+the existing exact-workflow Actions policy allowed the old `workflow_run`
+trigger, not `workflow_dispatch`. API acceptance alone was insufficient proof.
+With [explicit maintainer authorization](https://github.com/jplane/aw-test/pull/79#issuecomment-7879396099),
+replace only that obsolete event with `workflow_dispatch`, retaining
+`pull_request_target`, the exact gate workflow path and active enforcement.
+Do not expand repository-wide event access or weaken integrity/approval gates.
+
+Two real bot review deliveries on #79 were ignored without dispatch.
+A signed owner COMMENT on #77 then ran the trusted main gate successfully
+while correctly leaving its current-head App check failed. The real submitted
+owner approval on new head `1b463c0520aa6b63620be68be676a622dfbd6b22`
+[automatically refreshed the gate](https://github.com/jplane/aw-test/actions/runs/50573916872)
+and passed the exact-head check from the independent review App.
+The old-head approval had been dismissed; a chat confirmation was not treated
+as a GitHub review. All five checks passed, without a refresh label, workflow
+approval or manual run. See the
+[complete live evidence](https://github.com/jplane/aw-test/pull/79#issuecomment-7879498500).
+
+This proves local signed transport and the Tier 2 reapproval handoff, not a new
+autonomy stage. #77 remains open and unmerged. Historical held/failed runs remain
+evidence, not current authority. The relay and tunnel must stay available;
+production hosting, managed queue/secrets, authenticated dashboard access and
+multi-replica operation remain planned. Add the event-policy prerequisite and
+execution-versus-acceptance distinction to operator documentation.
+
 ## 2026-12-19: Prototype a protected local review-event relay
 
 The human-only job filter in [#78](https://github.com/jplane/aw-test/pull/78)
