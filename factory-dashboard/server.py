@@ -243,7 +243,11 @@ def snapshot(github, relay_port=None):
                 r"(?i)\b(?:refs?|issues?|fix(?:es|ed)?|close(?:s|d)?|resolve(?:s|d)?)[\s:]*#(\d+)\b",
                 text,
             ):
-                issue_numbers.add(int(match.group(1)))
+                digits = match.group(1)
+                if len(digits) <= 16:
+                    number = int(digits)
+                    if 0 < number <= 9007199254740991:
+                        issue_numbers.add(number)
             if isinstance(branch, str):
                 branch_match = re.fullmatch(r"factory/issue-(\d+)", branch)
                 if branch_match:
