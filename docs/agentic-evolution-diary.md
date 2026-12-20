@@ -7,6 +7,26 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-19: Test human-only review notifications
+
+In [#77](https://github.com/jplane/aw-test/pull/77), Copilot's bot review
+triggered an [approval-held notification](https://github.com/jplane/aw-test/actions/runs/50558531935).
+The owner's later review triggered a successful refresh but did not clear that
+older workflow request, leaving a misleading waiting/unstable indicator.
+The notifier has no checkout, secrets or write permissions; it only requests
+fresh evaluation from trusted `main`. This is execution-admission noise, not
+a missing code approval or a reason to weaken required checks.
+
+Test a positive human-review condition on the notifier job in a separate PR.
+The experiment uses one automatic Copilot review and one owner COMMENT review.
+Success requires the bot notification to be skipped without an approval hold,
+and the human notification to run and trigger the trusted App refresh.
+A skipped job after manual approval does not establish success: the ordering
+of GitHub's admission check and job condition is the unresolved question.
+Do not merge the experiment or change approval policy during the test.
+The existing worker PR remains untouched. Local syntax validation is not live
+evidence; run identities and results must be recorded in the experiment PR.
+
 ## 2026-12-19: Separate review decisions from publisher execution
 
 The Tier 2 trial [#74](https://github.com/jplane/aw-test/pull/74) correctly
