@@ -88,6 +88,13 @@ function renderRunning(snapshot) {
   $("running-count").textContent = `${active.length} shown`;
 }
 
+function prHeadText(pr) {
+  const sha = pr.head_sha;
+  return typeof sha === "string" && /^[a-fA-F0-9]{40}$/.test(sha)
+    ? `PR head: ${sha.slice(0, 7)}`
+    : "PR head: unknown";
+}
+
 function renderAttention(snapshot) {
   const container = $("attention");
   container.replaceChildren();
@@ -113,6 +120,7 @@ function renderAttention(snapshot) {
       if (result.truncated) detail += " · check list incomplete";
       detail += " (check runs only)";
     }
+    detail += ` · ${prHeadText(pr)}`;
     addItem(container, `#${pr.number} ${pr.title}`, detail, pr.draft ? "Draft" : "Open PR", "warn",
       `https://github.com/jplane/aw-test/pull/${pr.number}`);
     count++;
