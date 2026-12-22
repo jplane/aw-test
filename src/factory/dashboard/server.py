@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
@@ -23,6 +24,12 @@ OWNER = "jplane"
 REPO = "aw-test"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 WEB = f"https://github.com/{OWNER}/{REPO}"
+REVIEW_GATE_TITLES = {
+    "Factory review satisfied": "accepted",
+    "Awaiting current-head owner approval": "approval_required",
+    "PR head changed; rerun review": "head_changed",
+    "Factory review evaluation failed": "evaluation_error",
+}
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -138,6 +145,67 @@ def _validated_head_sha(pull):
     return None
 
 
+def sanitize_check_result(result):
+    check_data = result.get("data")
+    if check_data is None:
+        return result
+    sanitized_checks = []
+    for check in check_data.get("check_runs", []):
+        if not isinstance(check, dict):
+            continue
+        sanitized = {
+            key: check.get(key) for key in ("name", "status", "conclusion")
+        }
+        app = check.get("app")
+        output = check.get("output")
+        title = output.get("title") if isinstance(output, dict) else None
+        if (
+            check.get("name") == "factory-review"
+            and isinstance(app, dict)
+            and app.get("slug") == "aw-test-review-app"
+            and title in REVIEW_GATE_TITLES
+        ):
+            sanitized["review_outcome"] = REVIEW_GATE_TITLES[title]
+        sanitized_checks.append(sanitized)
+    result["data"] = {"check_runs": sanitized_checks}
+    return result
+
+
+def sanitize_runs(result):
+    runs = result.get("data")
+    if runs is not None:
+        result["data"] = {
+            "workflow_runs": [
+                {
+                    key: run.get(key)
+                    for key in (
+                        "id",
+                        "name",
+                        "display_title",
+                        "workflow_id",
+                        "status",
+                        "conclusion",
+                        "created_at",
+                        "html_url",
+                        "head_branch",
+                        "head_sha",
+                        "run_attempt",
+                    )
+                }
+                for run in runs.get("workflow_runs", [])
+            ]
+        }
+    return result
+
+
+def run_page(github, page):
+    result = copy.deepcopy(
+        github.get(f"/actions/runs?per_page=100&page={page}")
+    )
+    result["page"] = page
+    return sanitize_runs(result)
+
+
 def snapshot(github, relay_port=None):
     paths = {
         "workflows": "/actions/workflows?per_page=100",
@@ -167,18 +235,8 @@ def snapshot(github, relay_port=None):
                 checks[str(pull["number"])] = copy.deepcopy(
                     github.get(f"/commits/{sha}/check-runs?per_page=100")
                 )
-    for check_result in checks.values():
-        if check_result["data"] is not None:
-            check_result["data"] = {
-                "check_runs": [
-                    {
-                        "name": check.get("name"),
-                        "status": check.get("status"),
-                        "conclusion": check.get("conclusion"),
-                    }
-                    for check in check_result["data"].get("check_runs", [])
-                ]
-            }
+    for key, check_result in checks.items():
+        checks[key] = sanitize_check_result(check_result)
     results["checks"] = checks
     if workflows is not None:
         results["workflows"]["data"] = {
@@ -190,29 +248,8 @@ def snapshot(github, relay_port=None):
                 for workflow in workflows.get("workflows", [])
             ]
         }
-    runs = results["runs"].get("data")
-    if runs is not None:
-        results["runs"]["data"] = {
-            "workflow_runs": [
-                {
-                    key: run.get(key)
-                    for key in (
-                        "id",
-                        "name",
-                        "display_title",
-                        "workflow_id",
-                        "status",
-                        "conclusion",
-                        "created_at",
-                        "html_url",
-                        "head_branch",
-                        "head_sha",
-                        "run_attempt",
-                    )
-                }
-                for run in runs.get("workflow_runs", [])
-            ]
-        }
+    results["runs"] = sanitize_runs(results["runs"])
+    results["runs"]["page"] = 1
     issues = results["issues"].get("data")
     if issues is not None:
         results["issues"]["data"] = [
@@ -309,14 +346,32 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
             self.send_error(403, "Cross-site request denied")
             return
-        if self.path == "/api/snapshot":
+        request = urlsplit(self.path)
+        if request.path == "/api/snapshot" and not request.query:
             with self.server.snapshot_lock:
                 content = json.dumps(
                     snapshot(self.server.github, self.server.relay_port)
                 ).encode()
             self.respond(content, "application/json; charset=utf-8")
-        elif self.path in STATIC:
-            filename, content_type = STATIC[self.path]
+        elif request.path == "/api/runs":
+            query = parse_qs(request.query)
+            pages = query.get("page", [])
+            if (
+                set(query) != {"page"}
+                or len(pages) != 1
+                or not re.fullmatch(r"[0-9]{1,5}", pages[0])
+            ):
+                self.send_error(400, "Invalid page")
+                return
+            page = int(pages[0])
+            if not 2 <= page <= 10000:
+                self.send_error(400, "Invalid page")
+                return
+            with self.server.snapshot_lock:
+                content = json.dumps(run_page(self.server.github, page)).encode()
+            self.respond(content, "application/json; charset=utf-8")
+        elif request.path in STATIC and not request.query:
+            filename, content_type = STATIC[request.path]
             self.respond((ROOT / filename).read_bytes(), content_type)
         else:
             self.send_error(404)

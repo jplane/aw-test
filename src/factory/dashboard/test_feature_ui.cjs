@@ -1,8 +1,15 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const { fixture, setup } = require("./ui_test_helpers.cjs");
+
+test("10-second auto-refresh option is not offered", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.doesNotMatch(html, /value="10">10 seconds/);
+});
 
 test("auto-refresh is off until selected and uses the selected interval", async () => {
   const { elements, intervals } = await setup();
@@ -10,20 +17,27 @@ test("auto-refresh is off until selected and uses the selected interval", async 
   elements.interval.value = "30";
   elements.interval.events.change();
   assert.equal(intervals[0].delay, 30000);
-  elements.interval.value = "10";
+  elements.interval.value = "60";
   elements.interval.events.change();
   assert.equal(intervals[0].cleared, true);
-  assert.equal(intervals[1].delay, 10000);
+  assert.equal(intervals[1].delay, 60000);
   elements.interval.value = "0";
   elements.interval.events.change();
   assert.equal(intervals[1].cleared, true);
 });
 
-test("issue flow links point to the associated worker run", async () => {
+test("Find lists issues and Build lists Factory Coding Worker runs", async () => {
   const snapshot = fixture();
-  const { elements } = await setup(snapshot);
-  const runLink = elements["issue-flows"].children[0].children[1].children[0].children[0].children[0];
-  assert.equal(runLink.href, "https://github.com/jplane/aw-test/actions/runs/11");
+  const { elements, stages } = await setup(snapshot);
+  stages[0].click();
+  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
+  assert.doesNotMatch([...elements["issue-flows"].querySelectorAll("a")].map((link) => link.href).join(" "),
+    /actions\/runs\//);
+
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
+  assert.match([...elements["issue-flows"].querySelectorAll("a")].map((link) => link.href).join(" "),
+    /actions\/runs\/11/);
 });
 
 test("refresh shows pending state and suppresses a simultaneous request", async () => {
