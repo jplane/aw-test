@@ -16,6 +16,10 @@ the files; this is not an expansion of worker authority. The dashboard and
 relay continue to resolve their repository-root resources from the new paths.
 Local migration, coverage, policy and dashboard checks passed; the relocated
 workflow paths and review gates still require live verification after merge.
+[Copilot review](https://github.com/jplane/aw-test/pull/92#discussion_r5018730776)
+found that the relay's new default path crashed when imported from the shallow
+container path; path resolution now supports both layouts and CI starts the
+container as a smoke check.
 
 ## 2026-12-22: Name worker scopes by authority
 

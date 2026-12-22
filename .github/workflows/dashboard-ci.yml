@@ -23,6 +23,7 @@ jobs:
       - run: node --test .github/aw/test_factory_review.cjs
       - run: python3 -m unittest discover -s src/factory/relay
       - run: docker build -f src/factory/relay/Dockerfile -t factory-relay:test .
+      - run: docker run --rm factory-relay:test --help
   dashboard:
     runs-on: ubuntu-latest
     steps:
