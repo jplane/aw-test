@@ -12,6 +12,38 @@ test("dashboard omits the header subtitle and flow section heading", () => {
   assert.doesNotMatch(html, /THE BIG PICTURE|Factory flow<\/h2>|Choose a stage to inspect its evidence/);
 });
 
+test("planned stages are disabled and connected to triage and review", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const stages = [...html.matchAll(/<button class="stage(?: future-stage)?" data-stage="(find|triage|build|verify|review|deploy|observe|learn)"/g)];
+  assert.deepEqual(stages.map((match) => match[1]),
+    ["find", "triage", "build", "verify", "review", "deploy", "observe", "learn"]);
+  const plannedStages = [...html.matchAll(/<button class="stage future-stage" data-stage="(deploy|observe|learn)"[^>]*disabled>/g)];
+  assert.deepEqual(plannedStages.map((match) => match[1]), ["deploy", "observe", "learn"]);
+  assert.match(html, /data-flow-link="observe-learn" aria-hidden="true">←<\/span>/);
+  assert.match(html, /data-flow-link="deploy-observe" aria-hidden="true">←<\/span>/);
+  assert.match(html, /data-flow-link="learn-triage" aria-hidden="true">↑<\/span>/);
+  assert.match(html, /data-flow-link="review-deploy" aria-hidden="true">↓<\/span>/);
+  assert.doesNotMatch(html, /flow-scroll|flow-elbow/);
+
+  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  assert.match(css, /\.map\{--flow-arrow:clamp\(10px,2vw,24px\);--flow-gap:clamp\(3px,1vw,8px\);--flow-row-gap:28px;position:relative;display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\) var\(--flow-arrow\)\) minmax\(0,1fr\);/);
+  assert.match(css, /\.map \[data-stage="learn"\]\{grid-column:3 \/ 6;grid-row:2;justify-self:center;width:calc\(/);
+  assert.match(css, /\.map \[data-stage="observe"\]\{grid-column:5 \/ 8;grid-row:2;justify-self:center;width:calc\(/);
+  assert.match(css, /\.map \[data-stage="deploy"\]\{grid-column:7 \/ 10;grid-row:2;justify-self:center;width:calc\(/);
+  assert.match(css, /\.map \[data-flow-link="observe-learn"\]\{grid-column:5;grid-row:2;justify-self:center;z-index:1\}/);
+  assert.match(css, /\.map \[data-flow-link="deploy-observe"\]\{grid-column:7;grid-row:2;justify-self:center;z-index:1\}/);
+  assert.match(css, /\.map \[data-flow-link="learn-triage"\]\{position:relative;grid-column:3;grid-row:2;justify-self:center;align-self:start;top:calc\(2px - var\(--flow-row-gap\)\);left:25%;/);
+  assert.match(css, /\.map \[data-flow-link="review-deploy"\]\{position:relative;grid-column:9;grid-row:2;justify-self:center;align-self:start;top:calc\(2px - var\(--flow-row-gap\)\);left:-25%;/);
+  assert.match(css, /\.map \.vertical-arrow\{line-height:24px\}/);
+  assert.match(css, /width:100%;overflow:visible;padding:0/);
+  assert.doesNotMatch(css, /min-width:1010px/);
+  assert.match(css, /@media\(max-width:700px\)\{\.map\{display:flex;flex-direction:column;gap:4px;grid-template-columns:none;grid-template-rows:none\}/);
+  assert.match(css, /\.map \.stage\{width:100%;min-height:0;flex:none;padding:12px\}/);
+  assert.match(css, /\.map \.stage strong\{font-size:17px;overflow-wrap:anywhere\}/);
+  assert.match(css, /\.map \[data-flow-link="find-triage"\][\s\S]*?transform:rotate\(90deg\)/);
+  assert.match(css, /\.map \[data-flow-link="observe-learn"\]\{transform:rotate\(-90deg\)\}/);
+});
+
 test("renders actual statuses", async () => {
   const { elements, stages } = await setup();
   assert.equal(elements["factory-delivery"].hidden, true);

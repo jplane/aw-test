@@ -8,3 +8,29 @@
 .stage-columns{margin-top:0;align-items:start}.stage-column{min-width:0;display:flex;flex-direction:column;gap:8px}.stage-column-title{font-size:15px;margin:0}.pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}.pagination button{border:1px solid #d6e8df;border-radius:6px;padding:7px 10px;background:#fff;color:#183b3a;cursor:pointer;font-size:12px}.pagination button:disabled{opacity:.5;cursor:default}.pagination span{font-size:12px;color:#687e85}
 .load-more{align-self:flex-start;border:1px solid #d6e8df;border-radius:6px;padding:7px 10px;background:#fff;color:#126e70;cursor:pointer;font-size:12px;font-weight:700}.load-more:hover{background:#ebf8f2}
 @media(max-width:850px){header{align-items:start;flex-direction:column}.columns{grid-template-columns:1fr}.section-title{align-items:start;flex-direction:column}main{padding:16px}section{padding:18px}footer{flex-direction:column}}
+.map{--flow-arrow:clamp(10px,2vw,24px);--flow-gap:clamp(3px,1vw,8px);--flow-row-gap:28px;position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr) var(--flow-arrow)) minmax(0,1fr);grid-template-rows:minmax(150px,max-content) minmax(150px,max-content);align-content:start;column-gap:var(--flow-gap);row-gap:var(--flow-row-gap);width:100%;overflow:visible;padding:0}
+.map .stage{min-width:0}
+.map [data-stage="find"]{grid-column:1;grid-row:1}
+.map [data-stage="triage"]{grid-column:3;grid-row:1}
+.map [data-stage="build"]{grid-column:5;grid-row:1}
+.map [data-stage="verify"]{grid-column:7;grid-row:1}
+.map [data-stage="review"]{grid-column:9;grid-row:1}
+.map [data-flow-link="find-triage"]{grid-column:2;grid-row:1}
+.map [data-flow-link="triage-build"]{grid-column:4;grid-row:1}
+.map [data-flow-link="build-verify"]{grid-column:6;grid-row:1}
+.map [data-flow-link="verify-review"]{grid-column:8;grid-row:1}
+.map [data-stage="learn"]{grid-column:3 / 6;grid-row:2;justify-self:center;width:calc((100% - var(--flow-arrow) - var(--flow-gap) - var(--flow-gap)) / 2)}
+.map [data-flow-link="observe-learn"]{grid-column:5;grid-row:2;justify-self:center;z-index:1}
+.map [data-stage="observe"]{grid-column:5 / 8;grid-row:2;justify-self:center;width:calc((100% - var(--flow-arrow) - var(--flow-gap) - var(--flow-gap)) / 2)}
+.map [data-flow-link="deploy-observe"]{grid-column:7;grid-row:2;justify-self:center;z-index:1}
+.map [data-stage="deploy"]{grid-column:7 / 10;grid-row:2;justify-self:center;width:calc((100% - var(--flow-arrow) - var(--flow-gap) - var(--flow-gap)) / 2)}
+.map [data-flow-link="learn-triage"]{position:relative;grid-column:3;grid-row:2;justify-self:center;align-self:start;top:calc(2px - var(--flow-row-gap));left:25%;z-index:2}
+.map [data-flow-link="review-deploy"]{position:relative;grid-column:9;grid-row:2;justify-self:center;align-self:start;top:calc(2px - var(--flow-row-gap));left:-25%;z-index:2}
+.map .vertical-arrow{line-height:24px}
+.future-stage{position:relative;opacity:.72;background:#f2f5f4;border-color:#dbe4e2;color:#647876;cursor:not-allowed}
+.future-stage:disabled{opacity:.72}
+.future-stage:hover,.future-stage.selected{border-color:#dbe4e2;background:#f2f5f4}
+.future-stage span:not(.stage-number),.future-stage small{color:#718582}
+.future-stage .stage-number{color:#a1b2ae}
+@media(max-width:700px){.map{--flow-arrow:clamp(8px,2vw,14px);--flow-gap:clamp(2px,1vw,5px);--flow-row-gap:24px;grid-template-rows:minmax(96px,max-content) minmax(96px,max-content)}.map .stage{padding:10px 6px}.map .stage-number{font-size:9px}.map .stage strong{font-size:clamp(10px,3vw,14px)}.map .stage span:not(.stage-number),.map .stage small{display:none}.map .arrow{font-size:clamp(12px,4vw,22px)}}
+@media(max-width:700px){.map{display:flex;flex-direction:column;gap:4px;grid-template-columns:none;grid-template-rows:none}.map .stage{width:100%;min-height:0;flex:none;padding:12px}.map .stage-number{font-size:11px}.map .stage strong{font-size:17px;overflow-wrap:anywhere}.map .stage span:not(.stage-number),.map .stage small{display:block}.map .arrow{font-size:22px;line-height:24px}.map [data-flow-link="learn-triage"],.map [data-flow-link="review-deploy"]{position:static;top:auto;left:auto;transform:none}.map [data-flow-link="find-triage"],.map [data-flow-link="triage-build"],.map [data-flow-link="build-verify"],.map [data-flow-link="verify-review"]{transform:rotate(90deg)}.map [data-flow-link="deploy-observe"],.map [data-flow-link="observe-learn"]{transform:rotate(-90deg)}}
