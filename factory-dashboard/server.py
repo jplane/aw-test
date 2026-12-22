@@ -24,6 +24,12 @@ OWNER = "jplane"
 REPO = "aw-test"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 WEB = f"https://github.com/{OWNER}/{REPO}"
+REVIEW_GATE_TITLES = {
+    "Factory review satisfied": "accepted",
+    "Awaiting current-head owner approval": "approval_required",
+    "PR head changed; rerun review": "head_changed",
+    "Factory review evaluation failed": "evaluation_error",
+}
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -139,6 +145,32 @@ def _validated_head_sha(pull):
     return None
 
 
+def sanitize_check_result(result):
+    check_data = result.get("data")
+    if check_data is None:
+        return result
+    sanitized_checks = []
+    for check in check_data.get("check_runs", []):
+        if not isinstance(check, dict):
+            continue
+        sanitized = {
+            key: check.get(key) for key in ("name", "status", "conclusion")
+        }
+        app = check.get("app")
+        output = check.get("output")
+        title = output.get("title") if isinstance(output, dict) else None
+        if (
+            check.get("name") == "factory-review"
+            and isinstance(app, dict)
+            and app.get("slug") == "aw-test-review-app"
+            and title in REVIEW_GATE_TITLES
+        ):
+            sanitized["review_outcome"] = REVIEW_GATE_TITLES[title]
+        sanitized_checks.append(sanitized)
+    result["data"] = {"check_runs": sanitized_checks}
+    return result
+
+
 def sanitize_runs(result):
     runs = result.get("data")
     if runs is not None:
@@ -203,18 +235,8 @@ def snapshot(github, relay_port=None):
                 checks[str(pull["number"])] = copy.deepcopy(
                     github.get(f"/commits/{sha}/check-runs?per_page=100")
                 )
-    for check_result in checks.values():
-        if check_result["data"] is not None:
-            check_result["data"] = {
-                "check_runs": [
-                    {
-                        "name": check.get("name"),
-                        "status": check.get("status"),
-                        "conclusion": check.get("conclusion"),
-                    }
-                    for check in check_result["data"].get("check_runs", [])
-                ]
-            }
+    for key, check_result in checks.items():
+        checks[key] = sanitize_check_result(check_result)
     results["checks"] = checks
     if workflows is not None:
         results["workflows"]["data"] = {

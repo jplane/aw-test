@@ -225,3 +225,43 @@ test("refresh preserves issue flow without an unassociated activity card", async
   assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Unassociated activity/);
 });
+
+test("refresh restores focus to a matching issue link or the detail title", async () => {
+  const snapshot = fixture();
+  const { document, elements, stages, setFetch } = await setup(snapshot);
+  stages[0].click();
+  const findIssueLink = () => elements["issue-flows"].querySelectorAll("a")
+    .find((link) => link.href.endsWith("/issues/46"));
+  const original = findIssueLink();
+  original.focus();
+  setFetch(async () => ({ ok: true, json: async () => snapshot }));
+  await elements.refresh.click();
+  const replacement = findIssueLink();
+  assert.notEqual(replacement, original);
+  assert.equal(document.activeElement, replacement);
+
+  const emptySnapshot = fixture();
+  emptySnapshot.issues.data = [];
+  findIssueLink().focus();
+  setFetch(async () => ({ ok: true, json: async () => emptySnapshot }));
+  await elements.refresh.click();
+  assert.equal(document.activeElement, elements["issue-flows-title"]);
+});
+
+test("refresh restores focus to the same pagination control", async () => {
+  const snapshot = fixture();
+  snapshot.issues.data = Array.from({ length: 12 }, (_, i) => ({
+    number: i + 1, title: `Issue ${i + 1}`, labels: [], pull_request: false,
+  }));
+  const { document, elements, stages, setFetch } = await setup(snapshot);
+  stages[0].click();
+  const findNext = () => elements["issue-flows"].querySelectorAll("button")
+    .find((button) => button.getAttribute("aria-label") === "Next page of issues");
+  const original = findNext();
+  original.focus();
+  setFetch(async () => ({ ok: true, json: async () => snapshot }));
+  await elements.refresh.click();
+  const replacement = findNext();
+  assert.notEqual(replacement, original);
+  assert.equal(document.activeElement, replacement);
+});

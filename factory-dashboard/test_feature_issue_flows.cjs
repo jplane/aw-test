@@ -72,6 +72,50 @@ test("missing and truncated checks cannot imply a PR is awaiting review", async 
   }
 });
 
+test("empty or unsuccessful check sets stay in Verify", async () => {
+  const checkSets = [
+    [],
+    [{ status: "completed", conclusion: "cancelled" }],
+    [{ status: "completed", conclusion: "stale" }],
+    [{ status: "completed", conclusion: "startup_failure" }],
+  ];
+  for (const check_runs of checkSets) {
+    const snapshot = fixture();
+    snapshot.pulls.data[0].draft = false;
+    snapshot.checks = { 7: result({ check_runs }) };
+    const { elements, stages } = await setup(snapshot);
+    stages[4].click();
+    assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PR/);
+    stages[3].click();
+    assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+  }
+});
+
+test("owner-approval requirement is reviewable; a failed review gate is not", async () => {
+  const snapshot = fixture();
+  snapshot.pulls.data[0].draft = false;
+  snapshot.checks = { 7: result({ check_runs: [
+    { name: "CI", status: "completed", conclusion: "success" },
+    {
+      name: "factory-review",
+      status: "completed",
+      conclusion: "failure",
+      review_outcome: "approval_required",
+    },
+  ] }) };
+  const { elements, stages } = await setup(snapshot);
+  stages[4].click();
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+  assert.match(elements["issue-flows"].textContent, /Owner approval required/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /1 failed/);
+
+  snapshot.checks[7].data.check_runs[1].review_outcome = "evaluation_error";
+  stages[3].click();
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+  stages[4].click();
+  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PR/);
+});
+
 test("workflow runs are mapped to stages; skipped and unmapped runs stay hidden", async () => {
   const snapshot = fixture();
   snapshot.issues.data = [];

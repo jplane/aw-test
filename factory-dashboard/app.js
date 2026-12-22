@@ -159,6 +159,7 @@ function appendStageRuns(container, snapshot, stage, excludedRunIds = new Set())
   if (snapshot.runs.truncated) {
     const more = element("button", "Load more runs", "load-more");
     more.type = "button";
+    more.setAttribute("aria-label", "Load more workflow runs");
     more.addEventListener("click", () => loadMoreRuns(more));
     container.append(more);
   }
@@ -222,9 +223,12 @@ function addPull(parent, pr, snapshot, status = pr.draft ? "Draft" : "Open PR",
   kind = pr.draft ? "warn" : "") {
   const result = snapshot.checks[String(pr.number)];
   const checks = data(result, "check_runs");
+  const approvalRequired = Array.isArray(checks) && checks.some(isApprovalRequiredGate);
   let detail = pr.draft ? "Draft pull request" : "Open pull request";
   if (Array.isArray(checks)) {
-    const failed = checks.filter((check) => ["failure", "timed_out", "action_required"].includes(check.conclusion));
+    const failed = checks.filter((check) =>
+      ["failure", "timed_out", "action_required"].includes(check.conclusion)
+      && !isApprovalRequiredGate(check));
     const names = failed.map((check) => check.name).filter((name) => typeof name === "string" && name.trim());
     const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length;
     detail += ` · ${failed.length} failed / ${waiting} pending checks`;
@@ -234,19 +238,26 @@ function addPull(parent, pr, snapshot, status = pr.draft ? "Draft" : "Open PR",
   } else {
     detail += " · checks unknown";
   }
+  if (approvalRequired) detail += " · Owner approval required";
   detail += ` · ${prHeadText(pr)}`;
   addItem(parent, `PR #${pr.number} ${pr.title}`, detail, status, kind,
     `https://github.com/jplane/aw-test/pull/${pr.number}`);
+}
+
+function isApprovalRequiredGate(check) {
+  return check.name === "factory-review"
+    && check.conclusion === "failure"
+    && check.review_outcome === "approval_required";
 }
 
 function readyForHumanReview(pr, snapshot) {
   if (pr.draft !== false) return false;
   const result = snapshot.checks?.[String(pr.number)];
   const checks = data(result, "check_runs");
-  if (!Array.isArray(checks) || result.truncated) return false;
-  return !checks.some((check) =>
-    ["failure", "timed_out", "action_required"].includes(check.conclusion)
-    || ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status));
+  if (!Array.isArray(checks) || !checks.length || result.truncated) return false;
+  return checks.every((check) =>
+    check.status === "completed"
+    && (check.conclusion === "success" || isApprovalRequiredGate(check)));
 }
 
 function renderIssueFlows(snapshot) {
@@ -522,6 +533,29 @@ function renderWorkflows(snapshot) {
   }
 }
 
+function stageFocusTarget(container) {
+  const active = document.activeElement;
+  if (!container.contains(active)) return null;
+  if (active.tagName === "A") return { type: "link", href: active.href };
+  if (active.tagName === "BUTTON") {
+    const label = active.getAttribute("aria-label");
+    if (label) return { type: "button", label };
+  }
+  return { type: "fallback" };
+}
+
+function restoreStageFocus(container, target) {
+  if (!target) return;
+  let replacement;
+  if (target.type === "link") {
+    replacement = container.querySelectorAll("a").find((item) => item.href === target.href);
+  } else if (target.type === "button") {
+    replacement = container.querySelectorAll("button")
+      .find((item) => item.getAttribute("aria-label") === target.label);
+  }
+  (replacement || $("issue-flows-title")).focus();
+}
+
 function renderStage(snapshot) {
   paginationControls = new Map();
   $("factory-delivery").hidden = selectedStage === null;
@@ -558,6 +592,7 @@ function renderStage(snapshot) {
     review: "Non-draft open PRs with available check-run evidence and no reported failures or pending checks, alongside factory review-gate runs. These still need human approval; this does not imply merge readiness.",
   };
   const container = $("issue-flows");
+  const focusTarget = stageFocusTarget(container);
   let resourceList = container;
   let workflowList = null;
   if (selectedStage) {
@@ -633,6 +668,7 @@ function renderStage(snapshot) {
     }
   }
   document.querySelectorAll(".stage").forEach((button) => button.classList.toggle("selected", button.dataset.stage === selectedStage));
+  restoreStageFocus(container, focusTarget);
 }
 
 function render(snapshot) {

@@ -32,6 +32,7 @@ class Element {
     ]);
   }
   setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name] || null; }
   addEventListener(name, callback) { this.events[name] = callback; }
   click() { return this.events.click(); }
   focus() { this.ownerDocument.activeElement = this; }
