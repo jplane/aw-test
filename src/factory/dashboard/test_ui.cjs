@@ -29,8 +29,8 @@ test("planned stages are disabled and connected to triage and review", () => {
   assert.match(css, /\.map \[data-stage="deploy"\]\{grid-column:7 \/ 10;grid-row:2;justify-self:center;width:calc\(/);
   assert.match(css, /\.map \[data-flow-link="observe-learn"\]\{grid-column:5;grid-row:2;justify-self:center;z-index:1\}/);
   assert.match(css, /\.map \[data-flow-link="deploy-observe"\]\{grid-column:7;grid-row:2;justify-self:center;z-index:1\}/);
-  assert.match(css, /\.map \[data-flow-link="learn-triage"\]\{position:relative;grid-column:3;grid-row:2;justify-self:center;align-self:start;top:-26px;left:25%;/);
-  assert.match(css, /\.map \[data-flow-link="review-deploy"\]\{position:relative;grid-column:9;grid-row:2;justify-self:center;align-self:start;top:-26px;left:-25%;/);
+  assert.match(css, /\.map \[data-flow-link="learn-triage"\]\{position:relative;grid-column:3 \/ 5;grid-row:2;justify-self:center;align-self:start;top:-26px;/);
+  assert.match(css, /\.map \[data-flow-link="review-deploy"\]\{position:relative;grid-column:8 \/ 10;grid-row:2;justify-self:center;align-self:start;top:-26px;/);
   assert.match(css, /width:100%;overflow:visible;padding:0/);
   assert.doesNotMatch(css, /min-width:1010px/);
 });
