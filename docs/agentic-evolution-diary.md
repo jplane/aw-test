@@ -37,6 +37,10 @@ Update the protected fixture to use the retained `research-issue` workflow and
 assert its manual-dispatch trigger without weakening the
 security checks.
 
+Copilot review also found the development guide still described a label
+trigger ([review comment](https://github.com/jplane/aw-test/pull/89#discussion_r5017286732)).
+Update it to document manual dispatch as the sole trigger.
+
 The README now describes the manual-only issue researcher and distinguishes
 the active Copilot review ruleset from the retired GH-AW reviewer. After this
 change is merged, verify that retired schedules and the ready-for-review
