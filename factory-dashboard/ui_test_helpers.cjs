@@ -4,6 +4,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
+const nodeListPrototype = {
+  forEach(callback, thisArg) { Array.prototype.forEach.call(this, callback, thisArg); },
+  item(index) { return this[index] || null; },
+  [Symbol.iterator]: Array.prototype[Symbol.iterator],
+};
+
+function nodeList(items) {
+  const result = Object.assign(Object.create(nodeListPrototype), items);
+  result.length = items.length;
+  return result;
+}
+
 class Element {
   constructor(tag = "div") {
     this.tag = tag;
@@ -26,10 +38,12 @@ class Element {
   get tagName() { return this.tag.toUpperCase(); }
   contains(node) { return this === node || this.children.some((child) => child.contains(node)); }
   querySelectorAll(tag) {
-    return this.children.flatMap((child) => [
-      ...(child.tag === tag ? [child] : []),
-      ...child.querySelectorAll(tag),
-    ]);
+    const matches = [];
+    for (const child of this.children) {
+      if (child.tag === tag) matches.push(child);
+      matches.push(...child.querySelectorAll(tag));
+    }
+    return nodeList(matches);
   }
   setAttribute(name, value) { this.attributes[name] = value; }
   getAttribute(name) { return this.attributes[name] || null; }
@@ -82,7 +96,7 @@ async function setup(snapshot = fixture()) {
     getElementById: (id) => elements[id],
     createElement: (tag) => { const node = new Element(tag); node.ownerDocument = document; return node; },
     createTextNode: (text) => { const node = new Element("#text"); node.textContent = text; return node; },
-    querySelectorAll: () => stages,
+    querySelectorAll: () => nodeList(stages),
   };
   for (const node of Object.values(elements)) node.ownerDocument = document;
   const context = {

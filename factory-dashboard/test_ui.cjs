@@ -157,7 +157,7 @@ test("run columns load the next GitHub page on demand", async () => {
     assert.equal(url, "/api/runs?page=2");
     return new Promise((resolve) => { resolvePage = resolve; });
   });
-  const loadMore = elements["issue-flows"].querySelectorAll("button")
+  const loadMore = [...elements["issue-flows"].querySelectorAll("button")]
     .find((button) => button.className === "load-more");
   assert.ok(loadMore);
   const request = loadMore.click();
@@ -176,7 +176,7 @@ test("run columns load the next GitHub page on demand", async () => {
   await request;
   assert.match(elements["issue-flows"].textContent, /Older Research/);
   assert.match(elements.provenance.textContent, /2 loaded/);
-  assert.equal(elements["issue-flows"].querySelectorAll("button")
+  assert.equal([...elements["issue-flows"].querySelectorAll("button")]
     .some((button) => button.className === "load-more"), false);
 });
 
@@ -186,7 +186,7 @@ test("failed run-page requests keep the data and show a retry cue", async () => 
   const { elements, stages, setFetch } = await setup(snapshot);
   stages[2].click();
   setFetch(async () => ({ ok: false, status: 503 }));
-  const loadMore = elements["issue-flows"].querySelectorAll("button")
+  const loadMore = [...elements["issue-flows"].querySelectorAll("button")]
     .find((button) => button.className === "load-more");
   await loadMore.click();
   assert.equal(elements.notice.hidden, false);
@@ -230,7 +230,7 @@ test("refresh restores focus to a matching issue link or the detail title", asyn
   const snapshot = fixture();
   const { document, elements, stages, setFetch } = await setup(snapshot);
   stages[0].click();
-  const findIssueLink = () => elements["issue-flows"].querySelectorAll("a")
+  const findIssueLink = () => [...elements["issue-flows"].querySelectorAll("a")]
     .find((link) => link.href.endsWith("/issues/46"));
   const original = findIssueLink();
   original.focus();
@@ -255,7 +255,7 @@ test("refresh restores focus to the same pagination control", async () => {
   }));
   const { document, elements, stages, setFetch } = await setup(snapshot);
   stages[0].click();
-  const findNext = () => elements["issue-flows"].querySelectorAll("button")
+  const findNext = () => [...elements["issue-flows"].querySelectorAll("button")]
     .find((button) => button.getAttribute("aria-label") === "Next page of issues");
   const original = findNext();
   original.focus();

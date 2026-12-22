@@ -31,12 +31,12 @@ test("Find lists issues and Build lists Factory Coding Worker runs", async () =>
   const { elements, stages } = await setup(snapshot);
   stages[0].click();
   assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
-  assert.doesNotMatch(elements["issue-flows"].querySelectorAll("a").map((link) => link.href).join(" "),
+  assert.doesNotMatch([...elements["issue-flows"].querySelectorAll("a")].map((link) => link.href).join(" "),
     /actions\/runs\//);
 
   stages[2].click();
   assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
-  assert.match(elements["issue-flows"].querySelectorAll("a").map((link) => link.href).join(" "),
+  assert.match([...elements["issue-flows"].querySelectorAll("a")].map((link) => link.href).join(" "),
     /actions\/runs\/11/);
 });
 
