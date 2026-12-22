@@ -265,3 +265,26 @@ test("refresh restores focus to the same pagination control", async () => {
   assert.notEqual(replacement, original);
   assert.equal(document.activeElement, replacement);
 });
+
+test("refresh falls back to the detail title when a pagination control becomes disabled", async () => {
+  const snapshot = fixture();
+  snapshot.issues.data = Array.from({ length: 25 }, (_, i) => ({
+    number: i + 1, title: `Issue ${i + 1}`, labels: [], pull_request: false,
+  }));
+  const { document, elements, stages, setFetch } = await setup(snapshot);
+  stages[0].click();
+  const findNext = () => [...elements["issue-flows"].querySelectorAll("button")]
+    .find((button) => button.getAttribute("aria-label") === "Next page of issues");
+  findNext().click();
+  const next = findNext();
+  next.focus();
+
+  const fewerIssues = fixture();
+  fewerIssues.issues.data = snapshot.issues.data.slice(0, 20);
+  setFetch(async () => ({ ok: true, json: async () => fewerIssues }));
+  await elements.refresh.click();
+
+  const replacement = findNext();
+  assert.equal(replacement.disabled, true);
+  assert.equal(document.activeElement, elements["issue-flows-title"]);
+});

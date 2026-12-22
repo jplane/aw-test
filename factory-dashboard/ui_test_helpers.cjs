@@ -49,7 +49,7 @@ class Element {
   getAttribute(name) { return this.attributes[name] || null; }
   addEventListener(name, callback) { this.events[name] = callback; }
   click() { return this.events.click(); }
-  focus() { this.ownerDocument.activeElement = this; }
+  focus() { if (!this.disabled) this.ownerDocument.activeElement = this; }
 }
 
 function fixture() {

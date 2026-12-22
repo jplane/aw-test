@@ -551,7 +551,7 @@ function restoreStageFocus(container, target) {
     replacement = [...container.querySelectorAll("a")].find((item) => item.href === target.href);
   } else if (target.type === "button") {
     replacement = [...container.querySelectorAll("button")]
-      .find((item) => item.getAttribute("aria-label") === target.label);
+      .find((item) => item.getAttribute("aria-label") === target.label && !item.disabled);
   }
   (replacement || $("issue-flows-title")).focus();
 }
