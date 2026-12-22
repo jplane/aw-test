@@ -63,8 +63,7 @@ class IssueResearchTest(unittest.TestCase):
             ],
         )
         self.assertIn(
-            "ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}",
-            LOCK,
+            "ISSUE_NUMBER: ${{ inputs.issue_number }}", LOCK
         )
         self.assertIn("target: ${{ needs.resolve_issue.outputs.issue_number }}", SOURCE)
         self.assertIn(
@@ -99,9 +98,18 @@ class IssueResearchTest(unittest.TestCase):
         self.assertFalse(any("output" in call for call in result["calls"]))
 
     def test_triggers_and_append_only_comment_policy(self):
-        self.assertIn("types: [labeled]\n    names: [research]", SOURCE)
-        self.assertIn("  workflow_dispatch:\n    inputs:\n      issue_number:", SOURCE)
-        self.assertIn("github.event.label.name == 'research'", LOCK)
+        self.assertIn(
+            "on:\n  workflow_dispatch:\n    inputs:\n      issue_number:", SOURCE
+        )
+        self.assertIn("roles: [admin, maintainer, write]", SOURCE)
+        self.assertNotIn("  issues:\n    types:", SOURCE)
+        on_block = re.search(r"(?m)^on:\n((?:[ \t].*\n|\s*\n)*)", LOCK)
+        self.assertIsNotNone(on_block)
+        self.assertIn("workflow_dispatch:", on_block.group(1))
+        self.assertNotRegex(on_block.group(1), r"(?m)^\s+issues:")
+        self.assertNotIn("  issues:\n    types:", LOCK)
+        self.assertNotIn("github.event.label.name == 'research'", LOCK)
+        self.assertIn("Manual dispatch authorizes research", SOURCE)
         self.assertIn("cancel-in-progress: false\n  queue: max", SOURCE)
         self.assertIn(
             "    max: 1\n    pull-requests: false\n    hide-older-comments: false",
