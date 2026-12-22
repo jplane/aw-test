@@ -2,9 +2,6 @@
 description: Research a selected issue and append evidence-backed findings as a comment.
 intent: Help maintainers turn research issues into evidence-backed, actionable decisions.
 on:
-  issues:
-    types: [labeled]
-    names: [research]
   workflow_dispatch:
     inputs:
       issue_number:

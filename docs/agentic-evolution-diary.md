@@ -12,8 +12,10 @@ is enabled or has worked in a live run.
 At maintainer request, remove the weekday `research-test-gaps` and
 `research-api-frontend-drift` workflows, the `pr-review` comment-only reviewer,
 and the weekly `factory-diagram-drift` proposer, together with their compiled
-lock files. This is a scope decision, not a reported workflow failure. The
-researchers were introduced in [#12](https://github.com/jplane/aw-test/pull/12),
+lock files. Also make the retained `research-issue` workflow manual-only by
+removing its issue-label trigger while keeping the `workflow_dispatch` input.
+This is a scope decision, not a reported workflow failure. The researchers were
+introduced in [#12](https://github.com/jplane/aw-test/pull/12),
 the reviewer in [#13](https://github.com/jplane/aw-test/pull/13) and refined in
 [#16](https://github.com/jplane/aw-test/pull/16), and the diagram proposer in
 [#20](https://github.com/jplane/aw-test/pull/20).
@@ -32,13 +34,15 @@ The first PR run exposed two dashboard tests whose fake workflow still pointed
 to the removed test-gap lock file
 ([failed Dashboard CI](https://github.com/jplane/aw-test/actions/runs/51057366618)).
 Update the protected fixture to use the retained `research-issue` workflow and
-assert its current issue/manual-dispatch triggers without weakening the
+assert its manual-dispatch trigger without weakening the
 security checks.
 
-The README now describes the remaining issue researcher and distinguishes the
-active Copilot review ruleset from the retired GH-AW reviewer. After this change
-is merged, verify that the retired schedules and ready-for-review trigger no
-longer run. This change does not cancel any workflow run already in progress.
+The README now describes the manual-only issue researcher and distinguishes
+the active Copilot review ruleset from the retired GH-AW reviewer. After this
+change is merged, verify that retired schedules and the ready-for-review
+trigger no longer run, and that issue labeling alone no longer starts research.
+Manual dispatch remains available. This change does not cancel any workflow
+run already in progress.
 
 ## 2026-12-19: Remove mandatory branch review approvals for a sole maintainer
 

@@ -18,7 +18,7 @@ Dashed arrows show the production feedback loop that isn't in place yet.
 ```mermaid
 flowchart TD
     Intent["Intent · manual<br/>Maintainers set goals and scope"]
-    Signals["Signals · manual and agent-assisted<br/>People report bugs and requests;<br/>GH-AW can research labeled or manually selected issues"]
+    Signals["Signals · manual and agent-assisted<br/>People report bugs and requests;<br/>GH-AW research is manually dispatched"]
     Queue["Queue · manual triage<br/>GitHub Issues, including researcher findings;<br/>maintainers prioritize and select work"]
     Harness["Build harness · manual and agent-assisted<br/>People initiate changes and open PRs;<br/>a GH-AW worker opens draft PRs for factory:ready issues;<br/>no fix-up workflow"]
     Checks["Automated checks · required<br/>Backend and frontend CI: lint, tests, coverage,<br/>migration checks, type checks, and build;<br/>no dedicated security scan workflow"]

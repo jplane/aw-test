@@ -136,8 +136,7 @@ class SnapshotTests(unittest.TestCase):
         trigger = dashboard.workflow_trigger(
             ".github/workflows/research-issue.lock.yml"
         )
-        self.assertIn("issues", trigger["events"])
-        self.assertIn("workflow_dispatch", trigger["events"])
+        self.assertEqual(trigger["events"], ["workflow_dispatch"])
         self.assertEqual(trigger["crons"], [])
         self.assertIsNone(dashboard.workflow_trigger("../../etc/passwd"))
         self.assertIsNone(dashboard.workflow_trigger("dynamic/copilot"))
@@ -153,11 +152,11 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn("private body", json.dumps(result))
         self.assertNotIn("private output", json.dumps(result))
         self.assertIn(
-            "issues", result["workflows"]["data"]["workflows"][0]["trigger"]["events"]
-        )
-        self.assertIn(
             "workflow_dispatch",
             result["workflows"]["data"]["workflows"][0]["trigger"]["events"],
+        )
+        self.assertNotIn(
+            "issues", result["workflows"]["data"]["workflows"][0]["trigger"]["events"]
         )
 
     def test_authenticated_switch_and_repeated_snapshot_do_not_mutate_cache(self):
