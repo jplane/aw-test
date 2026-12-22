@@ -41,6 +41,12 @@ Copilot review also found the development guide still described a label
 trigger ([review comment](https://github.com/jplane/aw-test/pull/89#discussion_r5017286732)).
 Update it to document manual dispatch as the sole trigger.
 
+Manual dispatch requires repository write access
+([GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow));
+triage-only collaborators cannot use it. Remove `triage` from the workflow's
+role allowlist and update the development guide to state the actual access
+requirement ([Copilot review](https://github.com/jplane/aw-test/pull/89#discussion_r5017327654)).
+
 The README now describes the manual-only issue researcher and distinguishes
 the active Copilot review ruleset from the retired GH-AW reviewer. After this
 change is merged, verify that retired schedules and the ready-for-review

@@ -8,7 +8,7 @@ on:
         description: Issue number in this repository
         required: true
         type: string
-  roles: [admin, maintainer, write, triage]
+  roles: [admin, maintainer, write]
 if: github.ref == 'refs/heads/main'
 permissions:
   contents: read

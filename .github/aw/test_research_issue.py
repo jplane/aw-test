@@ -101,6 +101,7 @@ class IssueResearchTest(unittest.TestCase):
         self.assertIn(
             "on:\n  workflow_dispatch:\n    inputs:\n      issue_number:", SOURCE
         )
+        self.assertIn("roles: [admin, maintainer, write]", SOURCE)
         self.assertNotIn("  issues:\n    types:", SOURCE)
         on_block = re.search(r"(?m)^on:\n((?:[ \t].*\n|\s*\n)*)", LOCK)
         self.assertIsNotNone(on_block)

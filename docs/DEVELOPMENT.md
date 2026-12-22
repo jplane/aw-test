@@ -149,10 +149,10 @@ event before any job starts. See the
 ## Issue research
 
 After the Issue Researcher workflow is merged into `main`, an admin, maintainer,
-write, or triage collaborator can manually select **Issue Researcher** in
-Actions, choose `main`, and enter the issue number, or run the following
-command. Manual dispatch is the sole trigger; applying or reapplying a label
-does not start a run.
+a collaborator with write access or higher can manually select **Issue
+Researcher** in Actions, choose `main`, and enter the issue number, or run the
+following command. Manual dispatch is the sole trigger; applying or reapplying
+a label does not start a run.
 
 ```sh
 gh workflow run research-issue.lock.yml --ref main -f issue_number=62
