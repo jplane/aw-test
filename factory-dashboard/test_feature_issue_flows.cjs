@@ -6,7 +6,7 @@ const { fixture, setup } = require("./ui_test_helpers.cjs");
 
 const result = (data, extra = {}) => ({ data, truncated: false, ...extra });
 
-test("dynamic worker run names associate by workflow identity, not display name", async () => {
+test("the initial issue flows view is gone; Build lists the mapped worker run", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].name = "Factory Coding Worker - Issue #46";
   snapshot.runs.data.workflow_runs[0].status = "completed";
@@ -15,58 +15,47 @@ test("dynamic worker run names associate by workflow identity, not display name"
     id: 12, workflow_id: 1, name: "Factory Coding Worker - Issue #46",
     display_title: "Factory Coding Worker - Issue #46", status: "in_progress",
   });
-  const { elements } = await setup(snapshot);
-  const flows = elements["issue-flows"];
-  assert.match(flows.children[0].textContent, /Issue #46.*failure/);
-  assert.match(flows.children[1].textContent, /Unassociated activity.*Issue #46/);
+  const { elements, stages } = await setup(snapshot);
+  assert.equal(elements["factory-delivery"].hidden, true);
+  assert.equal(elements["issue-flows"].textContent, "");
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46.*failure/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /in_progress/);
 });
 
-test("unidentified worker runs remain unassociated when workflow data is unavailable", async () => {
+test("unidentified worker runs are omitted when workflow data is unavailable", async () => {
   const snapshot = fixture();
   snapshot.workflows = result(null, { error: "HTTP 403" });
   snapshot.runs.data.workflow_runs[0].name = "Factory Coding Worker - Issue #46";
-  const { elements } = await setup(snapshot);
-  assert.doesNotMatch(elements["issue-flows"].children[0].textContent, /Worker running/);
-  assert.match(elements["issue-flows"].textContent, /Unassociated activity.*Issue #46/);
+  const { elements, stages } = await setup(snapshot);
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /Workflow identity unknown/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
 });
 
-test("refresh restores the focused resource, or falls back to the section heading", async () => {
+test("delivery remains hidden until selection and refreshes the selected detail", async () => {
   const snapshot = fixture();
-  const { document, elements, setFetch } = await setup(snapshot);
-  const links = () => elements["issue-flows"].querySelectorAll("a");
-  links().find((node) => node.href.endsWith("/actions/runs/11")).focus();
-  await elements.refresh.click();
-  assert.equal(document.activeElement, links().find((node) => node.href.endsWith("/actions/runs/11")));
+  const { elements, stages, setFetch } = await setup(snapshot);
+  assert.equal(elements["factory-delivery"].hidden, true);
+  stages[0].click();
+  assert.equal(elements["factory-delivery"].hidden, false);
 
   const next = fixture();
-  next.runs.data.workflow_runs = [];
+  next.issues.data[0].title = "Updated issue";
   setFetch(async () => ({ ok: true, json: async () => next }));
   await elements.refresh.click();
-  assert.equal(document.activeElement, elements["issue-flows-title"]);
+  assert.match(elements["issue-flows"].textContent, /Updated issue/);
 });
 
-test("unavailable issues retain available runs and PR check evidence", async () => {
+test("unavailable issue data is shown in Find; PR data remains in Verify", async () => {
   const snapshot = fixture();
   snapshot.issues = result(null, { error: "HTTP 403" });
-  const { elements } = await setup(snapshot);
-  assert.match(elements["issue-flows"].textContent, /Issue flows unknown/);
-  assert.match(elements["issue-flows"].textContent, /Association unknown/);
-  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
+  const { elements, stages } = await setup(snapshot);
+  assert.equal(elements["factory-delivery"].hidden, true);
+  stages[0].click();
+  assert.match(elements["issue-flows"].textContent, /Issue list unknown/);
+  stages[3].click();
   assert.match(elements["issue-flows"].textContent, /PR #7 Test PR.*1 failed/);
-  assert.equal(elements["issue-flows-count"].textContent, "Unknown");
-});
-
-test("a ninth issue retains its related runs and PRs", async () => {
-  const snapshot = fixture();
-  snapshot.issues.data = Array.from({ length: 9 }, (_, i) =>
-    ({ number: i + 1, title: `Issue ${i + 1}`, labels: [], pull_request: false }));
-  snapshot.runs.data.workflow_runs[0].display_title = "Factory Coding Worker - Issue #9";
-  snapshot.pulls.data[0].issue_numbers = [9];
-  snapshot.pulls.data[0].head_branch = "factory/issue-9";
-  const { elements } = await setup(snapshot);
-  const flows = elements["issue-flows"];
-  assert.match(flows.children[8].textContent, /#9 Issue 9.*Issue #9.*PR #7/);
-  assert.doesNotMatch(flows.textContent, /Unassociated activity/);
 });
 
 test("missing and truncated checks cannot imply a PR is awaiting review", async () => {
@@ -75,26 +64,100 @@ test("missing and truncated checks cannot imply a PR is awaiting review", async 
     snapshot.runs.data.workflow_runs = [];
     snapshot.pulls.data[0].draft = false;
     snapshot.checks = checks ? { 7: checks } : {};
-    const { elements } = await setup(snapshot);
-    assert.match(elements["issue-flows"].textContent, /Checks unknown or incomplete/);
-    assert.doesNotMatch(elements["issue-flows"].textContent, /Awaiting review/);
+    const { elements, stages } = await setup(snapshot);
+    stages[3].click();
+    assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+    stages[4].click();
+    assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PR/);
   }
 });
 
-test("unassociated activity retains relevant non-worker runs and PR checks", async () => {
+test("empty or unsuccessful check sets stay in Verify", async () => {
+  const checkSets = [
+    [],
+    [{ status: "completed", conclusion: "cancelled" }],
+    [{ status: "completed", conclusion: "stale" }],
+    [{ status: "completed", conclusion: "startup_failure" }],
+  ];
+  for (const check_runs of checkSets) {
+    const snapshot = fixture();
+    snapshot.pulls.data[0].draft = false;
+    snapshot.checks = { 7: result({ check_runs }) };
+    const { elements, stages } = await setup(snapshot);
+    stages[4].click();
+    assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PR/);
+    stages[3].click();
+    assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+  }
+});
+
+test("owner-approval requirement is reviewable; a failed review gate is not", async () => {
+  const snapshot = fixture();
+  snapshot.pulls.data[0].draft = false;
+  snapshot.checks = { 7: result({ check_runs: [
+    { name: "CI", status: "completed", conclusion: "success" },
+    {
+      name: "factory-review",
+      status: "completed",
+      conclusion: "failure",
+      review_outcome: "approval_required",
+    },
+  ] }) };
+  const { elements, stages } = await setup(snapshot);
+  stages[4].click();
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+  assert.match(elements["issue-flows"].textContent, /Owner approval required/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /1 failed/);
+
+  snapshot.checks[7].data.check_runs[1].review_outcome = "evaluation_error";
+  stages[3].click();
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+  stages[4].click();
+  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PR/);
+});
+
+test("workflow runs are mapped to stages; skipped and unmapped runs stay hidden", async () => {
   const snapshot = fixture();
   snapshot.issues.data = [];
+  snapshot.workflows.data.workflows.push({
+    id: 4, name: "Factory Review Gate",
+    path: ".github/workflows/factory-review-gate.yml", state: "active",
+  }, {
+    id: 99, name: "Unmapped workflow",
+    path: ".github/workflows/unmapped.yml", state: "active",
+  });
   snapshot.runs.data.workflow_runs = [
-    { id: 21, name: "Researcher", status: "in_progress" },
-    { id: 22, name: "CI", status: "completed", conclusion: "failure" },
-    { id: 23, name: "CI success", status: "completed", conclusion: "success" },
+    { id: 21, workflow_id: 1, name: "Researcher", status: "in_progress" },
+    { id: 22, workflow_id: 2, name: "Worker failure", status: "completed", conclusion: "failure" },
+    { id: 23, workflow_id: 3, name: "Dashboard CI failure", status: "completed", conclusion: "failure" },
+    { id: 24, workflow_id: 3, name: "Dashboard CI success", status: "completed", conclusion: "success" },
+    { id: 25, workflow_id: 4, name: "Review gate failure", status: "completed", conclusion: "failure" },
+    { id: 26, workflow_id: 99, name: "Unmapped failure", status: "completed", conclusion: "failure" },
+    { id: 27, workflow_id: 3, name: "Skipped review", status: "completed", conclusion: "skipped" },
   ];
   snapshot.checks["7"].data.check_runs[0].name = "backend";
-  const { elements } = await setup(snapshot);
-  const text = elements["issue-flows"].textContent;
-  assert.match(text, /Unassociated activity/);
-  assert.match(text, /Researcher/);
-  assert.match(text, /CI.*failure/);
-  assert.doesNotMatch(text, /CI success/);
-  assert.match(text, /PR #7 Test PR.*1 failed \/ 0 pending checks: backend/);
+  const { elements, stages } = await setup(snapshot);
+  assert.doesNotMatch(elements["issue-flows"].textContent,
+    /Unassociated activity|Skipped review|Unmapped failure/);
+
+  stages[0].click();
+  assert.match(elements["issue-flows"].textContent, /Researcher/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Worker failure|Dashboard CI failure/);
+
+  stages[1].click();
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Workflow runs|Researcher|Worker failure/);
+
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /Worker failure.*failure/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Researcher|Review assistant failure/);
+
+  stages[3].click();
+  assert.match(elements["issue-flows"].textContent, /Dashboard CI failure.*failure/);
+  assert.match(elements["issue-flows"].textContent, /Dashboard CI success.*success/);
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR.*1 failed \/ 0 pending checks: backend/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Skipped review|Unmapped failure|Worker failure/);
+
+  stages[4].click();
+  assert.match(elements["issue-flows"].textContent, /Review gate failure.*failure/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Skipped review|Unmapped failure|Dashboard CI failure/);
 });

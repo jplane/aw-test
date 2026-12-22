@@ -4,6 +4,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
+const nodeListPrototype = {
+  forEach(callback, thisArg) { Array.prototype.forEach.call(this, callback, thisArg); },
+  item(index) { return this[index] || null; },
+  [Symbol.iterator]: Array.prototype[Symbol.iterator],
+};
+
+function nodeList(items) {
+  const result = Object.assign(Object.create(nodeListPrototype), items);
+  result.length = items.length;
+  return result;
+}
+
 class Element {
   constructor(tag = "div") {
     this.tag = tag;
@@ -26,15 +38,18 @@ class Element {
   get tagName() { return this.tag.toUpperCase(); }
   contains(node) { return this === node || this.children.some((child) => child.contains(node)); }
   querySelectorAll(tag) {
-    return this.children.flatMap((child) => [
-      ...(child.tag === tag ? [child] : []),
-      ...child.querySelectorAll(tag),
-    ]);
+    const matches = [];
+    for (const child of this.children) {
+      if (child.tag === tag) matches.push(child);
+      matches.push(...child.querySelectorAll(tag));
+    }
+    return nodeList(matches);
   }
   setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name] || null; }
   addEventListener(name, callback) { this.events[name] = callback; }
   click() { return this.events.click(); }
-  focus() { this.ownerDocument.activeElement = this; }
+  focus() { if (!this.disabled) this.ownerDocument.activeElement = this; }
 }
 
 function fixture() {
@@ -44,9 +59,9 @@ function fixture() {
     generated_at: "2026-01-01T00:00:00Z",
     checkout_revision: "abc123",
     workflows: result({ workflows: [
-      { id: 1, name: "Test-gap Researcher", state: "active", trigger: { events: ["schedule"], crons: ["25 4 * * 1-5"] } },
+      { id: 1, name: "Issue Researcher", path: ".github/workflows/research-issue.lock.yml", state: "active", trigger: { events: ["schedule"], crons: ["25 4 * * 1-5"] } },
       { id: 2, name: "Factory Coding Worker", path: ".github/workflows/factory-coding-worker.lock.yml", state: "active", trigger: { events: ["issues"], crons: [] } },
-      { id: 3, name: "Pull Request Review Assistant", state: "disabled_manually", trigger: null },
+      { id: 3, name: "Dashboard CI", path: ".github/workflows/dashboard-ci.yml", state: "active", trigger: null },
     ] }),
     runs: result({ workflow_runs: [{
       id: 11,
@@ -70,7 +85,7 @@ async function setup(snapshot = fixture()) {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
-  const stages = ["research", "issues", "worker", "review", "merge"].map((stage) => {
+  const stages = ["find", "triage", "build", "verify", "review"].map((stage) => {
     const node = new Element("button");
     node.dataset.stage = stage;
     return node;
@@ -81,7 +96,7 @@ async function setup(snapshot = fixture()) {
     getElementById: (id) => elements[id],
     createElement: (tag) => { const node = new Element(tag); node.ownerDocument = document; return node; },
     createTextNode: (text) => { const node = new Element("#text"); node.textContent = text; return node; },
-    querySelectorAll: () => stages,
+    querySelectorAll: () => nodeList(stages),
   };
   for (const node of Object.values(elements)) node.ownerDocument = document;
   const context = {
