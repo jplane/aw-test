@@ -12,6 +12,29 @@ test("dashboard omits the header subtitle and flow section heading", () => {
   assert.doesNotMatch(html, /THE BIG PICTURE|Factory flow<\/h2>|Choose a stage to inspect its evidence/);
 });
 
+test("planned stages are disabled and connected to triage and review", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const stages = [...html.matchAll(/<button class="stage future-stage" data-stage="(learn|observe|deploy)"[^>]*disabled>/g)];
+  assert.deepEqual(stages.map((match) => match[1]), ["learn", "observe", "deploy"]);
+  assert.match(html, /data-flow-link="observe-learn" aria-hidden="true">←<\/span>/);
+  assert.match(html, /data-flow-link="deploy-observe" aria-hidden="true">←<\/span>/);
+  assert.match(html, /data-flow-link="learn-triage" aria-hidden="true">↑<\/span>/);
+  assert.match(html, /data-flow-link="review-deploy" aria-hidden="true">↓<\/span>/);
+  assert.doesNotMatch(html, /flow-scroll|flow-elbow/);
+
+  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  assert.match(css, /\.map\{--flow-arrow:clamp\(10px,2vw,24px\);--flow-gap:clamp\(3px,1vw,8px\);position:relative;display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\) var\(--flow-arrow\)\) minmax\(0,1fr\);/);
+  assert.match(css, /\.map \[data-stage="learn"\]\{grid-column:3 \/ 6;grid-row:2;justify-self:center;width:calc\(/);
+  assert.match(css, /\.map \[data-stage="observe"\]\{grid-column:5 \/ 8;grid-row:2;justify-self:center;width:calc\(/);
+  assert.match(css, /\.map \[data-stage="deploy"\]\{grid-column:7 \/ 10;grid-row:2;justify-self:center;width:calc\(/);
+  assert.match(css, /\.map \[data-flow-link="observe-learn"\]\{grid-column:5;grid-row:2;justify-self:center;z-index:1\}/);
+  assert.match(css, /\.map \[data-flow-link="deploy-observe"\]\{grid-column:7;grid-row:2;justify-self:center;z-index:1\}/);
+  assert.match(css, /\.map \[data-flow-link="learn-triage"\]\{position:relative;grid-column:3;grid-row:2;justify-self:center;align-self:start;top:-26px;left:25%;/);
+  assert.match(css, /\.map \[data-flow-link="review-deploy"\]\{position:relative;grid-column:9;grid-row:2;justify-self:center;align-self:start;top:-26px;left:-25%;/);
+  assert.match(css, /width:100%;overflow:visible;padding:0/);
+  assert.doesNotMatch(css, /min-width:1010px/);
+});
+
 test("renders actual statuses", async () => {
   const { elements, stages } = await setup();
   assert.equal(elements["factory-delivery"].hidden, true);
