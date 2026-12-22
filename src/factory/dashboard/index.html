@@ -29,13 +29,13 @@
         <button class="stage" data-stage="verify"><span class="stage-number">04</span><strong>Verify</strong><span>PRs needing verification</span><small id="map-verify">Loading</small></button>
         <span class="arrow" data-flow-link="verify-review" aria-hidden="true">→</span>
         <button class="stage" data-stage="review"><span class="stage-number">05</span><strong>Review</strong><span>Verified PRs ready for human approval</span><small id="map-review">Loading</small></button>
-        <button class="stage future-stage" data-stage="learn" type="button" disabled><span class="stage-number">08</span><strong>Learn</strong><span>Not active yet</span><small>Planned</small></button>
-        <span class="arrow future-arrow" data-flow-link="observe-learn" aria-hidden="true">←</span>
-        <button class="stage future-stage" data-stage="observe" type="button" disabled><span class="stage-number">07</span><strong>Observe</strong><span>Not active yet</span><small>Planned</small></button>
-        <span class="arrow future-arrow" data-flow-link="deploy-observe" aria-hidden="true">←</span>
-        <button class="stage future-stage" data-stage="deploy" type="button" disabled><span class="stage-number">06</span><strong>Deploy</strong><span>Not active yet</span><small>Planned</small></button>
-        <span class="arrow vertical-arrow" data-flow-link="learn-triage" aria-hidden="true">↑</span>
         <span class="arrow vertical-arrow" data-flow-link="review-deploy" aria-hidden="true">↓</span>
+        <button class="stage future-stage" data-stage="deploy" type="button" disabled><span class="stage-number">06</span><strong>Deploy</strong><span>Not active yet</span><small>Planned</small></button>
+        <span class="arrow future-arrow" data-flow-link="deploy-observe" aria-hidden="true">←</span>
+        <button class="stage future-stage" data-stage="observe" type="button" disabled><span class="stage-number">07</span><strong>Observe</strong><span>Not active yet</span><small>Planned</small></button>
+        <span class="arrow future-arrow" data-flow-link="observe-learn" aria-hidden="true">←</span>
+        <button class="stage future-stage" data-stage="learn" type="button" disabled><span class="stage-number">08</span><strong>Learn</strong><span>Not active yet</span><small>Planned</small></button>
+        <span class="arrow vertical-arrow" data-flow-link="learn-triage" aria-hidden="true">↑</span>
       </div>
     </section>
     <section id="factory-delivery" class="live-section" aria-labelledby="issue-flows-title" hidden>

@@ -14,8 +14,11 @@ test("dashboard omits the header subtitle and flow section heading", () => {
 
 test("planned stages are disabled and connected to triage and review", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  const stages = [...html.matchAll(/<button class="stage future-stage" data-stage="(learn|observe|deploy)"[^>]*disabled>/g)];
-  assert.deepEqual(stages.map((match) => match[1]), ["learn", "observe", "deploy"]);
+  const stages = [...html.matchAll(/<button class="stage(?: future-stage)?" data-stage="(find|triage|build|verify|review|deploy|observe|learn)"/g)];
+  assert.deepEqual(stages.map((match) => match[1]),
+    ["find", "triage", "build", "verify", "review", "deploy", "observe", "learn"]);
+  const plannedStages = [...html.matchAll(/<button class="stage future-stage" data-stage="(deploy|observe|learn)"[^>]*disabled>/g)];
+  assert.deepEqual(plannedStages.map((match) => match[1]), ["deploy", "observe", "learn"]);
   assert.match(html, /data-flow-link="observe-learn" aria-hidden="true">←<\/span>/);
   assert.match(html, /data-flow-link="deploy-observe" aria-hidden="true">←<\/span>/);
   assert.match(html, /data-flow-link="learn-triage" aria-hidden="true">↑<\/span>/);
@@ -34,6 +37,11 @@ test("planned stages are disabled and connected to triage and review", () => {
   assert.match(css, /\.map \.vertical-arrow\{line-height:24px\}/);
   assert.match(css, /width:100%;overflow:visible;padding:0/);
   assert.doesNotMatch(css, /min-width:1010px/);
+  assert.match(css, /@media\(max-width:700px\)\{\.map\{display:flex;flex-direction:column;gap:4px;grid-template-columns:none;grid-template-rows:none\}/);
+  assert.match(css, /\.map \.stage\{width:100%;min-height:0;flex:none;padding:12px\}/);
+  assert.match(css, /\.map \.stage strong\{font-size:17px;overflow-wrap:anywhere\}/);
+  assert.match(css, /\.map \[data-flow-link="find-triage"\][\s\S]*?transform:rotate\(90deg\)/);
+  assert.match(css, /\.map \[data-flow-link="observe-learn"\]\{transform:rotate\(-90deg\)\}/);
 });
 
 test("renders actual statuses", async () => {
