@@ -36,6 +36,17 @@ test("standard feature changes are standard scope; mixed and renamed elevated ch
   }
 });
 
+test("legacy paths retain the same worker scope classification after relocation", () => {
+  assert.equal(classifyWorkerScope([{ filename: "backend/app/projects/__init__.py" }]), "standard");
+  for (const filename of ["factory-dashboard/server.py", "factory-dashboard/index.html",
+    "factory-dashboard/ui_test_helpers.cjs", "frontend/index.html", "backend/app/main.py",
+    "backend/app/projects/routes.py", "backend/migrations/versions/0002.py",
+    "frontend/package.json", "frontend/package-lock.json", "backend/pyproject.toml", "backend/uv.lock"]) {
+    assert.equal(classifyWorkerScope([{ filename }]), "elevated");
+    assert.equal(classifyWorkerScope([{ filename: "docs/old.md", previous_filename: filename }]), "elevated");
+  }
+});
+
 const approval = { id: 1, state: "APPROVED", commit_id: "head",
   submitted_at: "2026-12-19T20:00:00Z",
   user: { login: "jplane", type: "User" } };
@@ -178,6 +189,28 @@ test("divergent target-branch validation updates do not block dependency-only PR
   assert.deepEqual(input.failures, []);
   input.github.rest.repos.compareCommits = async () => ({ data: {} });
   await assert.rejects(checkReview(input), /merge base/);
+});
+
+test("legacy manifests still protect validation settings on older worker branches", async () => {
+  for (const path of ["frontend/package.json", "backend/pyproject.toml"]) {
+    const input = fixture([{ filename: path }], [approval]);
+    let changeValidation = false;
+    input.github.rest.repos = {
+      async compareCommits() { return { data: { merge_base_commit: { sha: MERGE_BASE } } }; },
+      async getContent({ path: requestedPath, ref }) {
+        assert.equal(requestedPath, path);
+        const changed = changeValidation && ref === "head";
+        const content = path.endsWith("package.json")
+          ? JSON.stringify({ scripts: { test: changed ? "true" : "vitest" } })
+          : `[tool.coverage.report]\nfail_under = ${changed ? 0 : 80}\n`;
+        return { data: { type: "file", encoding: "base64",
+          content: Buffer.from(content).toString("base64") } };
+      },
+    };
+    assert.equal((await checkReview(input)).state, "accepted");
+    changeValidation = true;
+    await assert.rejects(checkReview(input), /protected validation settings/);
+  }
 });
 
 test("review signals are hints only; invalid or ambiguous PR associations fail closed", async () => {

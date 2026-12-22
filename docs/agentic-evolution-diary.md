@@ -20,6 +20,10 @@ workflow paths and review gates still require live verification after merge.
 found that the relay's new default path crashed when imported from the shallow
 container path; path resolution now supports both layouts and CI starts the
 container as a smoke check.
+Further [review](https://github.com/jplane/aw-test/pull/92#discussion_r5019080105)
+identified older worker branches whose legacy paths would evade review and
+validation checks after the move. Both layouts remain protected, and the old
+local launcher remains ignored to prevent accidental credential commits.
 
 ## 2026-12-22: Name worker scopes by authority
 

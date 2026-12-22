@@ -55,6 +55,9 @@ the GitHub compare API's merge-base commit, not the moving target-branch tip.
 This avoids rejecting unrelated changes already made on `main`. This keeps
 test commands, coverage floors and lint/test configuration protected even
 though their enclosing manifests permit dependency updates.
+During the source-layout transition, review classification and validation
+comparisons also recognize the former root-level paths, so older worker branches
+remain subject to the same checks.
 
 ## Boundaries
 
