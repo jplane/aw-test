@@ -7,6 +7,21 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-22: Name worker scopes by authority
+
+The numeric tier names did not clearly describe worker authority. Standard
+worker scope replaces Tier 1, elevated worker scope replaces Tier 2, and
+maintainer-only scope replaces Tier 3. The [scope guide](factory/worker-scope.md)
+and [review gate](../.github/aw/factory_review.cjs) retain the existing
+boundaries and review requirements; mixed worker proposals remain elevated.
+The `factory:ready` dispatch label and `FACTORY_TIERED_SCOPE_ENABLED` variable
+are unchanged. Historical entries retain their original terminology.
+
+The updated worker prompt and review-check messages require deployment to
+`main`; live behavior after deployment remains unverified. The review gate
+classifies worker PR paths as standard or elevated, not maintainer-only; the
+separate publication policy and protected-responsibility rules remain in force.
+
 ## 2026-12-19: Remove mandatory branch review approvals for a sole maintainer
 
 The sole code owner opened [#82](https://github.com/jplane/aw-test/pull/82)

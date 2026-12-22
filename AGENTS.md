@@ -48,15 +48,15 @@
   tests, `backend/app/projects/` for application logic, and
   `backend/tests/projects/` for behavior tests. Follow this layout for new
   features; worker access follows the compiled policy and the
-  [tiered scope](docs/factory/worker-scope.md), not directory creation alone.
+  [worker scope](docs/factory/worker-scope.md), not directory creation alone.
 - Pass narrow operations into features. Keep credentials, sign-in, token
   handling, ownership filters and security regressions protected. Models,
-  server data plumbing and new route modules can receive Tier 2 draft
+  server data plumbing and new route modules can receive elevated-scope draft
   proposals with designated-owner review; this does not authorize changes
   to authentication, authorization or credential handling. Never move a sensitive
   responsibility or its tests into a feature just to make a change fit.
 - Dashboard workers can propose UI, HTML, documentation and shared UI-test
-  changes, plus Tier 2 read-only server/data plumbing changes. Keep credential
+  changes, plus elevated-scope read-only server/data plumbing changes. Keep credential
   handling, request security and protected `test_dashboard.py` and
   `test_security.cjs` regressions
   unchanged. Pass sanitized data and narrow operations into presentation
@@ -68,10 +68,10 @@
 - Before dispatch, check which tests depend on the proposed change. If the
   boundary must change, have a maintainer review the layout, CODEOWNERS,
   worker policy and regression coverage together before enabling access.
-- Tier 1 requires normal CI and human review; Tier 2 additionally requires
+- Standard worker scope requires normal CI and human review; elevated worker scope additionally requires
   designated-owner approval on the current head and risk-specific checks.
   Workflows, ownership, agent instructions and security/validation gates remain
-  Tier 3 maintainer work. Follow the scope guide's branch-protection activation
+  maintainer-only work. Follow the scope guide's branch-protection activation
   steps; CODEOWNERS or a workflow alone does not enforce review.
 
 ## Before considering work done

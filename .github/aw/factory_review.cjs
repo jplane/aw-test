@@ -12,11 +12,11 @@ const sensitive = [
   /^(frontend\/package(?:-lock)?\.json|backend\/(?:pyproject\.toml|uv\.lock))$/,
 ];
 
-function reviewTier(files) {
+function classifyWorkerScope(files) {
   return files.some((file) =>
     [file.filename, file.previous_filename].filter(Boolean)
       .some((path) => sensitive.some((pattern) => pattern.test(path)))
-  ) ? 2 : 1;
+  ) ? "elevated" : "standard";
 }
 
 function ownerApproved(reviews, head, author, owner = "jplane") {
@@ -90,21 +90,21 @@ async function checkReview({ github, context, core, expectedHead }) {
     throw new Error("Cannot classify an incomplete changed-file list.");
   }
   await preserveValidation({ github, context, pr, files });
-  const tier = reviewTier(files);
-  core.info(`Factory implementation Tier ${tier}; evaluated head ${pr.head.sha}.`);
-  await core.summary.addHeading(`Factory implementation Tier ${tier}`)
+  const scope = classifyWorkerScope(files);
+  core.info(`Factory implementation scope: ${scope}; evaluated head ${pr.head.sha}.`);
+  await core.summary.addHeading(`Factory implementation scope: ${scope}`)
     .addRaw(`Evaluated head: ${pr.head.sha}\n\n`)
-    .addRaw(tier === 2
-      ? "Sensitive implementation requires a fresh approval from @jplane and risk-specific CI.\n"
-      : "Routine implementation follows normal required CI and human review.\n")
+    .addRaw(scope === "elevated"
+      ? "Elevated worker scope requires a fresh approval from @jplane and risk-specific CI.\n"
+      : "Standard worker scope follows normal required CI and human review.\n")
     .write();
-  if (tier === 2) {
+  if (scope === "elevated") {
     const reviews = await github.paginate(github.rest.pulls.listReviews, {
       ...context.repo, pull_number, per_page: 100,
     });
     if (!ownerApproved(reviews, pr.head.sha, pr.user.login)) {
       decision.state = "approval_required";
-      decision.messages.push("Tier 2 requires @jplane's independent approval on the current PR head.");
+      decision.messages.push("Elevated worker scope requires @jplane's independent approval on the current PR head.");
     }
   }
   const { data: latest } = await github.rest.pulls.get({ ...context.repo, pull_number });
@@ -194,4 +194,4 @@ async function publishReview({ github, context, core }) {
   }
 }
 
-module.exports = { reviewTier, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview };
+module.exports = { classifyWorkerScope, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview };

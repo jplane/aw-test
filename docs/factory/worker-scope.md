@@ -1,25 +1,25 @@
 # Factory implementation scope
 
-The coding worker may propose Tier 1 and Tier 2 changes as draft PRs. It never
+The coding worker may propose standard and elevated scope changes as draft PRs. It never
 approves or merges. Admission, unchanged-issue rechecks, read-only agent
 permissions, sandbox egress restrictions, threat detection, and Safe Outputs
 publication remain unchanged. The compiled `allowed_files` policy is the
 authoritative path boundary; a permitted path is not permission to alter
 protected responsibilities.
 
-| Tier | Examples | Required review and checks |
+| Scope | Examples | Required review and checks |
 | --- | --- | --- |
-| 1: routine implementation | Frontend feature/components and styles, backend feature logic, dashboard presentation, documentation, non-security tests | Normal required CI and independent human review |
-| 2: sensitive implementation | Dashboard server/data acquisition, HTML shell and shared UI fixture, backend composition/new route modules/models, migration versions, dependency manifests and lockfiles | Tier 1 requirements plus designated-owner approval on the current PR head and risk-specific regressions |
-| 3: protected authority/security | Workflows, ownership, worker policy, agent instructions, authentication/authorization, token transport, owner/tenant isolation, credential handling, security regressions, validation gates | Maintainer work; no worker publication |
+| Standard worker scope | Frontend feature/components and styles, backend feature logic, dashboard presentation, documentation, non-security tests | Normal required CI and independent human review |
+| Elevated worker scope | Dashboard server/data acquisition, HTML shell and shared UI fixture, backend composition/new route modules/models, migration versions, dependency manifests and lockfiles | Standard requirements plus designated-owner approval on the current PR head and risk-specific regressions |
+| Maintainer-only scope | Workflows, ownership, worker policy, agent instructions, authentication/authorization, token transport, owner/tenant isolation, credential handling, security regressions, validation gates | Maintainer work; no worker publication |
 
 Independent human review remains a working agreement, but the solo-maintainer
 configuration of `main` no longer requires a human or code-owner approval for
 every PR. In particular, branch protection alone does not enforce that review
-for Tier 1 proposals. The App check described below still enforces the
-current-head owner approval for applicable Tier 2 factory branches.
+for standard-scope proposals. The App check described below still enforces the
+current-head owner approval for applicable elevated-scope factory branches.
 
-Mixed PRs follow Tier 2. The deterministic **factory-review** check reads the
+Mixed PRs are elevated scope. The deterministic **factory-review** check reads the
 complete changed-file list (including rename sources) and effective reviews
 through GitHub APIs. Both the evaluator workflow and helper execute from trusted
 `main`, never PR code. `pull_request_target` evaluates PR changes. The protected
@@ -37,13 +37,13 @@ An independent GitHub App publishes the check, allowing branch protection to
 reject checks with the same name from ordinary PR workflows. Its private key
 belongs only in the `factory-review` environment, restricted to `main`.
 The **Publish review decision** Actions job reports whether evaluation and
-publication worked, not whether the PR is approved. Missing Tier 2 approval
+publication worked, not whether the PR is approved. Missing elevated-scope approval
 leaves that job successful with a warning while the required App check fails
 with **Awaiting current-head owner approval**. A review refresh updates the
 head-bound App decision without leaving an obsolete failed publisher job.
 API/evaluation errors, head races and publishing failures still fail visibly;
 no error is converted into a successful review check.
-For Tier 2 factory branches, it fails without an independent human approval
+For elevated-scope factory branches, it fails without an independent human approval
 from `@jplane` on the current head. Comments, bot approvals, author approvals,
 dismissed approvals, and stale approvals do not qualify. A later changes-requested
 review revokes the owner's approval. Decisive owner reviews are ordered by
@@ -69,8 +69,8 @@ though their enclosing manifests permit dependency updates.
   remain protected. Changes to `main.py` or models must not change token
   validation, CORS security, authorization or owner/tenant isolation.
   Only the existing `backend/app/projects/__init__.py` routine-logic module
-  is vetted as Tier 1; all other backend application modules, including new
-  files inside `projects/`, default to Tier 2. New routine modules can receive
+  is standard scope; all other backend application modules, including new
+  files inside `projects/`, are elevated scope. New routine modules can receive
   a reviewed policy exemption later, never an automatic directory exemption.
 - Dashboard: server-side read-only data plumbing, HTML, presentation, README,
   UI tests and shared UI fixture. `test_dashboard.py` and `test_security.cjs`
@@ -85,7 +85,7 @@ though their enclosing manifests permit dependency updates.
   not. Dependency exceptions apply only to the listed application manifests
   and lockfiles; they are not repository-wide protected-file exemptions.
 
-Tier 2 regressions must cover the affected risk: data exposure and unavailable
+Elevated-scope regressions must cover the affected risk: data exposure and unavailable
 sources for server reads, authorization/isolation for new routes, schema
 behavior and disposable-database upgrade/Alembic checks for migrations, and
 locked restoration/build/tests for dependencies. Existing protected security
@@ -120,12 +120,12 @@ the broader scope, a maintainer must:
    from GitHub Actions, and **factory-review** from the dedicated App on `main`.
    Bind the review check to that App's numeric ID; a same-named GitHub Actions
    check must not satisfy it. The original activation plan required independent
-   human and Code Owner review on every PR; the solo-maintainer exception and
-   its resulting enforcement gap are recorded in the
+   human and Code Owner review on every PR; The solo-maintainer exception and
+      its resulting enforcement gap are recorded in the
    [evolution diary](../agentic-evolution-diary.md). Dismiss stale approvals
    and do not use bypass privileges to merge worker proposals.
-4. Test a separate Tier 1 draft and a Tier 2 draft after merge. Verify that
-   missing/stale/wrong-owner approval blocks Tier 2, current-owner approval
+4. Test separate standard-scope and elevated-scope drafts after merge. Verify that
+   missing/stale/wrong-owner approval blocks elevated scope, current-owner approval
    passes it, and all required CI runs apply to the final head.
 5. Set `FACTORY_TIERED_SCOPE_ENABLED=true` and enable the existing worker switch
    only after these controls are verified. Absent or

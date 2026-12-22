@@ -127,9 +127,9 @@ python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
 ```
 
-The [worker scope guide](factory/worker-scope.md) defines Tier 1 routine and
-Tier 2 sensitive draft proposals, protected Tier 3 responsibilities, and the
-mandatory branch-protection activation steps. Tier 2 is not permission to
+The [worker scope guide](factory/worker-scope.md) defines standard and elevated
+worker-scope draft proposals, maintainer-only responsibilities, and the
+mandatory branch-protection activation steps. Elevated worker scope is not permission to
 change authentication or credential handling. The `factory-review` check uses
 trusted main-branch workflow/code and requires fresh designated-owner approval
 for sensitive factory PRs. Its dedicated App and main-only secret environment
