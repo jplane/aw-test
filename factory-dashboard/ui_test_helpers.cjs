@@ -44,9 +44,9 @@ function fixture() {
     generated_at: "2026-01-01T00:00:00Z",
     checkout_revision: "abc123",
     workflows: result({ workflows: [
-      { id: 1, name: "Test-gap Researcher", state: "active", trigger: { events: ["schedule"], crons: ["25 4 * * 1-5"] } },
+      { id: 1, name: "Issue Researcher", path: ".github/workflows/research-issue.lock.yml", state: "active", trigger: { events: ["schedule"], crons: ["25 4 * * 1-5"] } },
       { id: 2, name: "Factory Coding Worker", path: ".github/workflows/factory-coding-worker.lock.yml", state: "active", trigger: { events: ["issues"], crons: [] } },
-      { id: 3, name: "Pull Request Review Assistant", state: "disabled_manually", trigger: null },
+      { id: 3, name: "Dashboard CI", path: ".github/workflows/dashboard-ci.yml", state: "active", trigger: null },
     ] }),
     runs: result({ workflow_runs: [{
       id: 11,
@@ -70,7 +70,7 @@ async function setup(snapshot = fixture()) {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
-  const stages = ["research", "issues", "worker", "review", "merge"].map((stage) => {
+  const stages = ["find", "triage", "build", "verify", "review"].map((stage) => {
     const node = new Element("button");
     node.dataset.stage = stage;
     return node;

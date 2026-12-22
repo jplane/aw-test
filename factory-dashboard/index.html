@@ -9,33 +9,31 @@
 </head>
 <body>
   <header>
-    <div><p class="eyebrow">JPLANE / AW-TEST</p><h1>Factory dashboard</h1><p class="subtitle">A read-only view of the automation and the people in its loop.</p></div>
+    <div><p class="eyebrow">JPLANE / AW-TEST</p><h1>Factory dashboard</h1></div>
     <div class="controls">
       <label for="interval">Auto-refresh</label>
-      <select id="interval"><option value="0">Off</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
+      <select id="interval"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
       <button id="refresh" type="button">Refresh now</button>
     </div>
   </header>
   <main>
-    <div id="notice" class="notice" role="status">Loading GitHub data…</div>
-    <section aria-labelledby="map-title">
-      <div class="section-title"><div><p class="eyebrow">THE BIG PICTURE</p><h2 id="map-title">Factory flow</h2></div><p>Choose a stage to inspect its evidence.</p></div>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section aria-label="Factory flow stages">
       <div class="map" aria-label="Factory flow">
-        <button class="stage" data-stage="research"><span class="stage-number">01</span><strong>Find</strong><span>Scheduled researchers</span><small id="map-research">Loading</small></button>
+        <button class="stage" data-stage="find"><span class="stage-number">01</span><strong>Find</strong><span>Open issues</span><small id="map-find">Loading</small></button>
         <span class="arrow" aria-hidden="true">→</span>
-        <button class="stage" data-stage="issues"><span class="stage-number">02</span><strong>Triage</strong><span>People choose issues</span><small id="map-issues">Loading</small></button>
+        <button class="stage" data-stage="triage"><span class="stage-number">02</span><strong>Triage</strong><span>Issues marked factory:ready</span><small id="map-triage">Loading</small></button>
         <span class="arrow" aria-hidden="true">→</span>
-        <button class="stage" data-stage="worker"><span class="stage-number">03</span><strong>Build</strong><span>Worker proposes a draft</span><small id="map-worker">Loading</small></button>
+        <button class="stage" data-stage="build"><span class="stage-number">03</span><strong>Build</strong><span>Active Factory Coding Worker runs</span><small id="map-build">Loading</small></button>
         <span class="arrow" aria-hidden="true">→</span>
-        <button class="stage" data-stage="review"><span class="stage-number">04</span><strong>Review</strong><span>CI, Copilot and people</span><small id="map-review">Loading</small></button>
+        <button class="stage" data-stage="verify"><span class="stage-number">04</span><strong>Verify</strong><span>PRs needing verification</span><small id="map-verify">Loading</small></button>
         <span class="arrow" aria-hidden="true">→</span>
-        <button class="stage" data-stage="merge"><span class="stage-number">05</span><strong>Merge</strong><span>Human decision</span><small>Manual</small></button>
+        <button class="stage" data-stage="review"><span class="stage-number">05</span><strong>Review</strong><span>Verified PRs ready for human approval</span><small id="map-review">Loading</small></button>
       </div>
-      <div id="stage-detail" class="stage-detail" aria-live="polite">Select a stage for details. Arrows describe the intended flow, not proof that each step ran.</div>
     </section>
-    <section class="live-section" aria-labelledby="issue-flows-title">
-      <div class="section-title"><div><p class="eyebrow">FACTORY DELIVERY</p><h2 id="issue-flows-title" tabindex="-1">Issue flows</h2></div><span id="issue-flows-count" class="pill">—</span></div>
-      <p class="hint">Open issues with their associated workers, runs, pull requests and checks. Unassociated activity remains separate.</p>
+    <section id="factory-delivery" class="live-section" aria-labelledby="issue-flows-title" hidden>
+      <div id="factory-delivery-heading" class="section-title"><div><p class="eyebrow">FACTORY DELIVERY</p><h2 id="issue-flows-title" class="visually-hidden" tabindex="-1">Issue flows</h2></div><span id="issue-flows-count" class="pill">—</span></div>
+      <p id="issue-flows-hint" class="hint">Open issues with their associated workers, runs, pull requests and checks.</p>
       <div id="issue-flows" class="issue-flows"></div>
     </section>
     <section id="relay-section" class="live-section" aria-labelledby="relay-title" hidden>

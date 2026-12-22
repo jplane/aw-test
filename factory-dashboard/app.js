@@ -5,8 +5,21 @@ let current = null;
 let selectedStage = null;
 let timer = null;
 let busy = false;
+let loadingRunPage = false;
 let workflowCards = new Map();
 const expandedWorkflows = new Set();
+const stagePageSize = 10;
+const stagePages = new Map();
+let paginationControls = new Map();
+// Allowlist: runs from workflows without a stage entry are intentionally hidden.
+const workflowStages = Object.freeze({
+  ".github/workflows/research-issue.lock.yml": "find",
+  ".github/workflows/factory-coding-worker.lock.yml": "build",
+  ".github/workflows/backend-ci.yml": "verify",
+  ".github/workflows/frontend-ci.yml": "verify",
+  ".github/workflows/dashboard-ci.yml": "verify",
+  ".github/workflows/factory-review-gate.yml": "review",
+});
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -55,6 +68,135 @@ function stateText(run) {
   return run.status === "completed" ? (run.conclusion || "completed") : (run.status || "unknown");
 }
 
+function isSkippedRun(run) {
+  return run.conclusion === "skipped";
+}
+
+function renderPagedItems(container, stage, column, items, renderItem, emptyMessage, errorMessage) {
+  if (items === null) {
+    container.append(element("div", errorMessage, "empty"));
+    return;
+  }
+  if (!items.length) {
+    container.append(element("div", emptyMessage, "empty"));
+    return;
+  }
+  const pageKey = `${stage}:${column}`;
+  const pageCount = Math.ceil(items.length / stagePageSize);
+  const page = Math.min(stagePages.get(pageKey) || 0, pageCount - 1);
+  stagePages.set(pageKey, page);
+  items.slice(page * stagePageSize, (page + 1) * stagePageSize).forEach(renderItem);
+  if (pageCount < 2) return;
+
+  const pager = element("div", undefined, "pagination");
+  pager.setAttribute("role", "navigation");
+  pager.setAttribute("aria-label", `${column} pages`);
+  const previous = element("button", "Previous");
+  previous.type = "button";
+  previous.disabled = page === 0;
+  previous.setAttribute("aria-label", `Previous page of ${column}`);
+  const pageStatus = element("span",
+    `Showing ${page * stagePageSize + 1}-${Math.min((page + 1) * stagePageSize, items.length)} of ${items.length}`);
+  pageStatus.setAttribute("aria-live", "polite");
+  const next = element("button", "Next");
+  next.type = "button";
+  next.disabled = page === pageCount - 1;
+  next.setAttribute("aria-label", `Next page of ${column}`);
+  const previousKey = `${pageKey}:previous`;
+  const nextKey = `${pageKey}:next`;
+  paginationControls.set(previousKey, previous);
+  paginationControls.set(nextKey, next);
+  previous.addEventListener("click", () => {
+    if (previous.disabled) return;
+    stagePages.set(pageKey, page - 1);
+    renderStage(current);
+    paginationControls.get(previousKey)?.focus();
+  });
+  next.addEventListener("click", () => {
+    if (next.disabled) return;
+    stagePages.set(pageKey, page + 1);
+    renderStage(current);
+    paginationControls.get(nextKey)?.focus();
+  });
+  pager.append(previous, pageStatus, next);
+  container.append(pager);
+}
+
+function appendStageRuns(container, snapshot, stage, excludedRunIds = new Set()) {
+  const workflows = data(snapshot.workflows, "workflows");
+  if (!Object.values(workflowStages).includes(stage)) return;
+  if (workflows === null) {
+    renderPagedItems(container, stage, "workflow runs", null, () => {},
+      "", `Workflow mapping unavailable: ${snapshot.workflows.error || "GitHub data unavailable."}`);
+    return;
+  }
+  const workflowIds = new Set(workflows
+    .filter((workflow) => workflowStages[workflow.path] === stage
+      && Number.isSafeInteger(workflow.id))
+    .map((workflow) => workflow.id));
+  if (!workflowIds.size) {
+    renderPagedItems(container, stage, "workflow runs", [], () => {},
+      "No mapped workflows available for this stage.", "");
+    return;
+  }
+  const runs = data(snapshot.runs, "workflow_runs");
+  if (runs === null) {
+    renderPagedItems(container, stage, "workflow runs", null, () => {},
+      "", `Workflow runs unknown: ${snapshot.runs.error || "GitHub data unavailable."}`);
+    return;
+  }
+  const stageRuns = runs.filter((run) =>
+    workflowIds.has(run.workflow_id) && !isSkippedRun(run) && !excludedRunIds.has(run.id));
+  renderPagedItems(container, stage, "workflow runs", stageRuns, (run) => {
+    addItem(container, run.display_title || run.name || "Workflow run",
+      `${when(run.created_at)}${run.run_attempt ? ` · attempt ${run.run_attempt}` : ""}`,
+      stateText(run), statusKind(stateText(run)),
+      run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
+  }, "No workflow runs found in the fetched page.", "");
+  if (snapshot.runs.error && runs !== null) {
+    container.append(element("div", snapshot.runs.error, "empty"));
+  }
+  if (snapshot.runs.truncated) {
+    const more = element("button", "Load more runs", "load-more");
+    more.type = "button";
+    more.addEventListener("click", () => loadMoreRuns(more));
+    container.append(more);
+  }
+}
+
+async function loadMoreRuns(button) {
+  if (busy || loadingRunPage || !current?.runs?.truncated) return;
+  loadingRunPage = true;
+  button.disabled = true;
+  button.textContent = "Loading…";
+  try {
+    const page = (current.runs.page || 1) + 1;
+    const response = await fetch(`/api/runs?page=${page}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const result = await response.json();
+    if (result.error) throw new Error(result.error);
+    const newRuns = result.data?.workflow_runs;
+    const existingRuns = current.runs.data?.workflow_runs;
+    if (!Array.isArray(newRuns) || !Array.isArray(existingRuns)) {
+      throw new Error("Invalid workflow run data");
+    }
+    const seen = new Set(existingRuns.map((run) => run.id));
+    for (const run of newRuns) {
+      if (seen.has(run.id)) continue;
+      existingRuns.push(run);
+      seen.add(run.id);
+    }
+    current.runs.page = result.page || page;
+    current.runs.truncated = result.truncated === true;
+    delete current.runs.error;
+  } catch (error) {
+    current.runs.error = `Could not load more runs (${error.message}).`;
+  } finally {
+    loadingRunPage = false;
+    render(current);
+  }
+}
+
 function addItem(parent, title, detail, status, kind, url) {
   const item = element("div", undefined, "item");
   const heading = element("div", undefined, "item-title");
@@ -76,7 +218,8 @@ function issueNumber(value) {
   return match && Number.isSafeInteger(Number(match[1])) ? Number(match[1]) : null;
 }
 
-function addPull(parent, pr, snapshot) {
+function addPull(parent, pr, snapshot, status = pr.draft ? "Draft" : "Open PR",
+  kind = pr.draft ? "warn" : "") {
   const result = snapshot.checks[String(pr.number)];
   const checks = data(result, "check_runs");
   let detail = pr.draft ? "Draft pull request" : "Open pull request";
@@ -92,8 +235,18 @@ function addPull(parent, pr, snapshot) {
     detail += " · checks unknown";
   }
   detail += ` · ${prHeadText(pr)}`;
-  addItem(parent, `PR #${pr.number} ${pr.title}`, detail, pr.draft ? "Draft" : "Open PR",
-    pr.draft ? "warn" : "", `https://github.com/jplane/aw-test/pull/${pr.number}`);
+  addItem(parent, `PR #${pr.number} ${pr.title}`, detail, status, kind,
+    `https://github.com/jplane/aw-test/pull/${pr.number}`);
+}
+
+function readyForHumanReview(pr, snapshot) {
+  if (pr.draft !== false) return false;
+  const result = snapshot.checks?.[String(pr.number)];
+  const checks = data(result, "check_runs");
+  if (!Array.isArray(checks) || result.truncated) return false;
+  return !checks.some((check) =>
+    ["failure", "timed_out", "action_required"].includes(check.conclusion)
+    || ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status));
 }
 
 function renderIssueFlows(snapshot) {
@@ -104,6 +257,7 @@ function renderIssueFlows(snapshot) {
   const issues = data(snapshot.issues);
   const pulls = data(snapshot.pulls);
   const runs = data(snapshot.runs, "workflow_runs");
+  const displayedRuns = runs ? runs.filter((run) => !isSkippedRun(run)) : null;
   const workflows = data(snapshot.workflows, "workflows");
   const workerIds = new Set((workflows || [])
     .filter((workflow) => workflow.path === ".github/workflows/factory-coding-worker.lock.yml")
@@ -114,26 +268,20 @@ function renderIssueFlows(snapshot) {
   }
 
   const openIssues = (issues || []).filter((issue) => !issue.pull_request);
-  const usedRuns = new Set();
-  const usedPulls = new Set();
   let flowCount = 0;
 
   for (const issue of openIssues) {
     const number = issue.number;
-    const relatedRuns = (runs || []).filter((run) => {
+    const relatedRuns = (displayedRuns || []).filter((run) => {
       const title = run.display_title || run.name || "";
       const branch = run.head_branch || "";
-      const match = isWorker(run)
+      return isWorker(run)
         && (issueNumber(title) === number || issueNumber(branch) === number);
-      if (match) usedRuns.add(run.id);
-      return match;
     });
     const relatedPulls = (pulls || []).filter((pr) => {
       const issueNumbers = Array.isArray(pr.issue_numbers) ? pr.issue_numbers : [];
-      const match = issueNumbers.includes(number)
+      return issueNumbers.includes(number)
         || issueNumber(pr.head_branch || "") === number;
-      if (match) usedPulls.add(pr.number);
-      return match;
     });
 
     let state = "Awaiting worker";
@@ -206,35 +354,10 @@ function renderIssueFlows(snapshot) {
     flowCount++;
   }
 
-  const unassociatedRuns = (runs || []).filter((run) =>
-    !usedRuns.has(run.id) && (isWorker(run)
-      || ["queued", "in_progress", "requested", "pending", "waiting", "action_required", "failure", "timed_out"].includes(stateText(run))));
-  const unassociatedPulls = (pulls || []).filter((pr) =>
-    !usedPulls.has(pr.number));
-  if (unassociatedRuns.length || unassociatedPulls.length) {
-    const card = element("article", undefined, "issue-flow");
-    const head = element("div", undefined, "issue-flow-head");
-    head.append(element("h3", issues === null ? "Association unknown" : "Unassociated activity"), badge("Unassigned", "warn"));
-    card.append(head);
-    const subitems = element("div", undefined, "issue-flow-subitems");
-    for (const run of unassociatedRuns) {
-      addItem(subitems, run.display_title || run.name || "Coding worker",
-        `${issues === null ? "Issue data unavailable" : "Not tied to a displayed issue"} · ${when(run.created_at)}`,
-        stateText(run), statusKind(stateText(run)),
-        run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
-    }
-    for (const pr of unassociatedPulls) {
-      addPull(subitems, pr, snapshot);
-    }
-    card.append(subitems);
-    container.append(card);
+  if (issues !== null && !flowCount) {
+    container.append(element("div", "No open issues found in the fetched page.", "empty"));
   }
-
-  if (issues !== null && !flowCount && !unassociatedRuns.length && !unassociatedPulls.length) {
-    container.append(element("div", "No open issue or unassociated factory activity found.", "empty"));
-  }
-  $("issue-flows-count").textContent = issues === null ? "Unknown"
-    : `${flowCount} issues${unassociatedRuns.length || unassociatedPulls.length ? " + unassociated" : ""}`;
+  $("issue-flows-count").textContent = issues === null ? "Unknown" : `${flowCount} issues`;
   if (focusedHref) {
     const replacement = [...container.querySelectorAll("a")].find((item) => item.href === focusedHref);
     (replacement || $("issue-flows-title")).focus();
@@ -337,6 +460,7 @@ function renderWorkflows(snapshot) {
   container.replaceChildren();
   const workflows = data(snapshot.workflows, "workflows");
   const runs = data(snapshot.runs, "workflow_runs");
+  const displayedRuns = runs ? runs.filter((run) => !isSkippedRun(run)) : null;
   if (!workflows) {
     container.append(element("div", snapshot.workflows.error || "Workflow state unknown.", "empty"));
     $("workflow-count").textContent = "Unknown";
@@ -348,7 +472,7 @@ function renderWorkflows(snapshot) {
     if (!present.has(id)) expandedWorkflows.delete(id);
   }
   for (const workflow of workflows) {
-    const recent = (runs || []).find((run) => run.workflow_id === workflow.id);
+    const recent = (displayedRuns || []).find((run) => run.workflow_id === workflow.id);
     const state = workflow.state || "unknown";
     const item = element("div", undefined, "item");
     const button = element("button", undefined, "workflow-button");
@@ -399,20 +523,115 @@ function renderWorkflows(snapshot) {
 }
 
 function renderStage(snapshot) {
-  const detail = $("stage-detail");
-  detail.replaceChildren();
+  paginationControls = new Map();
+  $("factory-delivery").hidden = selectedStage === null;
   const workflows = data(snapshot.workflows, "workflows");
   const issues = data(snapshot.issues);
   const pulls = data(snapshot.pulls);
-  const names = (pattern) => workflows ? workflows.filter((item) => pattern.test(item.name)).map((item) => `${item.name}: ${item.state}`).join("; ") || "No matching workflow observed" : "Workflow state unknown";
-  const stageText = {
-    research: `${names(/Researcher/)}. Scheduled triggers are configuration, not a guarantee of execution.`,
-    issues: issues ? `${issues.filter((issue) => !issue.pull_request).length} open issues in the fetched page. People decide priorities and whether to apply factory:ready.` : "Issue state unknown.",
-    worker: `${names(/Factory Coding Worker/)}. Worker activation variable: ${data(snapshot.worker_switch) ? (data(snapshot.worker_switch).enabled ? "enabled" : "not enabled") : "unknown"}.`,
-    review: `${pulls ? pulls.length : "Unknown number of"} open PRs in the fetched page. CI and review evidence belongs to each PR's current head; a human decides how to proceed.`,
-    merge: "Merge decisions are manual. This diagram does not confirm branch protection or approval requirements.",
+  const runs = data(snapshot.runs, "workflow_runs");
+  const openIssues = issues === null ? null : issues.filter((issue) => !issue.pull_request);
+  const readyIssues = openIssues === null ? null : openIssues.filter((issue) =>
+    (issue.labels || []).some((label) => label.name === "factory:ready"));
+  const worker = workflows?.find((item) =>
+    item.path === ".github/workflows/factory-coding-worker.lock.yml");
+  const activeRuns = workflows && runs
+    ? runs.filter((run) => run.workflow_id === worker?.id
+      && ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status))
+    : null;
+  const verifyPulls = pulls === null ? null : pulls.filter((pr) => !readyForHumanReview(pr, snapshot));
+  const reviewPulls = pulls === null ? null : pulls.filter((pr) => readyForHumanReview(pr, snapshot));
+  const isDetailView = selectedStage !== null;
+  $("factory-delivery-heading").classList.toggle("visually-hidden", isDetailView);
+  $("issue-flows-hint").classList.toggle("visually-hidden", isDetailView);
+  const stageNames = {
+    find: "Open issues",
+    triage: "Factory:ready issues",
+    build: "Active Factory Coding Worker runs",
+    verify: "Pull requests awaiting verification",
+    review: "Open PRs ready for human approval",
   };
-  detail.textContent = stageText[selectedStage] || "Select a stage for details. Arrows describe the intended flow, not proof that each step ran.";
+  const stageHints = {
+    find: "All open issues in the fetched page, alongside runs from mapped discovery workflows.",
+    triage: "Open issues labeled factory:ready in the fetched page.",
+    build: "Currently active Factory Coding Worker runs alongside its other recent runs.",
+    verify: "Draft PRs and open PRs with failed, pending, missing, or incomplete check-run evidence, alongside mapped verification runs.",
+    review: "Non-draft open PRs with available check-run evidence and no reported failures or pending checks, alongside factory review-gate runs. These still need human approval; this does not imply merge readiness.",
+  };
+  const container = $("issue-flows");
+  let resourceList = container;
+  let workflowList = null;
+  if (selectedStage) {
+    const countByStage = {
+      find: openIssues?.length,
+      triage: readyIssues?.length,
+      build: activeRuns?.length,
+      verify: verifyPulls?.length,
+      review: reviewPulls?.length,
+    };
+    $("issue-flows-title").textContent = stageNames[selectedStage];
+    $("issue-flows-hint").textContent = stageHints[selectedStage];
+    $("issue-flows-count").textContent = countByStage[selectedStage] === undefined
+      ? "Unknown" : `${countByStage[selectedStage]} shown`;
+    container.replaceChildren();
+    const columnTitles = {
+      find: ["Open issues", "Discovery workflow runs"],
+      build: ["Active Factory Coding Worker runs", "Other Factory Coding Worker runs"],
+      verify: ["PRs awaiting verification", "Verification workflow runs"],
+      review: ["PRs ready for approval", "Review gate runs"],
+    }[selectedStage];
+    if (columnTitles) {
+      const columns = element("div", undefined, "columns stage-columns");
+      resourceList = element("div", undefined, "stage-column");
+      workflowList = element("div", undefined, "stage-column");
+      resourceList.append(element("h3", columnTitles[0], "stage-column-title"));
+      workflowList.append(element("h3", columnTitles[1], "stage-column-title"));
+      columns.append(resourceList, workflowList);
+      container.append(columns);
+    }
+    if (selectedStage === "find" || selectedStage === "triage") {
+      const selectedIssues = selectedStage === "find" ? openIssues : readyIssues;
+      const errorMessage = `Issue list unknown: ${snapshot.issues.error || "GitHub data unavailable."}`;
+      if (selectedIssues === null) {
+        $("issue-flows-count").textContent = "Unknown";
+      }
+      renderPagedItems(resourceList, selectedStage, "issues", selectedIssues, (issue) => {
+        addItem(resourceList, `#${issue.number} ${issue.title}`,
+          selectedStage === "triage" ? "Marked factory:ready" : "Open issue",
+          selectedStage === "triage" ? "Ready" : "Open issue", "",
+          `https://github.com/jplane/aw-test/issues/${issue.number}`);
+      }, "No matching open issues found in the fetched page.", errorMessage);
+    } else if (selectedStage === "build") {
+      if (activeRuns === null) {
+        $("issue-flows-count").textContent = "Unknown";
+      }
+      const errorMessage = runs === null
+        ? `Run list unknown: ${snapshot.runs.error || "GitHub data unavailable."}`
+        : `Workflow identity unknown: ${snapshot.workflows.error || "GitHub data unavailable."}`;
+      renderPagedItems(resourceList, selectedStage, "active worker runs", activeRuns, (run) => {
+        addItem(resourceList, run.display_title || run.name || "Factory Coding Worker",
+          `${stateText(run)} · Started or queued ${when(run.created_at)}`,
+          stateText(run), statusKind(stateText(run)),
+          run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
+      }, "No active Factory Coding Worker runs found in the fetched page.", errorMessage);
+    } else {
+      const selectedPulls = selectedStage === "verify" ? verifyPulls : reviewPulls;
+      const errorMessage = `Pull request list unknown: ${snapshot.pulls.error || "GitHub data unavailable."}`;
+      if (selectedPulls === null) {
+        $("issue-flows-count").textContent = "Unknown";
+      }
+      renderPagedItems(resourceList, selectedStage, "pull requests", selectedPulls, (pr) => {
+        addPull(resourceList, pr, snapshot,
+          selectedStage === "review" ? "Ready for approval" : pr.draft ? "Draft" : "Needs verification",
+          selectedStage === "review" ? "good" : "warn");
+      }, "No matching open pull requests found in the fetched page.", errorMessage);
+    }
+    if (workflowList && selectedStage !== "build") {
+      appendStageRuns(workflowList, snapshot, selectedStage);
+    } else if (workflowList) {
+      appendStageRuns(workflowList, snapshot, selectedStage,
+        new Set((activeRuns || []).map((run) => run.id)));
+    }
+  }
   document.querySelectorAll(".stage").forEach((button) => button.classList.toggle("selected", button.dataset.stage === selectedStage));
 }
 
@@ -421,30 +640,42 @@ function render(snapshot) {
   const workflows = data(snapshot.workflows, "workflows");
   const issues = data(snapshot.issues);
   const pulls = data(snapshot.pulls);
-  const researchers = workflows?.filter((item) => /Researcher/.test(item.name));
-  $("map-research").textContent = researchers ? `${researchers.filter((item) => item.state === "active").length} / ${researchers.length} enabled` : "Unknown";
-  $("map-issues").textContent = issues ? `${issues.filter((issue) => !issue.pull_request).length} open shown` : "Unknown";
-  const worker = workflows?.find((item) => item.name === "Factory Coding Worker");
-  $("map-worker").textContent = worker ? `Workflow ${worker.state.replaceAll("_", " ")}` : "Unknown";
-  $("map-review").textContent = pulls ? `${pulls.length} open PRs shown` : "Unknown";
-  renderIssueFlows(snapshot);
+  const runs = data(snapshot.runs, "workflow_runs");
+  const openIssues = issues?.filter((issue) => !issue.pull_request);
+  const readyIssues = openIssues?.filter((issue) =>
+    (issue.labels || []).some((label) => label.name === "factory:ready"));
+  const worker = workflows?.find((item) =>
+    item.path === ".github/workflows/factory-coding-worker.lock.yml");
+  const activeWorkerRuns = workflows && runs
+    ? runs.filter((run) => run.workflow_id === worker?.id
+      && ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status))
+    : null;
+  $("map-find").textContent = openIssues ? `${openIssues.length} open shown` : "Unknown";
+  $("map-triage").textContent = readyIssues ? `${readyIssues.length} ready shown` : "Unknown";
+  $("map-build").textContent = activeWorkerRuns ? `${activeWorkerRuns.length} active shown` : "Unknown";
+  $("map-verify").textContent = pulls
+    ? `${pulls.filter((pr) => !readyForHumanReview(pr, snapshot)).length} need verification` : "Unknown";
+  $("map-review").textContent = pulls
+    ? `${pulls.filter((pr) => readyForHumanReview(pr, snapshot)).length} ready for review` : "Unknown";
   renderStage(snapshot);
   renderRelay(snapshot.relay);
 
-  const incomplete = ["workflows", "runs", "issues", "pulls"].filter((key) => snapshot[key].error || snapshot[key].truncated);
-  if (snapshot.checks_limit_reached) incomplete.push("PR checks");
+  const failedSources = ["workflows", "runs", "issues", "pulls"]
+    .filter((key) => snapshot[key].error);
+  if (Object.values(snapshot.checks || {}).some((result) => result.error)) {
+    failedSources.push("PR checks");
+  }
   const notice = $("notice");
-  notice.classList.toggle("warning", incomplete.length > 0 || !snapshot.authenticated);
-  notice.textContent = incomplete.length
-    ? `Incomplete data: ${incomplete.join(", ")}. Results may be missing or limited to the first page.`
-    : snapshot.authenticated
-      ? "Read-only GitHub data loaded. A successful run does not necessarily mean work was produced."
-      : "Public data loaded without a token. Protected settings are unknown; frequent refresh may hit GitHub's rate limit.";
-  $("provenance").textContent = `GitHub checked ${when(snapshot.generated_at)} · Triggers: local checkout ${snapshot.checkout_revision || "unknown"} (may differ from main) · Recent runs: first 100 only`;
+  notice.hidden = failedSources.length === 0;
+  notice.classList.toggle("warning", failedSources.length > 0);
+  notice.textContent = failedSources.length
+    ? `GitHub fetch failed: ${failedSources.join(", ")}.`
+    : "";
+  $("provenance").textContent = `GitHub checked ${when(snapshot.generated_at)} · Triggers: local checkout ${snapshot.checkout_revision || "unknown"} (may differ from main) · Recent runs: ${runs === null ? "unknown" : `${runs.length} loaded`}`;
 }
 
 async function refresh() {
-  if (busy) return;
+  if (busy || loadingRunPage) return;
   busy = true;
   $("refresh").disabled = true;
   $("refresh").textContent = "Refreshing...";
@@ -453,6 +684,7 @@ async function refresh() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     render(await response.json());
   } catch (error) {
+    $("notice").hidden = false;
     $("notice").classList.add("warning");
     $("notice").textContent = `Refresh failed (${error.message}). ${current ? `Displayed data is stale; last loaded ${when(current.generated_at)}.` : "No data is available."}`;
   } finally {
@@ -513,5 +745,7 @@ $("interval").addEventListener("change", setIntervalChoice);
 document.querySelectorAll(".stage").forEach((button) => button.addEventListener("click", () => {
   selectedStage = button.dataset.stage;
   if (current) renderStage(current);
+  else document.querySelectorAll(".stage").forEach((stage) =>
+    stage.classList.toggle("selected", stage.dataset.stage === selectedStage));
 }));
 refresh();

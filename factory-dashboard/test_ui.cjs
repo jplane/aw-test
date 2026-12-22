@@ -1,33 +1,219 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const { fixture, setup } = require("./ui_test_helpers.cjs");
 
+test("dashboard omits the header subtitle and flow section heading", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.doesNotMatch(html, /A read-only view of the automation and the people in its loop/);
+  assert.doesNotMatch(html, /THE BIG PICTURE|Factory flow<\/h2>|Choose a stage to inspect its evidence/);
+});
+
 test("renders actual statuses", async () => {
   const { elements, stages } = await setup();
-  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
-  assert.match(elements["issue-flows"].textContent, /Worker running/);
-  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
-  assert.match(elements.notice.textContent, /without a token/);
+  assert.equal(elements["factory-delivery"].hidden, true);
+  assert.equal(elements["issue-flows"].textContent, "");
+  assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), false);
+  assert.equal(elements["issue-flows-hint"].classes.has("visually-hidden"), false);
+  assert.equal(elements.notice.hidden, true);
+  assert.equal(elements.notice.textContent, "");
   stages[2].click();
-  assert.match(elements["stage-detail"].textContent, /activation variable: unknown/);
+  assert.equal(stages[2].classes.has("selected"), true);
+  assert.equal(elements["factory-delivery"].hidden, false);
+  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
+});
+
+test("hides the delivery header and description in every stage detail view", async () => {
+  const { elements, stages } = await setup();
+  for (const stage of stages) {
+    stage.click();
+    assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), true);
+    assert.equal(elements["issue-flows-hint"].classes.has("visually-hidden"), true);
+  }
+});
+
+test("factory stages show their matching delivery lists", async () => {
+  const snapshot = fixture();
+  snapshot.issues.data.push({
+    number: 47, title: "Not ready", labels: [], pull_request: false,
+  });
+  snapshot.runs.data.workflow_runs.push(
+    { id: 12, workflow_id: 1, name: "Researcher", status: "in_progress" },
+    { id: 13, workflow_id: 2, name: "Finished worker", status: "completed" },
+  );
+  snapshot.pulls.data.push({
+    number: 8, title: "Review PR", draft: false, issue_numbers: [],
+  }, {
+    number: 9, title: "Needs checks", draft: false, issue_numbers: [],
+  }, {
+    number: 10, title: "Unknown checks", draft: false, issue_numbers: [],
+  });
+  snapshot.checks[8] = {
+    data: { check_runs: [{ status: "completed", conclusion: "success" }] },
+    truncated: false,
+  };
+  snapshot.checks[9] = {
+    data: { check_runs: [{ status: "completed", conclusion: "failure" }] },
+    truncated: false,
+  };
+
+  const { elements, stages } = await setup(snapshot);
+  stages[0].click();
+  assert.match(elements["issue-flows-title"].textContent, /Open issues/);
+  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>.*#47 Not ready/);
+  assert.match(elements["issue-flows"].textContent, /Researcher/);
+  const findColumns = elements["issue-flows"].children[0];
+  assert.equal(findColumns.className, "columns stage-columns");
+  assert.equal(findColumns.children.length, 2);
+  assert.match(findColumns.children[0].textContent, /Open issues/);
+  assert.match(findColumns.children[1].textContent, /Discovery workflow runs/);
+
+  stages[1].click();
+  assert.match(elements["issue-flows-title"].textContent, /Factory:ready issues/);
+  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /#47 Not ready/);
+  assert.notEqual(elements["issue-flows"].children[0].className, "columns stage-columns");
+
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
+  assert.match(elements["issue-flows"].textContent, /Finished worker/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Researcher/);
+  assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
+
+  stages[3].click();
+  assert.match(elements["issue-flows-title"].textContent, /awaiting verification/);
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
+  assert.match(elements["issue-flows"].textContent, /PR #9 Needs checks.*Needs verification/);
+  assert.match(elements["issue-flows"].textContent, /PR #10 Unknown checks.*checks unknown/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #8 Review PR/);
+  assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
+
+  stages[4].click();
+  assert.match(elements["issue-flows-title"].textContent, /ready for human approval/);
+  assert.match(elements["issue-flows"].textContent, /PR #8 Review PR.*Ready for approval/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PR|PR #9 Needs checks|PR #10 Unknown checks/);
+  assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
+});
+
+test("stage detail columns show ten items per page and page independently", async () => {
+  const snapshot = fixture();
+  snapshot.issues.data = Array.from({ length: 12 }, (_, i) => ({
+    number: i + 1, title: `Issue ${i + 1}`, labels: [], pull_request: false,
+  }));
+  snapshot.runs.data.workflow_runs = Array.from({ length: 12 }, (_, i) => ({
+    id: i + 1,
+    workflow_id: 1,
+    name: `Research run ${i + 1}`,
+    status: "completed",
+    conclusion: "success",
+  }));
+
+  const { elements, stages } = await setup(snapshot);
+  stages[0].click();
+  let [issues, runs] = elements["issue-flows"].children[0].children;
+  let issuePager = issues.children.at(-1);
+  let runPager = runs.children.at(-1);
+  assert.match(issuePager.textContent, /Showing 1-10 of 12/);
+  assert.match(runPager.textContent, /Showing 1-10 of 12/);
+  assert.match(issues.textContent, /Issue 10/);
+  assert.doesNotMatch(issues.textContent, /Issue 11/);
+  assert.equal(issuePager.children[0].disabled, true);
+  assert.equal(issuePager.children[2].disabled, false);
+
+  await issuePager.children[2].click();
+  [issues, runs] = elements["issue-flows"].children[0].children;
+  issuePager = issues.children.at(-1);
+  runPager = runs.children.at(-1);
+  assert.match(issuePager.textContent, /Showing 11-12 of 12/);
+  assert.match(issues.textContent, /Issue 12/);
+  assert.match(runPager.textContent, /Showing 1-10 of 12/);
+
+  await runPager.children[2].click();
+  [issues, runs] = elements["issue-flows"].children[0].children;
+  assert.match(issues.children.at(-1).textContent, /Showing 11-12 of 12/);
+  assert.match(runs.children.at(-1).textContent, /Showing 11-12 of 12/);
+  assert.match(runs.textContent, /Research run 12/);
+
+  snapshot.issues.data.forEach((issue) => {
+    issue.labels = [{ name: "factory:ready" }];
+  });
+  stages[1].click();
+  const triageItems = elements["issue-flows"];
+  assert.doesNotMatch(triageItems.children[0].className, /columns/);
+  assert.match(triageItems.children.at(-1).textContent, /Showing 1-10 of 12/);
+});
+
+test("run columns load the next GitHub page on demand", async () => {
+  const snapshot = fixture();
+  snapshot.runs.truncated = true;
+  const { elements, stages, setFetch } = await setup(snapshot);
+  stages[0].click();
+  assert.equal(elements.notice.hidden, true);
+  let resolvePage;
+  setFetch((url) => {
+    assert.equal(url, "/api/runs?page=2");
+    return new Promise((resolve) => { resolvePage = resolve; });
+  });
+  const loadMore = elements["issue-flows"].querySelectorAll("button")
+    .find((button) => button.className === "load-more");
+  assert.ok(loadMore);
+  const request = loadMore.click();
+  assert.equal(loadMore.disabled, true);
+  assert.equal(loadMore.textContent, "Loading…");
+  resolvePage({
+    ok: true,
+    json: async () => ({
+      data: { workflow_runs: [{
+        id: 21, workflow_id: 1, name: "Older Research", status: "completed", conclusion: "success",
+      }] },
+      page: 2,
+      truncated: false,
+    }),
+  });
+  await request;
+  assert.match(elements["issue-flows"].textContent, /Older Research/);
+  assert.match(elements.provenance.textContent, /2 loaded/);
+  assert.equal(elements["issue-flows"].querySelectorAll("button")
+    .some((button) => button.className === "load-more"), false);
+});
+
+test("failed run-page requests keep the data and show a retry cue", async () => {
+  const snapshot = fixture();
+  snapshot.runs.truncated = true;
+  const { elements, stages, setFetch } = await setup(snapshot);
+  stages[2].click();
+  setFetch(async () => ({ ok: false, status: 503 }));
+  const loadMore = elements["issue-flows"].querySelectorAll("button")
+    .find((button) => button.className === "load-more");
+  await loadMore.click();
+  assert.equal(elements.notice.hidden, false);
+  assert.match(elements.notice.textContent, /GitHub fetch failed: runs/);
+  assert.match(elements["issue-flows"].textContent, /Could not load more runs \(HTTP 503\)/);
+  assert.match(elements["issue-flows"].textContent, /Load more runs/);
+  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
 });
 
 test("shows incomplete and stale results rather than healthy status", async () => {
   const snapshot = fixture();
   snapshot.runs = { data: null, error: "HTTP 403" };
-  const { elements, setFetch } = await setup(snapshot);
-  assert.match(elements.notice.textContent, /Incomplete data: runs/);
-  assert.match(elements["issue-flows"].textContent, /Worker running|Awaiting worker|Checks failing|Draft PR opened/);
+  const { elements, stages, setFetch } = await setup(snapshot);
+  stages[2].click();
+  assert.equal(elements.notice.hidden, false);
+  assert.match(elements.notice.textContent, /GitHub fetch failed: runs/);
+  assert.match(elements["issue-flows"].textContent, /Run list unknown/);
   setFetch(async () => { throw new Error("offline"); });
   await elements.refresh.click();
+  assert.equal(elements.notice.hidden, false);
   assert.match(elements.notice.textContent, /Displayed data is stale/);
 });
 
-test("refresh preserves issue flow and unassociated activity", async () => {
+test("refresh preserves issue flow without an unassociated activity card", async () => {
   const snapshot = fixture();
-  const { document, elements, setFetch } = await setup(snapshot);
+  const { document, elements, stages, setFetch } = await setup(snapshot);
+  stages[0].click();
   elements.refresh.focus();
   await elements.refresh.click();
   assert.equal(document.activeElement, elements.refresh);
@@ -37,5 +223,5 @@ test("refresh preserves issue flow and unassociated activity", async () => {
   setFetch(async () => ({ ok: true, json: async () => next }));
   await elements.refresh.click();
   assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
-  assert.match(elements["issue-flows"].textContent, /Unassociated activity/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Unassociated activity/);
 });
