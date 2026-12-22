@@ -56,8 +56,8 @@ class FakeGitHub:
                 "workflows": [
                     {
                         "id": 1,
-                        "name": "Test-gap Researcher",
-                        "path": ".github/workflows/research-test-gaps.lock.yml",
+                        "name": "Issue Researcher",
+                        "path": ".github/workflows/research-issue.lock.yml",
                         "state": "active",
                     },
                 ]
@@ -67,7 +67,7 @@ class FakeGitHub:
                     {
                         "id": 2,
                         "workflow_id": 1,
-                        "name": "Test-gap Researcher",
+                        "name": "Issue Researcher",
                         "status": "completed",
                         "conclusion": "failure",
                     },
@@ -134,10 +134,11 @@ class SnapshotTests(unittest.TestCase):
 
     def test_triggers_come_from_checkout_and_unknown_paths_are_not_read(self):
         trigger = dashboard.workflow_trigger(
-            ".github/workflows/research-test-gaps.lock.yml"
+            ".github/workflows/research-issue.lock.yml"
         )
-        self.assertIn("schedule", trigger["events"])
-        self.assertTrue(trigger["crons"])
+        self.assertIn("issues", trigger["events"])
+        self.assertIn("workflow_dispatch", trigger["events"])
+        self.assertEqual(trigger["crons"], [])
         self.assertIsNone(dashboard.workflow_trigger("../../etc/passwd"))
         self.assertIsNone(dashboard.workflow_trigger("dynamic/copilot"))
 
@@ -152,7 +153,11 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn("private body", json.dumps(result))
         self.assertNotIn("private output", json.dumps(result))
         self.assertIn(
-            "schedule", result["workflows"]["data"]["workflows"][0]["trigger"]["events"]
+            "issues", result["workflows"]["data"]["workflows"][0]["trigger"]["events"]
+        )
+        self.assertIn(
+            "workflow_dispatch",
+            result["workflows"]["data"]["workflows"][0]["trigger"]["events"],
         )
 
     def test_authenticated_switch_and_repeated_snapshot_do_not_mutate_cache(self):

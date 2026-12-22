@@ -28,6 +28,13 @@ continues to request reviews on drafts and pushes. No approval or merge gate
 was changed. Retiring `factory-diagram-drift` ends weekly draft-PR proposals
 for README diagram changes; maintainers must identify and make those updates.
 
+The first PR run exposed two dashboard tests whose fake workflow still pointed
+to the removed test-gap lock file
+([failed Dashboard CI](https://github.com/jplane/aw-test/actions/runs/51057366618)).
+Update the protected fixture to use the retained `research-issue` workflow and
+assert its current issue/manual-dispatch triggers without weakening the
+security checks.
+
 The README now describes the remaining issue researcher and distinguishes the
 active Copilot review ruleset from the retired GH-AW reviewer. After this change
 is merged, verify that the retired schedules and ready-for-review trigger no
