@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { reviewTier, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview } = require("./factory_review.cjs");
+const { classifyWorkerScope, ownerApproved, validationSettings, checkReview, reviewTarget, publishReview } = require("./factory_review.cjs");
 const MERGE_BASE = "a".repeat(40);
 
 test("manual/relay refresh uses a validated PR number from trusted main only", async () => {
@@ -22,17 +22,17 @@ test("manual/relay refresh uses a validated PR number from trusted main only", a
   }), /execute from main/);
 });
 
-test("routine feature changes are Tier 1; mixed and renamed sensitive changes are Tier 2", () => {
-  assert.equal(reviewTier([{ filename: "frontend/src/components/Widget.tsx" },
-    { filename: "factory-dashboard/README.md" }]), 1);
-  assert.equal(reviewTier([{ filename: "backend/app/projects/__init__.py" }]), 1);
+test("standard feature changes are standard scope; mixed and renamed elevated changes are elevated scope", () => {
+  assert.equal(classifyWorkerScope([{ filename: "frontend/src/components/Widget.tsx" },
+    { filename: "factory-dashboard/README.md" }]), "standard");
+  assert.equal(classifyWorkerScope([{ filename: "backend/app/projects/__init__.py" }]), "standard");
   for (const filename of ["factory-dashboard/server.py", "backend/app/main.py",
     "backend/app/reports/routes.py", "backend/app/project_model.py",
     "backend/app/projects/routes.py", "backend/app/projects/models.py",
     "backend/app/projects/validation.py", "backend/app/projects/nested/routes.py",
     "backend/migrations/versions/0002.py", "frontend/package-lock.json", "backend/uv.lock"]) {
-    assert.equal(reviewTier([{ filename: "factory-dashboard/app.js" }, { filename }]), 2);
-    assert.equal(reviewTier([{ filename: "docs/old.md", previous_filename: filename }]), 2);
+    assert.equal(classifyWorkerScope([{ filename: "factory-dashboard/app.js" }, { filename }]), "elevated");
+    assert.equal(classifyWorkerScope([{ filename: "docs/old.md", previous_filename: filename }]), "elevated");
   }
 });
 
