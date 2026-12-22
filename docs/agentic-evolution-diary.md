@@ -7,6 +7,24 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-22: Relocate application and factory code
+
+Move application code under `src/app/` and the dashboard and relay under
+`src/factory/`. Update [worker scope](factory/worker-scope.md), review
+classification, ownership, CI and workflow paths so the same boundaries follow
+the files; this is not an expansion of worker authority. The dashboard and
+relay continue to resolve their repository-root resources from the new paths.
+Local migration, coverage, policy and dashboard checks passed; the relocated
+workflow paths and review gates still require live verification after merge.
+[Copilot review](https://github.com/jplane/aw-test/pull/92#discussion_r5018730776)
+found that the relay's new default path crashed when imported from the shallow
+container path; path resolution now supports both layouts and CI starts the
+container as a smoke check.
+Further [review](https://github.com/jplane/aw-test/pull/92#discussion_r5019080105)
+identified older worker branches whose legacy paths would evade review and
+validation checks after the move. Both layouts remain protected, and the old
+local launcher remains ignored to prevent accidental credential commits.
+
 ## 2026-12-22: Name worker scopes by authority
 
 The numeric tier names did not clearly describe worker authority. Standard
@@ -155,7 +173,7 @@ The [corrected result](https://github.com/jplane/aw-test/pull/78#issuecomment-78
 stopped deployment before any review exception was applied. That experiment
 remains unmerged; a job condition does not establish safe admission behavior.
 
-Add a [protected relay](../factory-relay/README.md) alongside the read-only
+Add a [protected relay](../src/factory/relay/README.md) alongside the read-only
 dashboard. Signed owner-review events persist in a bounded local queue and
 dispatch the existing evaluator on trusted `main`. Remove the PR-merge-context
 notifier rather than trying another bot filter. The evaluator still rereads
@@ -480,7 +498,7 @@ or PR was created. This was the allowlist working, not a credential failure.
 
 [#22](https://github.com/jplane/aw-test/pull/22) addressed the coupling rather
 than granting write access to `App.test.tsx`. Projects UI, scoped styles, and
-component tests moved under `frontend/src/projects/`; backend application
+component tests moved under `src/app/frontend/src/projects/`; backend application
 logic and behavior tests moved to Projects directories as well. Protected
 integration tests now assert stable outcomes instead of exact UI copy. New
 files of the allowed types can be created inside the feature; sign-in, token

@@ -5,7 +5,7 @@ projects. The React frontend calls a FastAPI API backed by PostgreSQL. The app
 uses a single Entra tenant, but users cannot see one another's projects.
 
 [Development guide](docs/DEVELOPMENT.md) · [Software factory roadmap](docs/factory/ROADMAP.md)
-· [Local factory dashboard](factory-dashboard/README.md)
+· [Local factory dashboard](src/factory/dashboard/README.md)
 
 ## The agentic software factory today
 

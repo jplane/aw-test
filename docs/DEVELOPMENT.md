@@ -28,9 +28,9 @@ repository root unless a different directory is shown.
    post-logout return URI. Do not configure a client secret or enable implicit
    grants. Under **API permissions**, add the API's delegated `access_as_user`
    permission; grant consent as required by tenant policy.
-4. Copy `backend/.env.example` to `backend/.env` and set `ENTRA_TENANT_ID` and
-   `ENTRA_API_CLIENT_ID` from the API registration. Copy `frontend/.env.example`
-   to `frontend/.env`; set `VITE_ENTRA_TENANT_ID` to the same tenant ID,
+4. Copy `src/app/backend/.env.example` to `src/app/backend/.env` and set `ENTRA_TENANT_ID` and
+   `ENTRA_API_CLIENT_ID` from the API registration. Copy `src/app/frontend/.env.example`
+   to `src/app/frontend/.env`; set `VITE_ENTRA_TENANT_ID` to the same tenant ID,
    `VITE_ENTRA_SPA_CLIENT_ID` to the **SPA** client ID, and
    `VITE_ENTRA_API_SCOPE` to `api://<api-client-id>/access_as_user`. Vite
    variables are public and must never contain secrets.
@@ -46,7 +46,7 @@ docker compose up -d --wait db
 In one terminal:
 
 ```sh
-cd backend
+cd src/app/backend
 uv sync --locked
 uv run --locked alembic upgrade head
 uv run --locked uvicorn app.main:create_app --factory --reload
@@ -55,7 +55,7 @@ uv run --locked uvicorn app.main:create_app --factory --reload
 In another terminal:
 
 ```sh
-cd frontend
+cd src/app/frontend
 npm ci
 npm run dev
 ```
@@ -82,7 +82,7 @@ stops the database and keeps its data.
 
 ## Validation and CI
 
-Backend, from `backend/`:
+Backend, from `src/app/backend/`:
 
 ```sh
 uv run --locked ruff check
@@ -95,10 +95,10 @@ TEST_DATABASE_URL='postgresql+psycopg://enterprise:local-dev-only@127.0.0.1:5432
 Point `TEST_DATABASE_URL` only at a disposable PostgreSQL database migrated to
 `head`. Without it, the PostgreSQL lifecycle and owner-isolation cases are
 skipped. `--cov` enforces the backend coverage floor (80%, lines and branches)
-configured in [`backend/pyproject.toml`](../backend/pyproject.toml); omit it for
+configured in [`src/app/backend/pyproject.toml`](../src/app/backend/pyproject.toml); omit it for
 quick runs of individual tests.
 
-Frontend, from `frontend/`:
+Frontend, from `src/app/frontend/`:
 
 ```sh
 npm run lint
@@ -108,7 +108,7 @@ npm run build
 ```
 
 `npm run test:coverage` enforces the frontend floors in
-[`frontend/vite.config.ts`](../frontend/vite.config.ts)
+[`src/app/frontend/vite.config.ts`](../src/app/frontend/vite.config.ts)
 (75% lines and statements, 65% branches, 55% functions; `src/main.tsx` is
 excluded). `npm test` runs the tests without coverage. CI enforces both floors.
 
@@ -120,9 +120,9 @@ Dashboard and factory-policy CI additionally run the dashboard Python/Node
 suites and factory scope/review regressions. Locally:
 
 ```sh
-python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
-python3 -m unittest discover -s factory-relay
-node --test factory-dashboard/test_*.cjs
+python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'
+python3 -m unittest discover -s src/factory/relay
+node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
 ```

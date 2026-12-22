@@ -23,7 +23,7 @@ Mixed PRs are elevated scope. The deterministic **factory-review** check reads t
 complete changed-file list (including rename sources) and effective reviews
 through GitHub APIs. Both the evaluator workflow and helper execute from trusted
 `main`, never PR code. `pull_request_target` evaluates PR changes. The protected
-[local review relay](../../factory-relay/README.md) receives signed GitHub owner
+[local review relay](../../src/factory/relay/README.md) receives signed GitHub owner
 review events and dispatches the main-only gate with a validated PR number.
 Webhook state is not evidence: the evaluator rereads the live PR and reviews,
 then publishes the result against the exact evaluated head. The old
@@ -55,6 +55,9 @@ the GitHub compare API's merge-base commit, not the moving target-branch tip.
 This avoids rejecting unrelated changes already made on `main`. This keeps
 test commands, coverage floors and lint/test configuration protected even
 though their enclosing manifests permit dependency updates.
+During the source-layout transition, review classification and validation
+comparisons also recognize the former root-level paths, so older worker branches
+remain subject to the same checks.
 
 ## Boundaries
 
@@ -68,7 +71,7 @@ though their enclosing manifests permit dependency updates.
   routes, shared root fixtures, auth/access regressions and migration setup
   remain protected. Changes to `main.py` or models must not change token
   validation, CORS security, authorization or owner/tenant isolation.
-  Only the existing `backend/app/projects/__init__.py` routine-logic module
+  Only the existing `src/app/backend/app/projects/__init__.py` routine-logic module
   is standard scope; all other backend application modules, including new
   files inside `projects/`, are elevated scope. New routine modules can receive
   a reviewed policy exemption later, never an automatic directory exemption.

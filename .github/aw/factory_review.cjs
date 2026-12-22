@@ -3,13 +3,11 @@
 const { execFileSync } = require("node:child_process");
 
 const sensitive = [
-  /^factory-dashboard\/server\.py$/,
-  /^factory-dashboard\/index\.html$/,
-  /^factory-dashboard\/ui_test_helpers\.cjs$/,
-  /^frontend\/index\.html$/,
-  /^backend\/app\/(?!projects\/__init__\.py$)/,
-  /^backend\/migrations\//,
-  /^(frontend\/package(?:-lock)?\.json|backend\/(?:pyproject\.toml|uv\.lock))$/,
+  /^(?:src\/factory\/dashboard|factory-dashboard)\/(?:server\.py|index\.html|ui_test_helpers\.cjs)$/,
+  /^(?:src\/app\/)?frontend\/index\.html$/,
+  /^(?:src\/app\/)?backend\/app\/(?!projects\/__init__\.py$)/,
+  /^(?:src\/app\/)?backend\/migrations\//,
+  /^(?:src\/app\/)?(?:frontend\/package(?:-lock)?\.json|backend\/(?:pyproject\.toml|uv\.lock))$/,
 ];
 
 function classifyWorkerScope(files) {
@@ -39,7 +37,7 @@ function ownerApproved(reviews, head, author, owner = "jplane") {
 }
 
 function validationSettings(path, content) {
-  if (path === "frontend/package.json") {
+  if (path === "src/app/frontend/package.json" || path === "frontend/package.json") {
     return JSON.stringify(Object.entries(JSON.parse(content).scripts || {}).sort());
   }
   return execFileSync("python3", ["-c",
@@ -48,7 +46,8 @@ function validationSettings(path, content) {
 }
 
 async function preserveValidation({ github, context, pr, files }) {
-  const paths = ["frontend/package.json", "backend/pyproject.toml"].filter((path) =>
+  const paths = ["src/app/frontend/package.json", "src/app/backend/pyproject.toml",
+    "frontend/package.json", "backend/pyproject.toml"].filter((path) =>
     files.some((file) => [file.filename, file.previous_filename].includes(path)));
   if (!paths.length) return;
   const { data: comparison } = await github.rest.repos.compareCommits({

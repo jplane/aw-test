@@ -12,7 +12,7 @@ Requires Python 3.10+ on Linux or another Unix platform. No Python packages are
 required. From the repository root:
 
 ```sh
-python3 factory-relay/relay.py init
+python3 src/factory/relay/relay.py init
 ```
 
 This creates a private, gitignored `.factory-relay/config.json` with a generated
@@ -29,7 +29,7 @@ Protect and rotate it accordingly. The independent review App's private key
 remains exclusively in GitHub's main-only `factory-review` environment.
 
 ```sh
-python3 factory-relay/relay.py serve
+python3 src/factory/relay/relay.py serve
 ```
 
 The signed intake is `http://127.0.0.1:8767/webhooks/github`; `/healthz` reports
@@ -89,7 +89,7 @@ Using the HTTPS URL ending in `.devtunnels.ms` (without a port), create a
 repository webhook through the operator's separately authenticated `gh` CLI:
 
 ```sh
-python3 factory-relay/relay.py hook --url https://YOUR-TUNNEL.devtunnels.ms/
+python3 src/factory/relay/relay.py hook --url https://YOUR-TUNNEL.devtunnels.ms/
 ```
 
 The command sends the generated secret directly to GitHub through stdin, without
@@ -117,7 +117,7 @@ backoff. Authentication/permission errors and unexpected responses remain failed
 and visible; fix configuration, restart the relay if credentials changed, then:
 
 ```sh
-python3 factory-relay/relay.py retry DELIVERY_UUID
+python3 src/factory/relay/relay.py retry DELIVERY_UUID
 ```
 
 Dispatch is at-least-once: a crash after GitHub accepts a request may cause an
@@ -145,7 +145,7 @@ polling delay or second workflow-approval step.
 Build from the repository root:
 
 ```sh
-docker build -f factory-relay/Dockerfile -t factory-relay:local .
+docker build -f src/factory/relay/Dockerfile -t factory-relay:local .
 docker run --rm --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:8767:8767 -p 127.0.0.1:8768:8768 \
   -v "$PWD/.factory-relay:/data" factory-relay:local
@@ -165,7 +165,7 @@ status endpoint publicly or claim this prototype is production-ready.
 ## Checks
 
 ```sh
-python3 -m unittest discover -s factory-relay
-python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
-node --test factory-dashboard/test_*.cjs .github/aw/test_factory_review.cjs
+python3 -m unittest discover -s src/factory/relay
+python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'
+node --test src/factory/dashboard/test_*.cjs .github/aw/test_factory_review.cjs
 ```
