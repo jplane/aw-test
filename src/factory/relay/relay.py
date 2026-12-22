@@ -27,7 +27,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 REPOSITORY = "jplane/aw-test"
 REPOSITORY_ID = 1497104379
 WORKFLOW = "factory-review-gate.yml"
-DEFAULT_DATA = Path(__file__).resolve().parent.parent / ".factory-relay"
+DEFAULT_DATA = Path(__file__).resolve().parents[3] / ".factory-relay"
 MAX_BODY = 1024 * 1024
 DELIVERY_ID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"

@@ -29,10 +29,10 @@ steps:
   - name: Set up frontend Node.js
     uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
     with:
-      node-version-file: frontend/.node-version
+      node-version-file: src/app/frontend/.node-version
       package-manager-cache: false
   - name: Install locked frontend dependencies without lifecycle scripts
-    working-directory: frontend
+    working-directory: src/app/frontend
     run: npm ci --ignore-scripts --no-audit --no-fund
   - name: Set up backend uv and Python
     uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
@@ -41,7 +41,7 @@ steps:
       python-version: "3.13"
       enable-cache: false
   - name: Install locked backend dependencies
-    working-directory: backend
+    working-directory: src/app/backend
     run: uv sync --locked
 tools:
   bash: true
@@ -73,43 +73,43 @@ safe-outputs:
       exclude:
         - /README.md
         - /docs/DEVELOPMENT.md
-        - /factory-dashboard/README.md
-        - /frontend/package.json
-        - /frontend/package-lock.json
-        - /backend/pyproject.toml
-        - /backend/uv.lock
+        - /src/factory/dashboard/README.md
+        - /src/app/frontend/package.json
+        - /src/app/frontend/package-lock.json
+        - /src/app/backend/pyproject.toml
+        - /src/app/backend/uv.lock
     exclude-lock-yml: true
     fallback-as-issue: false
     if-no-changes: error
     github-token-for-extra-empty-commit: none
     allowed-files:
-      - frontend/src/*/**.tsx
-      - frontend/src/*/**.ts
-      - frontend/src/*/**.css
-      - frontend/src/style.css
-      - frontend/index.html
-      - frontend/package.json
-      - frontend/package-lock.json
-      - backend/app/*/**.py
-      - backend/app/__init__.py
-      - backend/app/main.py
-      - backend/app/project_model.py
-      - backend/tests/projects/test_*.py
-      - backend/tests/projects/**/test_*.py
-      - backend/tests/test_feature_*.py
-      - backend/migrations/versions/**.py
-      - backend/pyproject.toml
-      - backend/uv.lock
-      - factory-dashboard/app.js
-      - factory-dashboard/style.css
-      - factory-dashboard/index.html
-      - factory-dashboard/server.py
-      - factory-dashboard/README.md
-      - factory-dashboard/features/**.py
-      - factory-dashboard/test_feature_*.py
-      - factory-dashboard/test_feature_*.cjs
-      - factory-dashboard/test_ui.cjs
-      - factory-dashboard/ui_test_helpers.cjs
+      - src/app/frontend/src/*/**.tsx
+      - src/app/frontend/src/*/**.ts
+      - src/app/frontend/src/*/**.css
+      - src/app/frontend/src/style.css
+      - src/app/frontend/index.html
+      - src/app/frontend/package.json
+      - src/app/frontend/package-lock.json
+      - src/app/backend/app/*/**.py
+      - src/app/backend/app/__init__.py
+      - src/app/backend/app/main.py
+      - src/app/backend/app/project_model.py
+      - src/app/backend/tests/projects/test_*.py
+      - src/app/backend/tests/projects/**/test_*.py
+      - src/app/backend/tests/test_feature_*.py
+      - src/app/backend/migrations/versions/**.py
+      - src/app/backend/pyproject.toml
+      - src/app/backend/uv.lock
+      - src/factory/dashboard/app.js
+      - src/factory/dashboard/style.css
+      - src/factory/dashboard/index.html
+      - src/factory/dashboard/server.py
+      - src/factory/dashboard/README.md
+      - src/factory/dashboard/features/**.py
+      - src/factory/dashboard/test_feature_*.py
+      - src/factory/dashboard/test_feature_*.cjs
+      - src/factory/dashboard/test_ui.cjs
+      - src/factory/dashboard/ui_test_helpers.cjs
       - README.md
       - docs/DEVELOPMENT.md
 jobs:
@@ -230,15 +230,15 @@ Work on the local branch `factory/issue-${{ github.event.issue.number }}`.
 Add focused regression tests when behavior changes. Use the preinstalled
 dependencies and, in the agent sandbox, run the checks for each app you change:
 
-- `frontend/`: `npm run lint`, `npm run typecheck`, `npm run test:coverage`,
+- `src/app/frontend/`: `npm run lint`, `npm run typecheck`, `npm run test:coverage`,
   and `npm run build`.
-- `backend/`: `uv run --locked --offline ruff check`,
+- `src/app/backend/`: `uv run --locked --offline ruff check`,
   `uv run --locked --offline ruff format --check`, and
   `uv run --locked --offline pytest --cov`. PostgreSQL is unavailable here,
   so the database tests are skipped and the coverage floor may fail; say so
   explicitly. Backend CI runs those tests and `alembic check`.
-- `factory-dashboard/`: `python3 -m unittest discover -s factory-dashboard -p 'test_*.py'`
-  and `node --test factory-dashboard/test_*.cjs`.
+- `src/factory/dashboard/`: `python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'`
+  and `node --test src/factory/dashboard/test_*.cjs`.
 
 For Tier 2, add focused data-exposure, route, schema/migration, or dependency
 regressions as applicable without weakening protected tests. Migration changes

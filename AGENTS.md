@@ -2,9 +2,9 @@
 
 ## Project shape
 
-- `backend/` is a FastAPI API backed by PostgreSQL, with SQLAlchemy models,
+- `src/app/backend/` is a FastAPI API backed by PostgreSQL, with SQLAlchemy models,
   Alembic migrations, and Microsoft Entra ID token validation.
-- `frontend/` is a React and TypeScript single-page app built with Vite. It
+- `src/app/frontend/` is a React and TypeScript single-page app built with Vite. It
   signs users in with Microsoft Entra ID and calls the API.
 - `.github/workflows/backend-ci.yml` and `frontend-ci.yml` run the respective
   validation suites on pushes to `main` and on pull requests.
@@ -44,9 +44,9 @@
 ## Design features and tiered agent changes
 
 - Keep routine changes and their tests inside one feature boundary. For
-  Projects, use `frontend/src/projects/` for UI, CSS modules and component
-  tests, `backend/app/projects/` for application logic, and
-  `backend/tests/projects/` for behavior tests. Follow this layout for new
+  Projects, use `src/app/frontend/src/projects/` for UI, CSS modules and component
+  tests, `src/app/backend/app/projects/` for application logic, and
+  `src/app/backend/tests/projects/` for behavior tests. Follow this layout for new
   features; worker access follows the compiled policy and the
   [tiered scope](docs/factory/worker-scope.md), not directory creation alone.
 - Pass narrow operations into features. Keep credentials, sign-in, token

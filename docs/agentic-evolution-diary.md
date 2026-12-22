@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-22: Relocate application and factory code
+
+Move application code under `src/app/` and the dashboard and relay under
+`src/factory/`. Update [worker scope](factory/worker-scope.md), review
+classification, ownership, CI and workflow paths so the same boundaries follow
+the files; this is not an expansion of worker authority. The dashboard and
+relay continue to resolve their repository-root resources from the new paths.
+Local migration, coverage, policy and dashboard checks passed; the relocated
+workflow paths and review gates still require live verification after merge.
+
 ## 2026-12-19: Remove mandatory branch review approvals for a sole maintainer
 
 The sole code owner opened [#82](https://github.com/jplane/aw-test/pull/82)
@@ -93,7 +103,7 @@ The [corrected result](https://github.com/jplane/aw-test/pull/78#issuecomment-78
 stopped deployment before any review exception was applied. That experiment
 remains unmerged; a job condition does not establish safe admission behavior.
 
-Add a [protected relay](../factory-relay/README.md) alongside the read-only
+Add a [protected relay](../src/factory/relay/README.md) alongside the read-only
 dashboard. Signed owner-review events persist in a bounded local queue and
 dispatch the existing evaluator on trusted `main`. Remove the PR-merge-context
 notifier rather than trying another bot filter. The evaluator still rereads
@@ -418,7 +428,7 @@ or PR was created. This was the allowlist working, not a credential failure.
 
 [#22](https://github.com/jplane/aw-test/pull/22) addressed the coupling rather
 than granting write access to `App.test.tsx`. Projects UI, scoped styles, and
-component tests moved under `frontend/src/projects/`; backend application
+component tests moved under `src/app/frontend/src/projects/`; backend application
 logic and behavior tests moved to Projects directories as well. Protected
 integration tests now assert stable outcomes instead of exact UI copy. New
 files of the allowed types can be created inside the feature; sign-in, token

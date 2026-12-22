@@ -18,7 +18,7 @@ from features.workflows import enrich_snapshot
 from relay_status import read_relay_status
 
 ROOT = Path(__file__).resolve().parent
-REPO_ROOT = ROOT.parent
+REPO_ROOT = ROOT.parents[2]
 OWNER = "jplane"
 REPO = "aw-test"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"

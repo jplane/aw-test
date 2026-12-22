@@ -10,14 +10,14 @@ approve changes, modify GitHub, or require any third-party packages.
 Requires Python 3.10 or later:
 
 ```sh
-python3 factory-dashboard/server.py
+python3 src/factory/dashboard/server.py
 ```
 
 Open <http://127.0.0.1:8765>. Use `--port 8766` to choose another port.
 The server binds only to `127.0.0.1`; it is not a shared or production server.
 Stop it with Ctrl+C.
 
-The optional [protected review relay](../factory-relay/README.md) runs alongside
+The optional [protected review relay](../relay/README.md) runs alongside
 this app. Add `--relay-port 8768` to show a small read-only delivery view. The
 dashboard does not dispatch, retry, approve or merge; accepted transport does
 not mean a passing review check. Relay status is opt-in and never contains its
@@ -44,19 +44,19 @@ In Bash, start the server without placing the token in shell history:
 ```sh
 read -rs -p "GitHub token: " FACTORY_DASHBOARD_GITHUB_TOKEN; echo
 export FACTORY_DASHBOARD_GITHUB_TOKEN
-python3 factory-dashboard/server.py
+python3 src/factory/dashboard/server.py
 unset FACTORY_DASHBOARD_GITHUB_TOKEN
 ```
 
 Alternatively, make a local launcher with the token saved in it:
 
 ```sh
-cp -i factory-dashboard/start.local.sh.example factory-dashboard/start.local.sh
-chmod 700 factory-dashboard/start.local.sh
+cp -i src/factory/dashboard/start.local.sh.example src/factory/dashboard/start.local.sh
+chmod 700 src/factory/dashboard/start.local.sh
 ```
 
-Replace `REPLACE_WITH_YOUR_TOKEN` in `factory-dashboard/start.local.sh`, then run
-`factory-dashboard/start.local.sh` (or add `--port 8766`). The local copy is
+Replace `REPLACE_WITH_YOUR_TOKEN` in `src/factory/dashboard/start.local.sh`, then run
+`src/factory/dashboard/start.local.sh` (or add `--port 8766`). The local copy is
 gitignored; the `.example` file is tracked and must not contain a real token.
 The local copy contains a plaintext credential, so keep its permissions
 restricted and do not share it. The launcher binds to loopback just like the
@@ -92,6 +92,6 @@ machine where untrusted users can access its loopback interface.
 Run the focused tests with:
 
 ```sh
-python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
-node --test factory-dashboard/test_*.cjs
+python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'
+node --test src/factory/dashboard/test_*.cjs
 ```

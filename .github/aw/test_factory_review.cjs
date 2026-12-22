@@ -23,15 +23,15 @@ test("manual/relay refresh uses a validated PR number from trusted main only", a
 });
 
 test("routine feature changes are Tier 1; mixed and renamed sensitive changes are Tier 2", () => {
-  assert.equal(reviewTier([{ filename: "frontend/src/components/Widget.tsx" },
-    { filename: "factory-dashboard/README.md" }]), 1);
-  assert.equal(reviewTier([{ filename: "backend/app/projects/__init__.py" }]), 1);
-  for (const filename of ["factory-dashboard/server.py", "backend/app/main.py",
-    "backend/app/reports/routes.py", "backend/app/project_model.py",
-    "backend/app/projects/routes.py", "backend/app/projects/models.py",
-    "backend/app/projects/validation.py", "backend/app/projects/nested/routes.py",
-    "backend/migrations/versions/0002.py", "frontend/package-lock.json", "backend/uv.lock"]) {
-    assert.equal(reviewTier([{ filename: "factory-dashboard/app.js" }, { filename }]), 2);
+  assert.equal(reviewTier([{ filename: "src/app/frontend/src/components/Widget.tsx" },
+    { filename: "src/factory/dashboard/README.md" }]), 1);
+  assert.equal(reviewTier([{ filename: "src/app/backend/app/projects/__init__.py" }]), 1);
+  for (const filename of ["src/factory/dashboard/server.py", "src/app/backend/app/main.py",
+    "src/app/backend/app/reports/routes.py", "src/app/backend/app/project_model.py",
+    "src/app/backend/app/projects/routes.py", "src/app/backend/app/projects/models.py",
+    "src/app/backend/app/projects/validation.py", "src/app/backend/app/projects/nested/routes.py",
+    "src/app/backend/migrations/versions/0002.py", "src/app/frontend/package-lock.json", "src/app/backend/uv.lock"]) {
+    assert.equal(reviewTier([{ filename: "src/factory/dashboard/app.js" }, { filename }]), 2);
     assert.equal(reviewTier([{ filename: "docs/old.md", previous_filename: filename }]), 2);
   }
 });
@@ -114,20 +114,20 @@ function fixture(files, reviews = [], nextHead = "head") {
 }
 
 test("gate fails sensitive work without fresh approval and detects head races", async () => {
-  const missing = fixture([{ filename: "factory-dashboard/server.py" }]);
+  const missing = fixture([{ filename: "src/factory/dashboard/server.py" }]);
   const blocked = await checkReview(missing);
   assert.equal(blocked.state, "approval_required");
   assert.match(blocked.messages[0], /approval/);
-  const approved = fixture([{ filename: "factory-dashboard/server.py" }], [approval]);
+  const approved = fixture([{ filename: "src/factory/dashboard/server.py" }], [approval]);
   assert.deepEqual(await checkReview(approved), { state: "accepted", messages: [] });
-  const raced = fixture([{ filename: "factory-dashboard/server.py" }], [approval], "new");
+  const raced = fixture([{ filename: "src/factory/dashboard/server.py" }], [approval], "new");
   const changed = await checkReview(raced);
   assert.equal(changed.state, "head_changed");
   assert.match(changed.messages[0], /head changed/);
 });
 
 test("gate rejects incomplete file evidence instead of defaulting to routine", async () => {
-  const incomplete = fixture([{ filename: "factory-dashboard/app.js" }]);
+  const incomplete = fixture([{ filename: "src/factory/dashboard/app.js" }]);
   incomplete.pr.changed_files = 2;
   await assert.rejects(checkReview(incomplete), /incomplete/);
 });
@@ -135,11 +135,11 @@ test("gate rejects incomplete file evidence instead of defaulting to routine", a
 test("dependency proposals cannot modify validation commands or Python tool settings", async () => {
   const base = '[project]\ndependencies = ["old"]\n[tool.coverage.report]\nfail_under = 80\n';
   const deps = base.replace('"old"', '"new"');
-  assert.equal(validationSettings("backend/pyproject.toml", base),
-    validationSettings("backend/pyproject.toml", deps));
-  assert.notEqual(validationSettings("backend/pyproject.toml", base),
-    validationSettings("backend/pyproject.toml", base.replace("80", "0")));
-  const unchanged = fixture([{ filename: "frontend/package.json" }], [approval]);
+  assert.equal(validationSettings("src/app/backend/pyproject.toml", base),
+    validationSettings("src/app/backend/pyproject.toml", deps));
+  assert.notEqual(validationSettings("src/app/backend/pyproject.toml", base),
+    validationSettings("src/app/backend/pyproject.toml", base.replace("80", "0")));
+  const unchanged = fixture([{ filename: "src/app/frontend/package.json" }], [approval]);
   unchanged.github.rest.repos = {
     async compareCommits({ base, head }) {
       assert.equal(base, "target-tip");
@@ -163,7 +163,7 @@ test("dependency proposals cannot modify validation commands or Python tool sett
 });
 
 test("divergent target-branch validation updates do not block dependency-only PRs", async () => {
-  const input = fixture([{ filename: "backend/pyproject.toml" }], [approval]);
+  const input = fixture([{ filename: "src/app/backend/pyproject.toml" }], [approval]);
   input.github.rest.repos = {
     async compareCommits() { return { data: { merge_base_commit: { sha: MERGE_BASE } } }; },
     async getContent({ ref }) {
@@ -216,7 +216,7 @@ test("non-worker PRs receive a success check on their exact head without evaluat
 });
 
 test("trusted publisher anchors decisions to the live PR head, not notifier output", async () => {
-  const input = fixture([{ filename: "factory-dashboard/server.py" }], [approval]);
+  const input = fixture([{ filename: "src/factory/dashboard/server.py" }], [approval]);
   input.context.eventName = "workflow_run";
   input.context.payload = { workflow_run: { event: "pull_request_review",
     pull_requests: [{ number: 67 }], head_sha: "untrusted-old-head", conclusion: "failure" } };
@@ -239,7 +239,7 @@ test("publisher preserves getter-backed repository context for routine and sensi
     get repo() { return { owner: "jplane", repo: "aw-test" }; }
   }
   for (const eventName of ["pull_request_target", "workflow_run", "workflow_dispatch"]) {
-    for (const filename of ["factory-dashboard/app.js", "factory-dashboard/server.py"]) {
+    for (const filename of ["src/factory/dashboard/app.js", "src/factory/dashboard/server.py"]) {
       const input = fixture([{ filename }], [approval]);
       input.context = Object.assign(new RuntimeContext(), {
         eventName,
@@ -278,7 +278,7 @@ test("publisher preserves getter-backed repository context for routine and sensi
 
 test("approval refresh updates the required decision without leaving a failed publisher job", async () => {
   const reviews = [];
-  const input = fixture([{ filename: "factory-dashboard/server.py" }], reviews);
+  const input = fixture([{ filename: "src/factory/dashboard/server.py" }], reviews);
   input.context.eventName = "pull_request_target";
   const creates = [], updates = [];
   input.github.rest.checks = {
@@ -303,7 +303,7 @@ test("approval refresh updates the required decision without leaving a failed pu
 
 test("publisher blocks missing approval and surfaces API errors and head races", async () => {
   for (const mode of ["missing", "error", "race", "before-race"]) {
-    const input = fixture([{ filename: "factory-dashboard/server.py" }],
+    const input = fixture([{ filename: "src/factory/dashboard/server.py" }],
       mode === "missing" ? [] : [approval], mode === "before-race" ? "new-head" : "head");
     input.context.eventName = "pull_request_target";
     const updates = [];
@@ -332,7 +332,7 @@ test("publisher blocks missing approval and surfaces API errors and head races",
 
 test("check publication errors propagate without reporting a completed successful check", async () => {
   for (const stage of ["create", "update"]) {
-    const input = fixture([{ filename: "factory-dashboard/server.py" }], [approval]);
+    const input = fixture([{ filename: "src/factory/dashboard/server.py" }], [approval]);
     input.context.eventName = "pull_request_target";
     let status;
     input.github.rest.checks = {

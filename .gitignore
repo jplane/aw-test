@@ -10,5 +10,5 @@ dist/
 coverage/
 .coverage
 *.egg-info/
-/factory-dashboard/start.local.sh
+/src/factory/dashboard/start.local.sh
 /.factory-relay/

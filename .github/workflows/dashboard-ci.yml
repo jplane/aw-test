@@ -17,12 +17,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: frontend/.node-version
+          node-version-file: src/app/frontend/.node-version
           package-manager-cache: false
       - run: python3 -m unittest discover -s .github/aw
       - run: node --test .github/aw/test_factory_review.cjs
-      - run: python3 -m unittest discover -s factory-relay
-      - run: docker build -f factory-relay/Dockerfile -t factory-relay:test .
+      - run: python3 -m unittest discover -s src/factory/relay
+      - run: docker build -f src/factory/relay/Dockerfile -t factory-relay:test .
   dashboard:
     runs-on: ubuntu-latest
     steps:
@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: frontend/.node-version
+          node-version-file: src/app/frontend/.node-version
           package-manager-cache: false
-      - run: python3 -m unittest discover -s factory-dashboard -p 'test_*.py'
-      - run: node --test factory-dashboard/test_*.cjs
+      - run: python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'
+      - run: node --test src/factory/dashboard/test_*.cjs

@@ -34,8 +34,8 @@ safe-outputs:
 # Test-gap Researcher
 
 Inspect the repository's trusted default-branch application code and tests.
-Focus on backend behavior in `backend/app/` and `backend/tests/`, and frontend
-behavior in `frontend/src/` and its tests. Read only the files needed to verify
+Focus on backend behavior in `src/app/backend/app/` and `src/app/backend/tests/`, and frontend
+behavior in `src/app/frontend/src/` and its tests. Read only the files needed to verify
 a specific candidate. For each file, call `get_file_contents` with
 `owner: jplane`, `repo: aw-test`, `ref: main`, and its repository-relative
 `path`; do not fetch PR refs or use another read path.

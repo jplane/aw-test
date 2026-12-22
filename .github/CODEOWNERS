@@ -2,34 +2,34 @@
 # The last matching pattern takes precedence.
 
 # Authentication, authorization, and Entra configuration
-/backend/app/auth.py      @jplane
-/backend/app/config.py    @jplane
-/backend/app/project_routes.py @jplane
-/backend/tests/test_project_access.py @jplane
-/frontend/src/main.tsx    @jplane
-/frontend/src/App.tsx     @jplane
-/frontend/src/App.test.tsx @jplane
-/frontend/src/api.ts      @jplane
-/frontend/public/auth-popup.html @jplane
+/src/app/backend/app/auth.py      @jplane
+/src/app/backend/app/config.py    @jplane
+/src/app/backend/app/project_routes.py @jplane
+/src/app/backend/tests/test_project_access.py @jplane
+/src/app/frontend/src/main.tsx    @jplane
+/src/app/frontend/src/App.tsx     @jplane
+/src/app/frontend/src/App.test.tsx @jplane
+/src/app/frontend/src/api.ts      @jplane
+/src/app/frontend/public/auth-popup.html @jplane
 **/.env.example           @jplane
 
 # The local dashboard handles GitHub data and a server-side credential.
-/factory-dashboard/       @jplane
-/factory-relay/           @jplane
+/src/factory/dashboard/       @jplane
+/src/factory/relay/           @jplane
 /.dockerignore           @jplane
 
 # Database migrations
-/backend/app/             @jplane
-/backend/migrations/      @jplane
-/backend/alembic.ini      @jplane
-/backend/app/project_model.py @jplane
+/src/app/backend/app/             @jplane
+/src/app/backend/migrations/      @jplane
+/src/app/backend/alembic.ini      @jplane
+/src/app/backend/app/project_model.py @jplane
 
 # Dependency changes and browser shell require designated implementation review.
-/backend/pyproject.toml   @jplane
-/backend/uv.lock          @jplane
-/frontend/package.json   @jplane
-/frontend/package-lock.json @jplane
-/frontend/index.html     @jplane
+/src/app/backend/pyproject.toml   @jplane
+/src/app/backend/uv.lock          @jplane
+/src/app/frontend/package.json   @jplane
+/src/app/frontend/package-lock.json @jplane
+/src/app/frontend/index.html     @jplane
 
 # Automation, workflows, and ownership rules
 /.github/                 @jplane
