@@ -17,6 +17,68 @@ relay continue to resolve their repository-root resources from the new paths.
 Local migration, coverage, policy and dashboard checks passed; the relocated
 workflow paths and review gates still require live verification after merge.
 
+## 2026-12-22: Name worker scopes by authority
+
+The numeric tier names did not clearly describe worker authority. Standard
+worker scope replaces Tier 1, elevated worker scope replaces Tier 2, and
+maintainer-only scope replaces Tier 3. The [scope guide](factory/worker-scope.md)
+and [review gate](../.github/aw/factory_review.cjs) retain the existing
+boundaries and review requirements; mixed worker proposals remain elevated.
+The `factory:ready` dispatch label and `FACTORY_TIERED_SCOPE_ENABLED` variable
+are unchanged. Historical entries retain their original terminology.
+
+The updated worker prompt and review-check messages require deployment to
+`main`; live behavior after deployment remains unverified. The review gate
+classifies worker PR paths as standard or elevated, not maintainer-only; the
+separate publication policy and protected-responsibility rules remain in force.
+
+## 2026-12-22: Retire selected research and assistant workflows
+
+At maintainer request, remove the weekday `research-test-gaps` and
+`research-api-frontend-drift` workflows, the `pr-review` comment-only reviewer,
+and the weekly `factory-diagram-drift` proposer, together with their compiled
+lock files. Also make the retained `research-issue` workflow manual-only by
+removing its issue-label trigger while keeping the `workflow_dispatch` input.
+This is a scope decision, not a reported workflow failure. The researchers were
+introduced in [#12](https://github.com/jplane/aw-test/pull/12),
+the reviewer in [#13](https://github.com/jplane/aw-test/pull/13) and refined in
+[#16](https://github.com/jplane/aw-test/pull/16), and the diagram proposer in
+[#20](https://github.com/jplane/aw-test/pull/20).
+
+The test-gap workflow's existing findings, including
+[#88](https://github.com/jplane/aw-test/issues/88), remain unchanged and still
+require normal issue triage. No `[factory:api-contract]` issue was found during
+this change. Retiring `pr-review` stops its non-blocking GH-AW comment review
+when a PR becomes ready; the separate, active
+[Copilot review ruleset](https://github.com/jplane/aw-test/rules/29688429)
+continues to request reviews on drafts and pushes. No approval or merge gate
+was changed. Retiring `factory-diagram-drift` ends weekly draft-PR proposals
+for README diagram changes; maintainers must identify and make those updates.
+
+The first PR run exposed two dashboard tests whose fake workflow still pointed
+to the removed test-gap lock file
+([failed Dashboard CI](https://github.com/jplane/aw-test/actions/runs/51057366618)).
+Update the protected fixture to use the retained `research-issue` workflow and
+assert its manual-dispatch trigger without weakening the
+security checks.
+
+Copilot review also found the development guide still described a label
+trigger ([review comment](https://github.com/jplane/aw-test/pull/89#discussion_r5017286732)).
+Update it to document manual dispatch as the sole trigger.
+
+Manual dispatch requires repository write access
+([GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow));
+triage-only collaborators cannot use it. Remove `triage` from the workflow's
+role allowlist and update the development guide to state the actual access
+requirement ([Copilot review](https://github.com/jplane/aw-test/pull/89#discussion_r5017327654)).
+
+The README now describes the manual-only issue researcher and distinguishes
+the active Copilot review ruleset from the retired GH-AW reviewer. After this
+change is merged, verify that retired schedules and the ready-for-review
+trigger no longer run, and that issue labeling alone no longer starts research.
+Manual dispatch remains available. This change does not cancel any workflow
+run already in progress.
+
 ## 2026-12-19: Remove mandatory branch review approvals for a sole maintainer
 
 The sole code owner opened [#82](https://github.com/jplane/aw-test/pull/82)

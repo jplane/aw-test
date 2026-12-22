@@ -127,9 +127,9 @@ python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
 ```
 
-The [worker scope guide](factory/worker-scope.md) defines Tier 1 routine and
-Tier 2 sensitive draft proposals, protected Tier 3 responsibilities, and the
-mandatory branch-protection activation steps. Tier 2 is not permission to
+The [worker scope guide](factory/worker-scope.md) defines standard and elevated
+worker-scope draft proposals, maintainer-only responsibilities, and the
+mandatory branch-protection activation steps. Elevated worker scope is not permission to
 change authentication or credential handling. The `factory-review` check uses
 trusted main-branch workflow/code and requires fresh designated-owner approval
 for sensitive factory PRs. Its dedicated App and main-only secret environment
@@ -149,12 +149,10 @@ event before any job starts. See the
 ## Issue research
 
 After the Issue Researcher workflow is merged into `main`, an admin, maintainer,
-write, or triage collaborator can apply the `research` label to an issue. A
-collaborator with permission to manually run workflows can instead select
-**Issue Researcher** in Actions, choose `main`, and enter the issue number,
-or run the following command. An existing `research` label does not
-automatically trigger a run when the workflow is first merged; remove and
-reapply it, or use manual dispatch.
+a collaborator with write access or higher can manually select **Issue
+Researcher** in Actions, choose `main`, and enter the issue number, or run the
+following command. Manual dispatch is the sole trigger; applying or reapplying
+a label does not start a run.
 
 ```sh
 gh workflow run research-issue.lock.yml --ref main -f issue_number=62
@@ -164,11 +162,7 @@ Each completed research result adds a new findings comment; earlier comments
 are not replaced. Recommendations are suggestions for people, not automatic
 changes to other issues. A run can fail or report incomplete without posting a
 comment, for example if its issue is inaccessible. Manual input must identify
-an issue, not a pull request. Non-`research` label events can appear as skipped
-runs.
-As with other Actions workflows, events produced by the repository's
-`GITHUB_TOKEN` generally do not trigger another workflow; use a human-applied
-label or manual dispatch.
+an issue, not a pull request.
 
 The researcher requires the existing `COPILOT_GITHUB_TOKEN` Actions secret.
 It reads repository material through the approved-integrity GitHub gateway,

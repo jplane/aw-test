@@ -97,7 +97,7 @@ printing it or putting it in command arguments. It subscribes only to
 `pull_request_review`; do not create duplicate hooks. Record the returned hook ID.
 GitHub's signed ping must succeed. Verify an actual bot review is ignored, then
 a human current-head approval causes a main gate run and the App's successful
-check on that exact head. A COMMENT review tests transport, not Tier 2 approval.
+check on that exact head. A COMMENT review tests transport, not elevated-scope approval.
 
 When finished, remove the specific repository hook through GitHub settings or
 `gh api --method DELETE repos/jplane/aw-test/hooks/HOOK_ID` and stop devtunnel.

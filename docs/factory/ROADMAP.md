@@ -61,16 +61,16 @@ and unchanged in title and body, and that no worker PR already exists for it
 approve a revised issue, remove and reapply the label.
 
 The proposed [tiered implementation scope](worker-scope.md) permits routine
-UI/business logic/documentation changes (Tier 1) and sensitive server/data,
-composition, model, migration and dependency changes (Tier 2). Both produce
-drafts with required CI and human review; Tier 2 additionally requires fresh
+UI/business logic/documentation changes (standard worker scope) and server/data,
+composition, model, migration and dependency changes (elevated worker scope). Both produce
+drafts with required CI and human review; elevated scope additionally requires fresh
 designated-owner approval and risk-specific regressions. Authentication,
 authorization, credential handling, ownership isolation, protected security
-tests, workflow/config gates and worker authority remain Tier 3 maintainer
+tests, workflow/config gates and worker authority remain maintainer-only scope
 work. Existing ownership routes and token-transport files are not writable.
 
 The dashboard HTML, README and shared UI tests can change; its server can
-receive reviewed Tier 2 data-path changes. Presentation features still receive
+receive reviewed elevated-scope data-path changes. Presentation features still receive
 only sanitized data and narrow operations. Credential handling, request
 security and protected security regressions remain unchanged. The policy is
 not a runtime sandbox or a detector of every indirect security effect.
@@ -83,7 +83,7 @@ changes and run `python3 -m unittest discover -s .github/aw` plus
 activation checklist: require dashboard/policy checks, the dedicated App's
 head-bound review check, and independent human review for broader dispatch.
 The [solo-maintainer exception](../agentic-evolution-diary.md) removes the
-repository-wide human/Code Owner approval gates, leaving Tier 1 review as a
+repository-wide human/Code Owner approval gates, leaving standard-scope review as a
 working agreement rather than an enforced branch gate. Keep the App key in a
 main-only environment. These repository files do not themselves change live
 branch protection.
