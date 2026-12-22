@@ -7,6 +7,32 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-22: Retire selected research and assistant workflows
+
+At maintainer request, remove the weekday `research-test-gaps` and
+`research-api-frontend-drift` workflows, the `pr-review` comment-only reviewer,
+and the weekly `factory-diagram-drift` proposer, together with their compiled
+lock files. This is a scope decision, not a reported workflow failure. The
+researchers were introduced in [#12](https://github.com/jplane/aw-test/pull/12),
+the reviewer in [#13](https://github.com/jplane/aw-test/pull/13) and refined in
+[#16](https://github.com/jplane/aw-test/pull/16), and the diagram proposer in
+[#20](https://github.com/jplane/aw-test/pull/20).
+
+The test-gap workflow's existing findings, including
+[#88](https://github.com/jplane/aw-test/issues/88), remain unchanged and still
+require normal issue triage. No `[factory:api-contract]` issue was found during
+this change. Retiring `pr-review` stops its non-blocking GH-AW comment review
+when a PR becomes ready; the separate, active
+[Copilot review ruleset](https://github.com/jplane/aw-test/rules/29688429)
+continues to request reviews on drafts and pushes. No approval or merge gate
+was changed. Retiring `factory-diagram-drift` ends weekly draft-PR proposals
+for README diagram changes; maintainers must identify and make those updates.
+
+The README now describes the remaining issue researcher and distinguishes the
+active Copilot review ruleset from the retired GH-AW reviewer. After this change
+is merged, verify that the retired schedules and ready-for-review trigger no
+longer run. This change does not cancel any workflow run already in progress.
+
 ## 2026-12-19: Remove mandatory branch review approvals for a sole maintainer
 
 The sole code owner opened [#82](https://github.com/jplane/aw-test/pull/82)
