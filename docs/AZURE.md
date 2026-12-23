@@ -1,0 +1,393 @@
+# Azure development environment
+
+The target is Azure Container Apps, private PostgreSQL and native Azure Monitor
+OTLP, with **GHCR as the only registry**. Learn and automatic issue creation are
+not part of this deployment.
+
+**Cutover status:** the shared foundation and internal Collector have been
+provisioned in `centralus`. Isolated native telemetry and Azure Table contracts
+have passed. The new application, dashboard and relay have **not** been deployed
+or accepted end to end. Automatic deployment and periodic validation remain
+disabled. The existing review webhook is unchanged. Retain the local factory
+and observability paths until the live acceptance gate below passes.
+
+## Boundaries and authority
+
+| Lifecycle | Resources | Changes independently of |
+| --- | --- | --- |
+| Platform | VNet, delegated subnets, private DNS, Container Apps environment, identities, Key Vault, Monitor resources, Collector | Application and factory releases |
+| Application data | PostgreSQL server, database, Entra roles, seven-day backups | Application revisions |
+| Application release | Backend/frontend revisions and migration Job | Dashboard, relay, database resource lifecycle |
+| Dashboard | Tenant-authenticated dashboard revision | Application and relay revisions |
+| Factory state | Delivery/status tables and three deployment-state tables | All container revisions |
+| Relay | Signed public intake and durable dispatch worker | Application and dashboard revisions |
+
+These are separate resource groups under the `aw-test-dev` prefix. A component
+deployment never reapplies the platform or data templates. Infrastructure
+deployment is an explicit maintainer operation, not a component deployment job.
+There is no ACR, registry mirror or image-pull identity.
+
+The API uses a managed identity with application DML, not schema ownership.
+Only the separate migration identity owns the application schema. Runtime
+access to Alembic metadata is revoked after each migration. The administrative
+bootstrap identity runs only in an explicit in-network Job; it is not assignable
+by the application deployer. Database access uses a fresh Entra token for each
+new physical SQLAlchemy connection and verifies the TLS server hostname.
+
+Dashboard and relay secrets are separate Key Vault references. Dashboard
+credentials have GitHub read access only; the relay token can dispatch the
+fixed review gate on `main`. Neither is the independent review App credential.
+The dashboard cannot mutate deliveries. The relay never approves or merges.
+Storage shared-key authentication and PostgreSQL password/public access are
+disabled. Storage, Key Vault and Monitor have authenticated public service
+endpoints; the database and Collector are private to the application network.
+
+## Initial operator setup
+
+Use Azure CLI, Bicep, `gh`, Docker and the locked Python 3.13 environments.
+Python and npm dependencies use the feeds in [DEVELOPMENT.md](DEVELOPMENT.md).
+The operator needs resource/RBAC administration, Entra registration rights and
+repository environment/webhook administration. Tenant consent may require an
+administrator. Component deployers do not receive those administrative rights.
+
+Select the exact subscription and tenant before provisioning. The initial
+development subscription is `1c14d8e4-f039-4d5c-8953-74f52c46ec09`, tenant
+`34228754-5bf2-4b90-ba44-b6b4e3ac98d5`. PostgreSQL provisioning was rejected in
+`eastus2`, `eastus` and `westus2` for this subscription; `centralus` worked.
+Recheck regional service availability before selecting another environment.
+
+```sh
+az login --tenant 34228754-5bf2-4b90-ba44-b6b4e3ac98d5 --use-device-code
+az account set --subscription 1c14d8e4-f039-4d5c-8953-74f52c46ec09
+az account show --query '{subscription:id,tenant:tenantId}' -o json
+uv sync --project src/factory --locked
+```
+
+For a new environment, compile every `infra/azure/*.bicep`, then run
+`az deployment sub validate` and `az deployment sub what-if` against
+`infra/azure/main.bicep`, with `--location centralus` and
+`--parameters location=centralus prefix=aw-test-dev`. Review replacement/deletion
+effects before running the corresponding `az deployment sub create`.
+Use incremental deployments; do not use complete mode on a state group.
+
+Save `properties.outputs.configuration.value` from the subscription deployment
+as an operator-owned JSON file outside the repository. Set
+`AZURE_CONFIGURATION_FILE` to that file and restrict its permissions to `0600`.
+It contains resource identifiers, not credentials. Subsequent foundation
+updates must merge refreshed outputs into the existing configuration, preserving
+the identity helper's `entra` and `origins` fields; do not overwrite the file
+with incomplete foundation-only output. Review any changed resource IDs.
+The Python helpers reject a different active Azure subscription or tenant.
+When using Windows Azure CLI from WSL, translate CLI file arguments with
+`wslpath -w`; the Python helpers do this automatically.
+
+Configure the distinct API, SPA and dashboard registrations:
+
+```sh
+python3 scripts/azure_identity.py --configuration "$AZURE_CONFIGURATION_FILE" \
+  --relay-config /private/path/to/existing-relay-config.json \
+  --dashboard-env /private/path/to/existing-dashboard-launcher
+```
+
+The optional files are read locally; values are not printed. Alternatively
+supply the existing `FACTORY_RELAY_WEBHOOK_SECRET`,
+`FACTORY_RELAY_DISPATCH_TOKEN` and `FACTORY_DASHBOARD_GITHUB_TOKEN` through the
+process environment. Never pass their values as CLI arguments. Missing secret
+names are reported. This helper initializes absent secrets; it deliberately
+does not rotate existing values.
+
+The helper uses dedicated prefix-named registrations. Do not point it at
+unrelated registrations: it sets their supported redirect and permission lists.
+The SPA uses only public configuration and delegated `access_as_user`.
+Review tenant consent for that permission. The dashboard uses its own
+confidential registration and tenant issuer, with all intended tenant users
+eligible to sign in; no assignment-only policy is installed.
+
+Deploy `collector.bicep` separately into the platform group using the
+configuration's `location`, `prefix`, `environmentId`, `identities.collector`
+and `collector` ingestion outputs. Its internal URL includes `.internal.`:
+`https://aw-test-dev-collector.internal.<environmentDomain>`. Application
+templates use that internal URL, not a public ingestion endpoint.
+
+Configure main-only federation after the foundation and identity setup:
+
+```sh
+python3 scripts/azure_oidc.py --configuration "$AZURE_CONFIGURATION_FILE"
+```
+
+This verifies exact `main` branch policies on the three component environments
+and `aw-test-dev-validation` **before** creating federation. It refuses wildcard
+or tag policies and preserves existing reviewer/wait protections. The deployers
+have their own resource group, required identity assignment rights and only
+their own deployment-state table. The validation identity has read-only rights,
+not Job, migration, bootstrap, delivery-write or deployment authority.
+Public configuration is stored in environment variables. Activation variables
+are initialized to `false` only if absent.
+
+## Publication and first deployment
+
+The existing [publisher](../.github/workflows/publish-images.yml) remains
+`main`-only and requires Backend, Frontend and Dashboard CI for the exact
+commit. All four image packages and `aw-test-release` must permit anonymous
+public pulls. The operator does not need `write:packages`; do not broaden a
+local token or add a second registry to bypass publication.
+
+The publisher reuses unchanged image digests when the trusted source comparison
+is complete. It publishes the same four-image OCI release schema, verifies
+registry readback, then uploads `release-receipt-<attempt>` containing the exact
+manifest digest. Deployment validates the fixed repository/workflow/main event,
+successful run **and attempt**, receipt and embedded source SHA before Azure
+login. It pulls manifests/images by digest, never deploying from mutable image
+tags. Receipts expire after 90 days; missing/expired receipts fail closed.
+Older publisher runs without receipts are not eligible for this deployment
+path. Archive accepted deployment receipts for longer-term reviewed recovery.
+
+New workflow/runtime files must first reach reviewed `main` and its successful
+publication. Do not widen OIDC to a PR, deploy unreviewed PR artifacts, merge
+without authorization or claim an old image contains the new runtime.
+After that publication, initialize database principals explicitly:
+
+```sh
+uv run --project src/factory --locked python scripts/azure_deploy.py bootstrap \
+  --configuration "$AZURE_CONFIGURATION_FILE" --publication-run PUBLICATION_RUN_ID
+```
+
+Bootstrap uses the administrative identity, then removes its temporary Job.
+Deploy each component separately, initially by manual Actions dispatch:
+
+```sh
+gh workflow run deploy-azure.yml --ref main \
+  -f publication_run=PUBLICATION_RUN_ID -f component=app
+gh workflow run deploy-azure.yml --ref main \
+  -f publication_run=PUBLICATION_RUN_ID -f component=dashboard
+gh workflow run deploy-azure.yml --ref main \
+  -f publication_run=PUBLICATION_RUN_ID -f component=relay
+```
+
+The application runs migrations before staging. Previous traffic remains
+routed until candidates pass bounded revision-health and endpoint checks;
+then traffic switches and public checks plus actual routed provenance are
+verified. The first dashboard deployment stays internal until mandatory Entra
+ingress configuration is verified. Public health is the sole excluded dashboard
+path; dashboard assets/APIs require authentication.
+
+Each component's Table record separates `desired`, `applied`, `verified`,
+`previous` and the publication watermark. ETags and an operation claim serialize
+mutations. Behind/diverged releases cannot overwrite newer accepted work.
+Unchanged inputs verify the existing serving revision without restarting it.
+Deploy shows traffic-selected Azure revisions separately from image publication.
+
+## Acceptance, activation and webhook cutover
+
+Before enabling automation, verify the deployed system, not just provisioning:
+
+1. Sign in through the SPA, perform authorized Projects CRUD and confirm
+   unauthorized API rejection. Check private database connectivity, persistence
+   after a revision change and runtime-versus-migration permissions.
+2. Verify dashboard anonymous rejection and intended-tenant interactive sign-in.
+   Generate safe application traffic and verify correlated logs/spans and
+   aggregate metrics in hosted Observe, including unavailable/stale states.
+3. Exercise isolated relay persistence, overlapping claims and retry/restart
+   behavior. Verify invalid signatures cannot enqueue. Table acceptance and a
+   healthy heartbeat alone do not prove GitHub review-gate delivery.
+4. Prove independent app/dashboard/relay rollouts and component rollback without
+   replacing the database or delivery store.
+
+Run the read-only machine gate after all three components are accepted:
+
+```sh
+gh workflow run azure-smoke.yml --ref main
+```
+
+It compares serving revisions with stored verified immutable manifests, checks
+ingress/auth configuration and fresh relay status, and sends a safe
+`GET /api/v1/auth-mode` with synthetic trace context. It waits boundedly for
+correlated native logs/spans and the matching instance's request histogram.
+It does not create Jobs, mutate projects, dispatch reviews or replace interactive
+Entra acceptance.
+
+Inspect the existing webhook before changing it. Preserve its events, signature
+secret, JSON content type and TLS verification. Change that hook's URL to
+`<relay origin>/webhooks/github`; do not create a duplicate active hook.
+Request a GitHub-signed ping and inspect sanitized delivery status. Verify a
+real owner-review event reaches the protected main gate. A COMMENT review
+proves transport only; approval requires an actual designated owner's
+current-head review. Do not manufacture approval evidence. Keep the old relay
+available until cutover succeeds, then stop it and inspect missed deliveries.
+Rollback the existing hook URL if transport fails.
+
+Once accepted, enable automatic component deployment and six-hour live checks:
+
+```sh
+for component in app dashboard relay; do
+  gh variable set AZURE_DEPLOY_ENABLED --env "aw-test-dev-$component" --body true
+done
+gh variable set AZURE_SMOKE_ENABLED --env aw-test-dev-validation --body true
+```
+
+Only successful trusted publication triggers automatic deployment. Manual
+component operations and manual smoke remain available while automatic flags
+are false. To pause automation, set the respective flags to `false`; that does
+not cancel an in-flight deployment or stop existing workloads.
+
+## Rollback and interrupted deployment recovery
+
+Read the selected component's `previous` receipt in its deployment-state table.
+Use its publication run and attempt, not the current source-SHA tag:
+
+```sh
+gh workflow run deploy-azure.yml --ref main \
+  -f component=dashboard -f publication_run=PREVIOUS_RUN_ID \
+  -f publication_attempt=PREVIOUS_ATTEMPT -f rollback=true
+```
+
+Application rollback additionally requires `-f schema_compatible=true` after
+checking compatibility with the current schema. It never runs migration
+downgrades. Rollback restores the recorded component configuration, affects no
+other component and holds automatic reapplication of the rolled-back watermark.
+A manual roll-forward or newer main release can proceed. If the component
+template changed, restore/review the matching template before rollback; the
+controller rejects a mismatched fingerprint rather than guessing.
+
+A failure after possible mutation retains its operation claim. Inspect actual
+traffic, candidate revisions, deployment status and migration executions;
+`applied` is not proof of `verified`. Do not delete the Table entity or wait
+for an unsafe lease takeover. Recovery needs control-plane read access and
+Table Data Contributor on the **selected deployment-state table**; subscription
+Contributor alone does not grant Table data access. Use an explicitly scoped
+operator assignment and remove temporary access afterward. After the prior
+process has stopped:
+
+```sh
+uv run --project src/factory --locked python scripts/azure_deploy.py recover \
+  --configuration "$AZURE_CONFIGURATION_FILE" --target-component app \
+  --recover-claim EXACT_INSPECTED_CLAIM
+```
+
+Recovery refuses a different claim or in-flight Azure deployment, app update or
+database execution. It clears only the operation marker, not traffic, deployment
+history or application state. Then rerun the chosen reviewed deployment and
+verify it. Failed migrations require schema inspection before retry.
+
+## Relay recovery and credential rotation
+
+Delivery records use atomic same-partition transactions, ETags, 120-second
+fenced claims, capacity limits and bounded history. A restarted worker cannot
+complete another worker's claim. GitHub dispatch remains at least once; an
+ambiguous network failure can cause a repeat gate refresh. No raw webhook body,
+credential or sensitive header is persisted. An expired heartbeat is unknown,
+not healthy.
+
+Inspect failed delivery IDs through authorized operator Table reads. Correct
+the credential/outage cause before retrying. An authorized operator can use
+Container Apps exec to run `python3 relay.py retry DELIVERY_UUID` inside the
+relay container with its existing environment/identity. There is no public
+retry/status/admin route in cloud mode. Never print the container environment.
+For missed GitHub deliveries, inspect the existing hook's delivery history and
+request redelivery of the specific delivery through GitHub. Do not clear the
+deduplication store to force a retry. The manual protected gate dispatch remains
+the fallback; it does not bypass owner-review policy.
+
+Rotate dashboard-read and relay-dispatch GitHub credentials separately, keeping
+their repository restrictions and existing permissions. Write replacements
+directly to their existing Key Vault secret names through a private file or
+secret-aware operator tool; never paste values into commands, chat or logs.
+Refresh/restart only the affected component, prove successful reads/dispatch,
+then revoke the old credential. For `dashboard-auth`, create a replacement
+dashboard registration credential, update Key Vault, verify a fresh browser
+sign-in, then remove the prior credential. A coordinated webhook-secret rotation
+must update both GitHub and `relay-webhook`; inspect/recover deliveries during
+that interval. Entra/runtime identity tokens rotate through their SDKs.
+
+## Observe contract, retention and costs
+
+The app has one OTLP emitter: sanitized traces/logs plus **delta exponential**
+HTTP histograms, with a unique `service.instance.id` per provider. The internal
+pinned Collector forwards native Azure OTLP using its managed identity.
+Azure credentials and vendor exporters do not enter application instrumentation.
+Backend access logging and frontend access/request-error logging are disabled
+to avoid copying raw request URLs into console telemetry. Diagnose frontend
+availability with HTTP probes and operator configuration checks, not request
+payload logging.
+
+Native queries use `OTelSpans`, `OTelLogs` and `OTelResources`, with environment
+filtering on `ResourceAttributes['deployment.environment.name']`. Request metrics
+retain `http.server.request.duration` and dotted label names. Window counts use
+`histogram_count(sum_over_time(selector[15m]))`, not counter `rate`/`increase`.
+Latency quantiles aggregate native histograms and convert seconds to
+milliseconds. Trace selection filters spans/logs, never aggregate metrics.
+Resource indexing can lag ingestion; an empty query is not proof of failure or
+health. Observe bounds queries/results, caches briefly and labels partial or
+stale data. It accepts no arbitrary query text or backend URL from the browser.
+
+PostgreSQL is development-sized PostgreSQL 17/B1ms, 32 GB, no HA and seven-day
+non-geo backups. Restore point-in-time to a **new** private server, verify roles,
+schema and data from an in-network administrative client, then review the
+configuration/identity changes before redirecting the app. Never run pytest,
+test migrations or restore tests against the live database. A container rollback
+is not a database recovery plan. Table LRS replication is not a point-in-time
+backup: preserve operator-controlled state exports and GitHub redelivery
+information for recovery, without raw payloads or credentials.
+
+Log Analytics is configured for 30-day retention and a 1 GB/day ingestion cap.
+Metrics, Application Insights and other Azure services have their own retention
+and charging behavior. Monitor ingestion, query volume, storage and Container
+Apps replicas; quotas and budgets are not hard billing caps. PostgreSQL,
+minimum replicas, storage and retained telemetry can cost money without users.
+
+To pause an environment, disable deployment/smoke flags, stop webhook intake
+deliberately and drain or preserve delivery state. Inspect and deactivate only
+the named active Container Apps revisions; stop PostgreSQL using its supported
+operator operation and recheck Azure's automatic-resume behavior. Data, backups,
+storage and telemetry retention can still incur charges. Do not delete data
+groups, Key Vault or user Docker volumes as a shutdown shortcut. A subsequent
+startup must verify database readiness, relay heartbeat and live smoke before
+re-enabling automation.
+
+## Verification record
+
+To repeat isolated service contracts with operator authority after a new
+receipt-bearing publication:
+
+```sh
+uv run --project src/factory --locked python scripts/azure_validate.py tables \
+  --configuration "$AZURE_CONFIGURATION_FILE"
+uv run --project src/factory --locked python scripts/azure_validate.py telemetry \
+  --configuration "$AZURE_CONFIGURATION_FILE" --publication-run PUBLICATION_RUN_ID \
+  --evidence-file /private/path/native-otlp-evidence.json
+```
+
+These are not the read-only periodic smoke: they create isolated tables/roles
+or a temporary validation Job, verify service semantics/ingestion, then clean
+up their own resources. They do not use the live application database or queue.
+
+The initial foundation and native contract were verified on 2026-12-23:
+
+- Resource groups: `aw-test-dev-platform`, `aw-test-dev-data`,
+  `aw-test-dev-factory-data`, `aw-test-dev-app`, `aw-test-dev-dashboard`,
+  `aw-test-dev-relay`; the empty temporary ACR and unused pull identity were
+  removed. No registry roles remain.
+- Private PostgreSQL: `aw-test-dev-3zudpy6yhyt6a`; internal Collector:
+  `aw-test-dev-collector`. Reapplication preserved database, storage, vault and
+  environment IDs. All nine Bicep templates compile.
+- Isolated telemetry Job execution:
+  `aw-test-dev-telemetry-validation-3lb59tx`; instance
+  `dfae03da-8a00-421c-9a6e-bc3eb5344959`. Native queries found 30 spans, 30 logs,
+  30 correlated pairs and 30 histogram observations. Job cleanup was confirmed.
+  Selected-trace Observe reads preserved aggregate metrics.
+- The [isolated real Table contract](../scripts/azure_validate.py) passed and
+  removed its disposable tables/roles. Deterministic
+  [queue tests](../src/factory/relay/test_table_queue.py),
+  [database privilege tests](../src/app/backend/tests/test_database_identity.py),
+  [deployment tests](../scripts/test_azure_deploy.py) and
+  [Azure adapter tests](../src/factory/dashboard/test_azure_observe.py) cover
+  the corresponding contracts without granting ordinary PR CI cloud access.
+
+**Still unverified:** new runtime images in Azure, managed-identity database
+bootstrap/migrations there, interactive SPA/dashboard sign-in, actual application
+Observe, independent live rollout/rollback, signed webhook cutover and owner
+approval refresh. New publication receipts and deployment workflows must run on
+reviewed `main`. The local-store Collector has a temporary delta-to-cumulative,
+exponential-to-classic compatibility bridge; its full persistence/outage smoke
+passes. Remove that bridge, stores, SQLite relay and tunnels only after live
+acceptance, retaining local app/PostgreSQL and one loopback dashboard preview.

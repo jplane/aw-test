@@ -1,4 +1,13 @@
-# Local backend observability
+# Backend observability
+
+The target runtime uses the internal cloud Collector and native Azure Monitor,
+described in the [Azure runbook](../../../docs/AZURE.md). Isolated native
+ingestion is verified; the new application and hosted Observe still await live
+acceptance. Keep the legacy stack below until that gate passes, then remove it
+and its smoke rather than maintaining a permanent local alternative. Local
+app/PostgreSQL development and dashboard preview remain supported.
+
+## Transitional local stack
 
 The optional Compose profile runs Collector contrib 0.138.0, Jaeger 2.23.0,
 Prometheus 3.7.3, and Loki 3.5.7. The existing PostgreSQL-only commands do not
@@ -38,8 +47,10 @@ application payloads remain out of telemetry.
 To connect the dashboard, pass `--observe-jaeger-port`, `--observe-prometheus-port`
 and `--observe-loki-port` with the respective host ports. Its read-only query
 adapter uses Jaeger's stable `/api/v3`, Prometheus HTTP API and Loki HTTP API;
-OTLP standardizes ingestion, not querying. Application metrics are exported
-as `http_server_request_duration_seconds_{count,bucket,sum}`, with
+OTLP standardizes ingestion, not querying. The app emits native delta exponential
+histograms named `http.server.request.duration`. The temporary legacy Collector
+converts them to approximate classic buckets, accumulates deltas, and exposes
+`http_server_request_duration_seconds_{count,bucket,sum}`, with
 `service_name`, `deployment_environment_name`, and
 `http_response_status_code` labels.
 

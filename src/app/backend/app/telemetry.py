@@ -3,6 +3,7 @@
 import logging
 import threading
 from time import monotonic
+from uuid import uuid4
 
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
@@ -12,9 +13,12 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.logs import SeverityNumber
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.sdk.metrics.view import ExplicitBucketHistogramAggregation, View
+from opentelemetry.sdk.metrics import Histogram, MeterProvider
+from opentelemetry.sdk.metrics.export import (
+    AggregationTemporality,
+    PeriodicExportingMetricReader,
+)
+from opentelemetry.sdk.metrics.view import ExponentialBucketHistogramAggregation, View
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -158,6 +162,7 @@ class Telemetry:
             {
                 "service.name": settings.otel_service_name,
                 "service.version": settings.otel_service_version,
+                "service.instance.id": str(uuid4()),
                 "deployment.environment.name": settings.otel_deployment_environment,
             }
         )
@@ -178,7 +183,11 @@ class Telemetry:
         )
         self.tracer_provider.add_span_processor(SafeSpanProcessor(batch, app))
         reader = PeriodicExportingMetricReader(
-            OTLPMetricExporter(endpoint=f"{endpoint}/v1/metrics", timeout=timeout),
+            OTLPMetricExporter(
+                endpoint=f"{endpoint}/v1/metrics",
+                timeout=timeout,
+                preferred_temporality={Histogram: AggregationTemporality.DELTA},
+            ),
             export_interval_millis=5000,
             export_timeout_millis=timeout * 1000,
         )
@@ -189,24 +198,7 @@ class Telemetry:
             views=[
                 View(
                     instrument_name="http.server.request.duration",
-                    aggregation=ExplicitBucketHistogramAggregation(
-                        [
-                            0.005,
-                            0.01,
-                            0.025,
-                            0.05,
-                            0.075,
-                            0.1,
-                            0.25,
-                            0.5,
-                            0.75,
-                            1,
-                            2.5,
-                            5,
-                            7.5,
-                            10,
-                        ]
-                    ),
+                    aggregation=ExponentialBucketHistogramAggregation(),
                 )
             ],
         )

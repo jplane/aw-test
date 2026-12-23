@@ -7,21 +7,23 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from http.client import HTTPConnection, HTTPException
-from io import BufferedReader, RawIOBase
+from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import (
-    HTTPHandler,
     HTTPRedirectHandler,
     ProxyHandler,
     Request,
     build_opener,
 )
 
+from http_reads import MAX_BYTES as MAX_BYTES
+from http_reads import DeadlineHTTPHandler
+from http_reads import read_body as _read_body
+from http_reads import remaining as _remaining
+
 WINDOWS = {"5m": 300, "15m": 900, "1h": 3600}
 LIMIT = 50
-MAX_BYTES = 1024 * 1024
 SOURCE_TIMEOUT = 2
 READ_BUDGET = 6
 TRACE_ID = re.compile(r"[0-9a-f]{32}")
@@ -55,89 +57,6 @@ class ObserveConfig:
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
-
-
-def _remaining(deadline):
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError("Observe read budget exhausted.")
-    return remaining
-
-
-class DeadlineReader(RawIOBase):
-    def __init__(self, stream, sock, deadline):
-        self.stream = stream
-        self.sock = sock
-        self.deadline = deadline
-
-    def readable(self):
-        return True
-
-    def readinto(self, buffer):
-        self.sock.settimeout(_remaining(self.deadline))
-        return self.stream.readinto(buffer)
-
-    def close(self):
-        try:
-            self.stream.close()
-        finally:
-            super().close()
-
-
-class DeadlineSocket:
-    def __init__(self, sock, deadline):
-        self.sock = sock
-        self.deadline = deadline
-
-    def __getattr__(self, name):
-        return getattr(self.sock, name)
-
-    def sendall(self, data, flags=0):
-        self.sock.settimeout(_remaining(self.deadline))
-        return self.sock.sendall(data, flags)
-
-    def makefile(self, mode):
-        # Wrap raw reads so headers and chunk framing also obey the deadline.
-        stream = self.sock.makefile(mode, buffering=0)
-        return BufferedReader(DeadlineReader(stream, self.sock, self.deadline))
-
-
-class DeadlineHTTPConnection(HTTPConnection):
-    def __init__(self, host, *, deadline, **kwargs):
-        super().__init__(host, **kwargs)
-        self.deadline = deadline
-
-    def connect(self):
-        super().connect()
-        self.sock = DeadlineSocket(self.sock, self.deadline)
-
-
-class DeadlineHTTPHandler(HTTPHandler):
-    def __init__(self, deadline):
-        super().__init__()
-        self.deadline = deadline
-
-    def http_open(self, request):
-        return self.do_open(
-            lambda host, **kwargs: DeadlineHTTPConnection(
-                host, deadline=self.deadline, **kwargs
-            ),
-            request,
-        )
-
-
-def _read_body(response, deadline):
-    content = bytearray()
-    while True:
-        _remaining(deadline)
-        chunk = response.read1(min(65536, MAX_BYTES + 1 - len(content)))
-        if not chunk:
-            break
-        content.extend(chunk)
-        if len(content) > MAX_BYTES:
-            raise ValueError("Observe response exceeds read budget.")
-    _remaining(deadline)
-    return content.decode("utf-8")
 
 
 def _read(port, path, params, deadline):

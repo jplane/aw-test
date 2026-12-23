@@ -75,9 +75,9 @@ services:
       FACTORY_DASHBOARD_GITHUB_TOKEN: ${FACTORY_DASHBOARD_GITHUB_TOKEN:-}
       RELAY_TUNNEL_URL: ${RELAY_TUNNEL_URL:-}
     ports:
-      - "127.0.0.1:8765:8766"
+      - "127.0.0.1:8765:8765"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8766/', headers={'Host': '127.0.0.1:8765'}), timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health/live', timeout=3)"]
       interval: 5s
       timeout: 4s
       retries: 12

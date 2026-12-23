@@ -51,6 +51,9 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
           printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GH_ACTOR" --password-stdin
       - name: Build and push images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REUSE_UNCHANGED: "true"
         run: python3 scripts/build_release.py
       - name: Recheck CI before publishing the release
         env:
@@ -62,3 +65,10 @@ jobs:
         env:
           RELEASE_SHA: ${{ github.sha }}
         run: python3 scripts/publish_release.py
+      - name: Preserve the verified immutable release receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-receipt-${{ github.run_attempt }}
+          path: release-receipt.json
+          if-no-files-found: error
+          retention-days: 90

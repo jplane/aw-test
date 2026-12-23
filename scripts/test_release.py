@@ -4,9 +4,12 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import URLError
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +25,83 @@ gate = load("ci_release_gate", "scripts/ci_release_gate.py")
 builder = load("build_release", "scripts/build_release.py")
 publisher = load("publish_release", "scripts/publish_release.py")
 registry = load("release_registry_tests", "src/factory/dashboard/release_registry.py")
+
+
+class HostedFrontendTests(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("AW_TEST_FRONTEND_IMAGE"), "Requires a freshly built frontend image"
+    )
+    def test_nginx_public_configuration_popup_and_cache_contract(self):
+        public = {
+            "VITE_API_URL": "https://api.example",
+            "VITE_AUTH_MODE": "entra",
+            "VITE_ENTRA_TENANT_ID": "tenant",
+            "VITE_ENTRA_SPA_CLIENT_ID": "spa",
+            "VITE_ENTRA_API_SCOPE": 'api://example/access_as_user"quoted',
+        }
+        arguments = [
+            "docker",
+            "run",
+            "--detach",
+            "--publish",
+            "127.0.0.1::8080",
+            "--env",
+            "NOT_PUBLIC=must-not-be-exported",
+        ]
+        for key, value in public.items():
+            arguments.extend(["--env", f"{key}={value}"])
+        container = subprocess.check_output(
+            [*arguments, os.environ["AW_TEST_FRONTEND_IMAGE"]], text=True, timeout=30
+        ).strip()
+        try:
+            address = subprocess.check_output(
+                ["docker", "port", container, "8080/tcp"], text=True, timeout=10
+            ).strip()
+            self.assertRegex(address, r"^127\.0\.0\.1:[0-9]+$")
+
+            def read(path):
+                with urlopen("http://" + address + path, timeout=3) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(
+                        response.headers["X-Content-Type-Options"], "nosniff"
+                    )
+                    self.assertEqual(response.headers["Referrer-Policy"], "same-origin")
+                    return response.headers, response.read(1_048_576)
+
+            for attempt in range(50):
+                try:
+                    headers, html = read("/")
+                    break
+                except (URLError, OSError):
+                    if attempt == 49:
+                        raise
+                    time.sleep(0.2)
+            self.assertEqual(headers["Cache-Control"], "no-cache")
+            headers, body = read("/runtime-config.js")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(
+                json.loads(
+                    body.decode()
+                    .removeprefix("window.__APP_CONFIG__ = ")
+                    .removesuffix(";\n")
+                ),
+                public,
+            )
+            headers, _ = read("/auth-popup.html")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            headers, _ = read("/projects")
+            self.assertEqual(headers["Cache-Control"], "no-cache")
+            asset = re.search(rb'src="(/assets/[^"]+\.js)"', html)
+            self.assertIsNotNone(asset)
+            headers, _ = read(asset[1].decode())
+            self.assertIn("immutable", headers["Cache-Control"])
+        finally:
+            subprocess.run(
+                ["docker", "rm", "--force", container],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                timeout=30,
+            )
 
 
 def run(sha, **changes):
@@ -163,7 +243,15 @@ class ReleasePublishTests(unittest.TestCase):
             with (
                 patch.dict(
                     os.environ,
-                    {"RELEASE_SHA": "b" * 40, "GITHUB_STEP_SUMMARY": str(summary)},
+                    {
+                        "RELEASE_SHA": "b" * 40,
+                        "GITHUB_STEP_SUMMARY": str(summary),
+                        "GITHUB_RUN_ID": "123",
+                        "GITHUB_RUN_ATTEMPT": "2",
+                    },
+                ),
+                patch.object(
+                    publisher, "Path", side_effect=lambda value: Path(directory) / value
                 ),
                 patch.object(
                     publisher.subprocess,
@@ -179,6 +267,16 @@ class ReleasePublishTests(unittest.TestCase):
                 f"ghcr.io/jplane/aw-test-release@{digest}", summary.read_text()
             )
             self.assertEqual(run.call_count, 2)
+            self.assertEqual(
+                json.loads((Path(directory) / "release-receipt.json").read_text()),
+                {
+                    "schema": 1,
+                    "source_sha": "b" * 40,
+                    "manifest_digest": digest,
+                    "publication_run_id": 123,
+                    "publication_run_attempt": 2,
+                },
+            )
             self.assertEqual(
                 run.call_args_list[1].args[0],
                 ["oras", "resolve", f"ghcr.io/jplane/aw-test-release:{'b' * 40}"],

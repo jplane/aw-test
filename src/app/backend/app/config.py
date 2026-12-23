@@ -10,6 +10,8 @@ class DatabaseSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
+    database_auth_mode: Literal["password", "managed-identity"] = "password"
+    database_managed_identity_client_id: UUID | None = None
 
 
 class Settings(DatabaseSettings):

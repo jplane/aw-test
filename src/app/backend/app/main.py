@@ -4,13 +4,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from .auth import CurrentIdentity, Identity, TokenVerifier
 from .config import Settings
-from .db import DbSession
+from .db import DbSession, create_database_engine
 from .project_routes import router
 from .telemetry import Telemetry
 
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    engine = create_database_engine(settings, pool_pre_ping=True)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

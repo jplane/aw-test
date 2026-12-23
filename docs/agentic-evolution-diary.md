@@ -7,6 +7,83 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Stage Azure deployment and native Observe before Learn
+
+The Learn discussion exposed an operational dependency: exporting local
+telemetry and manually starting a learner would add friction. Move application,
+database, dashboard and relay hosting to Azure first, retaining their distinct
+release/state lifecycles. Learn and issue creation remain deferred. The
+[Azure runbook](AZURE.md) records setup, authority, activation, rollback,
+recovery and the live acceptance gate.
+
+The development foundation is provisioned in `centralus`: the subscription
+rejected PostgreSQL provisioning in the initially preferred regions. An
+operator GHCR push failed for lack of package-write scope. A temporary empty
+ACR was provisioned, then removed after choosing the existing GHCR publisher
+as the sole registry. No token scope or PR publication trust was broadened.
+Runtime images must come through reviewed, exact-commit CI-gated `main`.
+
+The [component controller](../scripts/azure_deploy.py) stages revisions, keeps
+previous traffic during health checks, and records desired/applied/verified
+state in isolated per-component Tables. Readiness is polled because Azure
+provisioning can precede healthy replicas. Rollback restores only a recorded
+component release/configuration; app rollback requires schema compatibility
+and never downgrades the database. Interrupted mutations retain a claim until
+explicit inspected recovery. The [publisher](../scripts/publish_release.py)
+now saves a per-attempt immutable manifest receipt so deployment/rollback
+cannot silently follow a moved source-SHA tag. Main-only OIDC environments
+and scoped identities are configured, but automatic deployment is disabled.
+
+The [hosted dashboard](../src/factory/dashboard/hosted.py) uses ASGI behind
+mandatory tenant Entra ingress. Its credentials remain server-side and separate
+from relay dispatch. Deploy reads actual traffic-selected Azure revisions,
+not publication success. The [Table queue](../src/factory/relay/table_queue.py)
+uses atomic deduplication/capacity changes, fenced claims and durable retries;
+cloud mode has no public status or retry endpoint. The independent review
+App, designated-owner approval rules, worker scope and human merge decision
+are unchanged. New infrastructure, helpers and regression paths remain
+maintainer-owned.
+
+Native Azure ingestion required correcting the actual OTLP stream URL names,
+native histogram window queries, dotted labels and resource/environment field
+handling. The app now emits one sanitized delta/exponential OTLP metric path;
+no vendor exporter or alternate local emitter was introduced. Cold credential
+acquisition initially consumed a source deadline; the
+[adapter regression](../src/factory/dashboard/test_azure_observe.py) now covers
+that budget. A temporary validation Job cleanup failed once, was completed
+explicitly, and the next all-signal run verified cleanup before recording
+success. The [verification record](AZURE.md#verification-record) identifies
+30 spans, 30 logs, 30 correlated pairs and 30 metric observations from the
+isolated native run, plus a real disposable Azure Table contract. These do not
+prove the new application is deployed.
+
+The native metric change also broke the retained local-store smoke. A
+temporary [legacy Collector bridge](../src/factory/observability/collector.yaml)
+converts/accumulates histograms without changing the cloud pipeline. Its full
+correlation, persistence and outage-recovery smoke now passes; do not remove a
+failing CI gate to claim migration success. Disposable PostgreSQL tests caught
+missing migration database-CREATE authority before schema transfer; the
+[database regression](../src/app/backend/tests/test_database_identity.py) uses
+a non-superuser owner and verifies DML/DDL separation and metadata protection.
+
+Deterministic deployment/receipt, dashboard, relay and protected factory-gate
+tests pass, as do Bicep compilation, workflow lint, image builds and isolated
+runtime probes. Backend coverage remains above its existing floor. The
+[Nginx container contract](../scripts/test_release.py) also verifies escaped
+public-only runtime settings, popup delivery, consistent headers and cache
+policy; Dashboard CI runs it against the actual built frontend. The
+[read-only live smoke](../.github/workflows/azure-smoke.yml) checks accepted
+receipts, ingress, fresh relay status and correlated application ingestion
+without writing app data or dispatching reviews; its automatic activation is
+also disabled.
+
+Still pending: new trusted-main publication and actual component deployment,
+Azure database bootstrap/migrations, interactive Entra acceptance, hosted app
+Observe, independent live rollout/rollback, signed webhook cutover and a real
+current-head owner-approval refresh. The existing webhook remains unchanged.
+Only after that gate succeeds should local stores/adapters, SQLite relay and
+tunnels be retired, preserving local app/PostgreSQL and one loopback preview.
+
 ## 2026-12-23: Separate local relay lifecycle
 
 The dashboard and review relay previously shared a network namespace, so

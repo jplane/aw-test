@@ -1,0 +1,138 @@
+name: Deploy Azure components
+
+on:
+  workflow_run:
+    workflows: [Publish container images]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      publication_run:
+        description: Successful trusted-main publication run ID
+        required: true
+        type: string
+      publication_attempt:
+        description: Publication attempt (empty selects the latest; rollback uses its stored attempt)
+        required: false
+        type: string
+      component:
+        description: Component to deploy
+        required: true
+        type: choice
+        options: [app, dashboard, relay]
+      rollback:
+        description: Restore the recorded previous immutable component release
+        type: boolean
+        default: false
+      schema_compatible:
+        description: App rollback is compatible with the current database schema
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publication:
+    if: >-
+      github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source_sha: ${{ steps.publication.outputs.source_sha }}
+      run_id: ${{ steps.publication.outputs.run_id }}
+      run_attempt: ${{ steps.publication.outputs.run_attempt }}
+      manifest_digest: ${{ steps.publication.outputs.manifest_digest }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate producer and immutable GHCR release before Azure login
+        id: publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.publication_run || github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ inputs.publication_attempt || github.event.workflow_run.run_attempt }}
+        shell: bash
+        run: |
+          arguments=()
+          if [ -n "$RUN_ATTEMPT" ]; then arguments+=(--publication-attempt "$RUN_ATTEMPT"); fi
+          python3 scripts/azure_deploy.py inspect --publication-run "$RUN_ID" "${arguments[@]}"
+
+  deploy:
+    needs: publication
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [app, dashboard, relay]
+    environment:
+      name: aw-test-dev-${{ matrix.component }}
+    concurrency:
+      group: azure-aw-test-dev-${{ matrix.component }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Explain inactive deployment
+        if: >-
+          (github.event_name == 'workflow_run' && vars.AZURE_DEPLOY_ENABLED != 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.component != matrix.component)
+        run: echo "Component deployment is disabled or not selected." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        if: >-
+          (github.event_name == 'workflow_run' && vars.AZURE_DEPLOY_ENABLED == 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.component == matrix.component)
+        with:
+          ref: ${{ inputs.rollback && github.workflow_sha || needs.publication.outputs.source_sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        if: >-
+          (github.event_name == 'workflow_run' && vars.AZURE_DEPLOY_ENABLED == 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.component == matrix.component)
+        with:
+          version: "0.11.21"
+          python-version: "3.13"
+      - name: Install locked deployment dependencies
+        if: >-
+          (github.event_name == 'workflow_run' && vars.AZURE_DEPLOY_ENABLED == 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.component == matrix.component)
+        run: uv sync --project src/factory --locked
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        if: >-
+          (github.event_name == 'workflow_run' && vars.AZURE_DEPLOY_ENABLED == 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.component == matrix.component)
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy and verify selected component
+        if: >-
+          (github.event_name == 'workflow_run' && vars.AZURE_DEPLOY_ENABLED == 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.component == matrix.component)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AZURE_CONFIGURATION: ${{ vars.AZURE_CONFIGURATION }}
+          COMPONENT: ${{ matrix.component }}
+          RUN_ID: ${{ needs.publication.outputs.run_id }}
+          RUN_ATTEMPT: ${{ needs.publication.outputs.run_attempt }}
+          RELEASE_DIGEST: ${{ needs.publication.outputs.manifest_digest }}
+          AUTOMATIC: ${{ github.event_name == 'workflow_run' }}
+          ROLLBACK: ${{ inputs.rollback }}
+          SCHEMA_COMPATIBLE: ${{ inputs.schema_compatible }}
+        shell: bash
+        run: |
+          python3 -c 'import os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"azure.json"; p.write_text(os.environ["AZURE_CONFIGURATION"]); p.chmod(0o600)'
+          arguments=()
+          if [ "$AUTOMATIC" = "true" ]; then arguments+=(--automatic); fi
+          if [ "$ROLLBACK" = "true" ]; then arguments+=(--rollback); fi
+          if [ "$SCHEMA_COMPATIBLE" = "true" ]; then arguments+=(--schema-compatible); fi
+          uv run --project src/factory --locked python scripts/azure_deploy.py "$COMPONENT" \
+            --configuration "$RUNNER_TEMP/azure.json" --publication-run "$RUN_ID" \
+            --publication-attempt "$RUN_ATTEMPT" --manifest-digest "$RELEASE_DIGEST" "${arguments[@]}"

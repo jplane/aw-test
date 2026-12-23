@@ -110,7 +110,7 @@ function renderPublicationImages(container, snapshot) {
     return;
   }
   container.append(element("p",
-    `Latest observed successful publication: ${release.source_sha} · ${when(snapshot.release.run_started_at)}. Release manifest: ${release.manifest_digest}. Local deployment is separate.`,
+    `Latest observed successful publication: ${release.source_sha} · ${when(snapshot.release.run_started_at)}. Release manifest: ${release.manifest_digest}. Publication does not prove active deployment.`,
     "hint"));
   if (snapshot.release.truncated || snapshot.publication_runs?.truncated || snapshot.publication_runs?.error) {
     container.append(element("p", "Run history is incomplete; older reruns may be missing.", "hint"));
@@ -119,6 +119,35 @@ function renderPublicationImages(container, snapshot) {
     const item = element("div", undefined, "item");
     item.append(element("code", release.images[name]));
     container.append(item);
+  }
+}
+
+function renderAzureDeployments(container, snapshot) {
+  container.append(element("h3", "Active Azure revisions"));
+  const observed = snapshot.deployments;
+  if (!observed?.enabled) {
+    container.append(element("p", "Azure deployment observation is not configured.", "hint"));
+    return;
+  }
+  for (const component of ["app", "dashboard", "relay"]) {
+    const value = observed.components?.[component];
+    const revisions = value?.revisions;
+    const valid = Array.isArray(revisions) && revisions.length === (component === "app" ? 2 : 1)
+      && revisions.every((item) => typeof item.application === "string"
+        && /^aw-test-[a-z0-9-]+$/.test(item.application)
+        && typeof item.revision === "string" && item.revision.startsWith(`${item.application}--`)
+        && /^[a-f0-9]{40}$/.test(item.source_sha || "")
+        && /^ghcr\.io\/jplane\/aw-test-(app-backend|app-frontend|factory-dashboard|factory-relay)@sha256:[a-f0-9]{64}$/.test(item.image || ""));
+    const state = valid && ["ready", "not_ready"].includes(value?.state) ? value.state : "unknown";
+    addItem(container, `Azure ${component}`, `Checked ${when(observed.checked_at)}`,
+      state === "ready" ? "Ready revisions" : state === "not_ready" ? "Not ready" : "Unknown",
+      state === "ready" ? "good" : "warn");
+    if (valid) {
+      for (const item of revisions) {
+        container.append(element("p", `${item.application} · ${item.revision} · Source ${item.source_sha}`, "hint"));
+        container.append(element("code", item.image));
+      }
+    }
   }
 }
 
@@ -650,7 +679,7 @@ function renderStage(snapshot) {
     build: "Active Factory Coding Worker runs",
     verify: "Pull requests awaiting verification",
     review: "Open PRs ready for human approval",
-    deploy: "Image publication",
+    deploy: "Release and deployment",
   };
   const stageHints = {
     find: "All open issues in the fetched page, alongside runs from mapped discovery workflows.",
@@ -658,7 +687,7 @@ function renderStage(snapshot) {
     build: "Currently active Factory Coding Worker runs alongside its other recent runs.",
     verify: "Draft PRs and open PRs with failed, pending, missing, or incomplete check-run evidence, alongside mapped verification runs.",
     review: "Non-draft open PRs with available check-run evidence and no reported failures or pending checks, alongside factory review-gate runs. These still need human approval; this does not imply merge readiness.",
-    deploy: "Publication history and image digests from the latest observed release manifest. Local deployment is separate.",
+    deploy: "Traffic-selected Azure revisions and independent publication history. A successful image publication does not prove deployment.",
   };
   const container = $("issue-flows");
   const focusTarget = stageFocusTarget(container);
@@ -720,6 +749,8 @@ function renderStage(snapshot) {
           run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
       }, "No active Factory Coding Worker runs found in the fetched page.", errorMessage);
     } else if (selectedStage === "deploy") {
+      renderAzureDeployments(resourceList, snapshot);
+      resourceList.append(element("h3", "Publication history"));
       if (publishRuns === null) {
         $("issue-flows-count").textContent = "Unknown";
         resourceList.append(element("div", "Publication history is unknown or the workflow has not been observed.", "empty"));
