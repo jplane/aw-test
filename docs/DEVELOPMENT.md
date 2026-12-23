@@ -76,8 +76,10 @@ minutes for the latest push runs of Backend CI, Frontend CI and Dashboard CI
 to pass for that exact commit, then builds and pushes the four app and factory
 images. Immediately before publishing the release, it checks CI again. It
 publishes a versioned OCI release artifact containing the source SHA and all
-four image digests only after every image push succeeds. A failed run can leave
-individual images without a release artifact; do not treat those as a release.
+four image digests only after every image push succeeds. After pushing it,
+publication waits up to five minutes for GHCR to resolve the tag to the exact
+pushed manifest digest. A failed run can leave images or an artifact in GHCR;
+do not treat them as a completed release.
 Rerun the original publication workflow run if CI was rerun after the wait
 expired; manual dispatch from `main` instead targets the then-current head.
 It does not roll out to a cloud environment.

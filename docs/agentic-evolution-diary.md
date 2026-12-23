@@ -7,6 +7,18 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-22: Retry GHCR release readback
+
+The [first publication run](https://github.com/jplane/aw-test/actions/runs/51230666417)
+pushed all images and the release artifact, but GHCR returned not found on the
+immediate manifest lookup. This is consistent with the read-after-write delay
+reported in [NVIDIA/aicr#4106](https://github.com/NVIDIA/aicr/issues/4106),
+though that cause has not been confirmed for this run. Publication now retries
+readback for up to five minutes and succeeds only when the tag resolves to the
+exact pushed digest. [Release tests](../scripts/test_release.py) cover transient
+failures, mismatches and timeouts. Live GHCR publication with the change,
+package visibility, Entra sign-in and relay delivery remain unverified.
+
 ## 2026-12-22: Publish local deployment images
 
 Add an [image publication workflow](../.github/workflows/publish-images.yml)
