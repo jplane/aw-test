@@ -7,6 +7,40 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Correct metrics query access and preserve failed-save history
+
+The [latest PR review](https://github.com/jplane/aw-test/pull/99#discussion_r5038751207)
+identified an Azure metrics permission gap, not a local Prometheus dependency.
+Dashboard and validation now receive Monitoring Data Reader at the Azure Monitor
+workspace scope. Its metrics data action is absent from Monitoring Reader.
+New assignment names avoid an unsupported in-place role change. The
+[runbook](AZURE.md#initial-operator-setup) describes foundation reapplication,
+managed-identity query validation and scoped cleanup of legacy assignments;
+the existing live assignments have not been changed by this patch.
+
+The requested rubber-duck review also found that a failed initial state save
+could persist unapplied history edits during claim release, losing the real
+rollback target without changing Azure. The controller now stages those edits
+in a copy and adopts it only after saving successfully. The
+[regression](../scripts/test_azure_deploy.py) covers forward and rollback
+requests, failures before persistence and lost responses after persistence,
+preserving history, watermark, rollback hold and an existing health error.
+It also verifies the real previous release remains eligible for rollback and
+no deployment or migration begins.
+
+The [acceptance gate](AZURE.md#acceptance-activation-and-webhook-cutover) now
+explicitly requires a subsequent manual app rollout to check the scale-to-zero
+frontend candidate while traffic remains on its predecessor. This Azure behavior
+is unverified, not a confirmed defect. Readiness remains strict; no replica
+minimum, deployment activation, live resources, webhook or merge policy changed.
+Runtime-identity metrics access and live rollout acceptance remain pending.
+
+Validation passed: Ruff/format, 73 script tests (one unrelated optional
+frontend-image test skipped), and compilation of the platform and subscription
+templates. The compiled assignment was checked for the data-reader role,
+workspace scope and new name seed. All four save-failure subcases failed before
+the controller fix and pass afterward.
+
 ## 2026-12-23: Keep rollback cleanup failures recoverable
 
 The [latest review](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6486894337)

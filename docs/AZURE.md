@@ -83,6 +83,16 @@ The Python helpers reject a different active Azure subscription or tenant.
 When using Windows Azure CLI from WSL, translate CLI file arguments with
 `wslpath -w`; the Python helpers do this automatically.
 
+Dashboard and validation identities receive **Monitoring Data Reader** on the
+Azure Monitor workspace for its Prometheus-compatible metrics query API.
+Monitoring Reader alone does not grant that data access. Upgrading an earlier
+foundation creates new role-assignment names because an existing assignment's
+role cannot be changed in place. Incremental deployment leaves the old
+Monitoring Reader assignments intact. After applying the updated foundation
+and verifying metric queries with both managed identities, remove only their
+superseded Monitoring Reader assignments at that workspace scope; preserve
+unrelated and inherited grants.
+
 Configure the distinct API, SPA and dashboard registrations:
 
 ```sh
@@ -182,6 +192,10 @@ mutations. Behind/diverged releases cannot overwrite newer accepted work.
 Unchanged inputs verify the existing serving revision without restarting it.
 Requests rejected before mutation do not create a recovery-blocking error or
 erase one left by an earlier mutation.
+If the initial desired-state save fails before Azure mutation, releasing the
+claim preserves the prior desired state, rollback target, watermark, rollback
+hold and health error, including when the write committed but its response
+was lost.
 Deploy shows traffic-selected Azure revisions separately from image publication.
 
 ## Acceptance, activation and webhook cutover
@@ -194,11 +208,24 @@ Before enabling automation, verify the deployed system, not just provisioning:
 2. Verify dashboard anonymous rejection and intended-tenant interactive sign-in.
    Generate safe application traffic and verify correlated logs/spans and
    aggregate metrics in hosted Observe, including unavailable/stale states.
+   Verify metrics access through both dashboard and validation managed
+   identities; an operator-credential query does not prove their permissions.
 3. Exercise isolated relay persistence, overlapping claims and retry/restart
    behavior. Verify invalid signatures cannot enqueue. Table acceptance and a
    healthy heartbeat alone do not prove GitHub review-gate delivery.
 4. Prove independent app/dashboard/relay rollouts and component rollback without
    replacing the database or delivery store.
+
+App acceptance must include a changed manual rollout **after** the initial
+deployment. The previous frontend revision must retain 100% of public traffic
+while the new candidate passes the existing `Healthy` check and its
+revision-specific HTTP probe. The frontend permits scale-to-zero, and CI doubles
+do not establish Azure's health reporting for a zero-replica candidate. Record
+the candidate/routed revision names and verified receipt after the switch.
+If the readiness wait times out, leave automation disabled and inspect the
+candidate's replicas and health before reviewing a warm-up strategy or replica
+minimum. Do not bypass readiness or switch traffic to an unverified candidate.
+This live check remains pending trusted-main publication and manual rollout.
 
 Run the read-only machine gate after all three components are accepted:
 

@@ -467,19 +467,21 @@ def deploy(
             print("Component inputs and actual ready revisions are unchanged")
             finished = True
             return
-        state["desired"] = {
+        pending = copy.deepcopy(state)
+        pending["desired"] = {
             "source_sha": release["source_sha"],
             "manifest_digest": release["manifest_digest"],
             "fingerprint": desired,
         }
         if not rollback:
-            state["watermark"] = release["source_sha"]
-            state.pop("rollback_hold", None)
+            pending["watermark"] = release["source_sha"]
+            pending.pop("rollback_hold", None)
         else:
-            state["rollback_hold"] = state.get("watermark")
+            pending["rollback_hold"] = state.get("watermark")
         if old and not rollback:
-            state["previous"] = old
-        store.save(state)
+            pending["previous"] = old
+        store.save(pending)
+        state = pending
         mutation_started = True
         if component == "app" and not rollback:
             database_job(config, release, "migration")

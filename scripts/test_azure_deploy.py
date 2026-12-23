@@ -308,6 +308,76 @@ class RolloutTests(unittest.TestCase):
         self.assertFalse(self.saved[-1][1]["finish"])
         self.assertNotIn("verified", self.saved[-1][0])
 
+    def test_failed_initial_save_preserves_history_and_rollback_before_mutation(self):
+        target = {
+            **self.release,
+            "configuration": self.config,
+            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+        }
+        newer = copy.deepcopy(self.release)
+        newer.update(source_sha="b" * 40, manifest_digest="sha256:" + "3" * 64)
+        newer["images"]["factory-relay"] = "factory-relay@sha256:" + "4" * 64
+        verified = {
+            **newer,
+            "configuration": self.config,
+            "fingerprint": deploy.fingerprint(self.config, newer, "relay"),
+        }
+        candidate = copy.deepcopy(newer)
+        candidate.update(source_sha="c" * 40, manifest_digest="sha256:" + "5" * 64)
+        candidate["images"]["factory-relay"] = "factory-relay@sha256:" + "6" * 64
+        for rollback in (False, True):
+            for committed in (False, True):
+                with self.subTest(rollback=rollback, committed=committed):
+                    initial = {
+                        "operation": {"claim": self.store.claim},
+                        "previous": copy.deepcopy(target),
+                        "verified": copy.deepcopy(verified),
+                        "desired": {"source_sha": newer["source_sha"]},
+                        "watermark": newer["source_sha"],
+                        "last_error": "earlier mutation requires recovery",
+                    }
+                    if not rollback:
+                        initial["rollback_hold"] = newer["source_sha"]
+                    persisted = copy.deepcopy(initial)
+                    self.store.acquire.return_value = copy.deepcopy(initial)
+                    self.apps.return_value = self.relay_app("serving")
+
+                    def save(state, finish=False):
+                        if not finish:
+                            if committed:
+                                persisted.clear()
+                                persisted.update(copy.deepcopy(state))
+                            raise RuntimeError("initial save failed")
+                        persisted.clear()
+                        persisted.update(copy.deepcopy(state))
+                        persisted.pop("operation", None)
+
+                    self.store.save.side_effect = save
+                    with (
+                        patch.object(
+                            deploy, "github", return_value={"status": "ahead"}
+                        ),
+                        self.assertRaisesRegex(RuntimeError, "initial save failed"),
+                    ):
+                        deploy.deploy(
+                            self.config,
+                            self.release if rollback else candidate,
+                            "relay",
+                            rollback=rollback,
+                        )
+                    expected = copy.deepcopy(initial)
+                    expected.pop("operation")
+                    self.assertEqual(persisted, expected)
+                    self.assertTrue(
+                        deploy.check_order(persisted, self.release, True, False)
+                    )
+                    self.assertTrue(self.store.save.call_args.kwargs["finish"])
+                    self.template.assert_not_called()
+                    self.database.assert_not_called()
+                    self.azure.assert_not_called()
+                    self.revision.assert_not_called()
+                    self.probe.assert_not_called()
+
     def test_readiness_is_not_verified_deployment_until_public_smoke_and_active_revision_match(
         self,
     ):

@@ -171,9 +171,9 @@ resource logReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for 
 
 resource metricReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [3, 6]: {
   scope: metrics
-  name: guid(metrics.id, identities[index].id, 'metrics-reader')
+  name: guid(metrics.id, identities[index].id, 'metrics-data-reader')
   properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '43d0d8ad-25c7-4714-9337-8ba259a9fe05')
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b0d8363b-8ddd-447d-831f-62ca05bff136')
     principalId: identities[index].properties.principalId
     principalType: 'ServicePrincipal'
   }
