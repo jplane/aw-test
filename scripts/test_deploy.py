@@ -98,6 +98,47 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("APP_BACKEND_IMAGE", calls[0][2])
         self.assertNotIn("app", calls[0][0])
 
+    @unittest.skipUnless(shutil.which("docker"), "Docker Compose is required")
+    def test_relay_stop_uses_same_project_as_launch_from_env_file(self):
+        projects = []
+        real_run = subprocess.run
+
+        def run(command, **kwargs):
+            if command[-1] == "pull":
+                prefix = command[:-1]
+            elif command[-1] == "factory-relay":
+                prefix = command[:-2]
+            else:
+                prefix = command[:-3]
+            result = real_run(
+                prefix + ["config", "--format", "json"],
+                cwd=ROOT,
+                env=kwargs["env"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            projects.append(json.loads(result.stdout)["name"])
+            return Mock(returncode=0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / ".env").write_text("COMPOSE_PROJECT_NAME=release-test\n")
+            with (
+                patch.object(deploy, "ROOT", project),
+                patch.object(deploy.os, "chdir"),
+                patch.dict(
+                    os.environ,
+                    {"PATH": os.environ["PATH"], "RELEASE_REF": "a" * 40},
+                    clear=True,
+                ),
+                patch.object(deploy, "fetch_release", return_value=self.release()),
+                patch.object(deploy.subprocess, "run", side_effect=run),
+            ):
+                deploy.main(["factory"])
+
+        self.assertEqual(projects, ["release-test"] * 3)
+
     def test_invalid_profiles_do_not_launch(self):
         result = subprocess.run(
             ["sh", str(ROOT / "scripts/deploy-local.sh"), "app", "--relay"],

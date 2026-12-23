@@ -114,21 +114,11 @@ def main(argv=None):
                 "Image pull failed. Check that the release images are public or Docker is logged in to GHCR."
             ) from error
         if not args.relay and args.target != "app":
-            stop = [
-                "docker",
-                "compose",
-                "--env-file",
-                str(env_file),
-                "-f",
-                "compose.yaml",
-                "--profile",
-                "factory",
-                "--profile",
-                "relay",
-                "stop",
-                "factory-relay",
-            ]
-            subprocess.run(stop, check=True, env=env)
+            subprocess.run(
+                command + ["--profile", "relay", "stop", "factory-relay"],
+                check=True,
+                env=env,
+            )
         subprocess.run(command + ["up", "-d", "--wait"], check=True, env=env)
 
 
