@@ -8,6 +8,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/runtime-config.js":
             keys = (
                 "VITE_API_URL",
+                "VITE_AUTH_MODE",
                 "VITE_ENTRA_TENANT_ID",
                 "VITE_ENTRA_SPA_CLIENT_ID",
                 "VITE_ENTRA_API_SCOPE",

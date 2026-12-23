@@ -2,7 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -29,7 +29,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Enterprise API", lifespan=lifespan)
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
-    app.state.verifier = TokenVerifier(settings)
+    app.state.auth_mode = settings.auth_mode
+    app.state.verifier = (
+        TokenVerifier(settings) if settings.auth_mode == "entra" else None
+    )
+    if settings.auth_mode == "local":
+        logger.warning(
+            "Local authentication mode is enabled; API requests are unauthenticated."
+        )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -37,6 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
     app.include_router(router, prefix="/api/v1")
+
+    @app.get("/api/v1/auth-mode")
+    def auth_mode(response: Response) -> dict[str, str]:
+        response.headers["Cache-Control"] = "no-store"
+        return {"auth_mode": app.state.auth_mode}
 
     @app.get("/health/live")
     def live() -> dict[str, str]:

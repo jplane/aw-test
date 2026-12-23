@@ -21,6 +21,12 @@ def validate_app_config(config):
     services = config["services"]
     api = services["app-backend"]["environment"]
     frontend = services["app-frontend"]["environment"]
+    api_mode = api.get("AUTH_MODE") or "entra"
+    frontend_mode = frontend.get("VITE_AUTH_MODE") or "entra"
+    if api_mode not in ("entra", "local") or frontend_mode != api_mode:
+        raise ValueError("Backend and frontend authentication modes must match.")
+    if api_mode == "local":
+        return
     for label, value in (
         ("ENTRA_TENANT_ID", api.get("ENTRA_TENANT_ID")),
         ("ENTRA_API_CLIENT_ID", api.get("ENTRA_API_CLIENT_ID")),

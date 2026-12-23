@@ -8,13 +8,22 @@ export class ApiError extends Error {
 }
 
 export function projectsApi(base: string, getToken: () => Promise<string>) {
+  return makeProjectsApi(base, getToken);
+}
+
+export function localProjectsApi(base: string) {
+  return makeProjectsApi(base);
+}
+
+function makeProjectsApi(base: string, getToken?: () => Promise<string>) {
   async function send(
     path: string,
     method: string,
     body?: ProjectInput,
     signal?: AbortSignal,
   ): Promise<Response> {
-    const headers = new Headers({ Authorization: `Bearer ${await getToken()}` });
+    const headers = new Headers();
+    if (getToken) headers.set('Authorization', `Bearer ${await getToken()}`);
     if (body) headers.set('Content-Type', 'application/json');
     const response = await fetch(`${base.replace(/\/$/, '')}/api/v1/projects${path}`, {
       method, headers, body: body && JSON.stringify(body), signal,
