@@ -4,38 +4,69 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { fixture, setup } = require("./ui_test_helpers.cjs");
 
-test("relay visualization is opt-in and does not replace GitHub review evidence", async () => {
-  const { elements } = await setup();
-  assert.equal(elements["relay-section"].hidden, true);
-});
-
-test("failed and retrying deliveries remain visible; accepted means requested not approved", async () => {
-  const snapshot = fixture();
-  snapshot.relay = {
-    enabled: true, running: true,
-    counts: { queued: 0, dispatching: 0, retrying: 1, failed: 1, accepted: 1 },
-    events: [
-      { pull_number: 77, status: "failed", error_code: "github_403" },
-      { pull_number: 78, status: "retrying", error_code: "network_error" },
-      { pull_number: 79, status: "accepted", run_id: 123 },
-    ],
-  };
-  const { elements } = await setup(snapshot);
-  assert.equal(elements["relay-section"].hidden, false);
-  assert.match(elements["relay-summary"].textContent, /1 retrying.*1 failed.*1 accepted requests/);
-  assert.match(elements["relay-events"].textContent, /GitHub HTTP 403/);
-  assert.match(elements["relay-events"].textContent, /Requested/);
-  assert.doesNotMatch(elements["relay-events"].textContent, /approved|checks passed/i);
-  assert.equal(elements["relay-events"].children[2].children[0].children[0].href,
-    "https://github.com/jplane/aw-test/actions/runs/123");
-});
-
-test("unavailable or invalid relay state is unknown, not a healthy zero-count view", async () => {
-  for (const relay of [{ enabled: true, error: "offline" }, { enabled: true, running: true, events: [], counts: {} }]) {
+test("compact indicator reflects relay states and explains them", async () => {
+  for (const [state, label] of [["up", "Up"], ["down", "Down"], ["error", "Error"], ["unknown", "Unknown"]]) {
     const snapshot = fixture();
-    snapshot.relay = relay;
+    snapshot.relay = { enabled: true, state, reason: "Test explanation" };
     const { elements } = await setup(snapshot);
-    assert.equal(elements["relay-state"].textContent, "Unknown");
-    assert.doesNotMatch(elements["relay-summary"].textContent, /0 failed|accepted requests/);
+    assert.equal(elements["relay-state"].textContent, `Relay: ${label}`);
+    assert.equal(elements["relay-state"].getAttribute("title"), "Test explanation");
+    assert.equal(elements["relay-state"].getAttribute("aria-label"), `Relay: ${label}. Test explanation`);
+    assert.equal(elements["relay-section"], undefined);
   }
+});
+
+test("unconfigured relay does not appear healthy", async () => {
+  const { elements } = await setup();
+  assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
+});
+
+test("failed refresh stays unknown through pagination until a new snapshot succeeds", async () => {
+  for (const pageSucceeds of [true, false]) {
+    const snapshot = fixture();
+    snapshot.runs.truncated = true;
+    snapshot.relay = { enabled: true, state: "up", reason: "Relay is healthy." };
+    const { elements, stages, setFetch } = await setup(snapshot);
+    stages[0].click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Up");
+    setFetch(async () => ({ ok: false, status: 503 }));
+    await elements.refresh.click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
+
+    setFetch(async () => pageSucceeds
+      ? { ok: true, json: async () => ({ data: { workflow_runs: [] }, page: 2, truncated: false }) }
+      : { ok: false, status: 503 });
+    const more = [...elements["issue-flows"].querySelectorAll("button")]
+      .find((button) => button.className === "load-more");
+    assert.ok(more);
+    await more.click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
+    assert.match(elements["relay-state"].getAttribute("title"), /refresh failed/);
+
+    const next = fixture();
+    next.relay = { enabled: true, state: "up", reason: "Relay is healthy." };
+    setFetch(async () => ({ ok: true, json: async () => next }));
+    await elements.refresh.click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Up");
+  }
+});
+
+test("Observe refresh updates relay status and invalidates it on failure", async () => {
+  const snapshot = fixture();
+  snapshot.relay = { enabled: true, state: "up", reason: "Relay is healthy." };
+  const { elements, stages, setFetch } = await setup(snapshot);
+  setFetch(async () => ({
+    ok: true,
+    json: async () => ({
+      enabled: false, window: "15m",
+      relay: { enabled: true, state: "down", reason: "Relay is unreachable." },
+    }),
+  }));
+  await stages[6].click();
+  assert.equal(elements["relay-state"].textContent, "Relay: Down");
+  setFetch(async () => ({ ok: false }));
+  await elements.refresh.click();
+  assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
+  stages[0].click();
+  assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
 });

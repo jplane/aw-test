@@ -7,6 +7,36 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Separate local relay lifecycle
+
+The dashboard and review relay previously shared a network namespace, so
+stopping or redeploying the dashboard could interrupt owner-review refreshes.
+The [independent relay launcher](../scripts/relay_local.py) now reuses an
+existing tunnel and webhook, while the dashboard shows only an operational
+indicator. The relay retains its private queue and dispatch credential, and
+the [review policy](factory/worker-scope.md) is unchanged. The local machine
+and tunnel are still availability dependencies, with manual recovery for missed
+deliveries. Focused [launcher tests](../scripts/test_relay_local.py) and
+[status tests](../src/factory/dashboard/test_relay_status.py) cover the new
+boundaries; a live approval refresh with the new deployment remains unverified.
+Review identified that extra tunnel ports could accidentally expose local
+services, and that stale cached health could reappear after pagination. The
+launcher now rejects multi-port tunnels and the dashboard invalidates cached
+health on refresh failure; migration guidance also distinguishes persistent
+tunnels and the old dashboard-owned port. See the
+[review](https://github.com/jplane/aw-test/pull/98#discussion_r5034557343).
+Integrating the independent Observe view keeps both dashboard settings and
+Compose profiles; its refresh now also updates the relay indicator without
+fetching GitHub data. [Integration tests](../src/factory/dashboard/test_observe_status.py)
+and [UI tests](../src/factory/dashboard/test_feature_relay.cjs) cover the shared
+dashboard and failed refresh. Live approval dispatch remains unverified.
+Further [review](https://github.com/jplane/aw-test/pull/98#discussion_r5035062259)
+found the manager's process ownership checks depend on Linux procfs and that
+interrupting startup could leave newly started resources running. Reject
+unsupported hosts before making changes and roll back new resources on Ctrl+C;
+the standalone relay remains usable on other Unix systems. Focused
+[launcher tests](../scripts/test_relay_local.py) cover both cases.
+
 ## 2026-12-23: Exclude only exact health probe paths from tracing
 
 The latest [PR review](https://github.com/jplane/aw-test/pull/95#pullrequestreview-6482106145)

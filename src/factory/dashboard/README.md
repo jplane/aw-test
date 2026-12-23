@@ -23,12 +23,18 @@ For the published container and Compose profile, see
 The container uses workflow files packaged at build time rather than files from
 the local checkout, and its checkout revision may be unknown.
 
-The optional [protected review relay](../relay/README.md) runs alongside
-this app. Add `--relay-port 8768` to show a small read-only delivery view. The
-dashboard does not dispatch, retry, approve or merge; accepted transport does
-not mean a passing review check. Relay status is opt-in and never contains its
-credentials or webhook payloads. Expose only the relay's signed intake through
-devtunnel, not this dashboard.
+The [protected review relay](../relay/README.md) has its own lifecycle. A
+compact indicator beside Refresh reports its operational state: Up means the
+worker and configured tunnel responded, Down means the relay is unreachable,
+Error means the worker, tunnel or a delivery needs attention, and Unknown means
+status cannot be established. Set `RELAY_TUNNEL_URL` to the existing public
+devtunnel base URL in the root `.env` for container deployment. For separately
+run processes, add `--relay-port 8768` and set `RELAY_TUNNEL_URL` in the
+dashboard environment. The indicator updates with dashboard refresh; it does
+not prove GitHub delivery, approval or a passing review check. Failed and
+retrying deliveries keep it in Error until resolved. The dashboard never
+receives credentials or webhook payloads and cannot dispatch, retry, approve or
+merge. Expose only the signed intake through devtunnel, not this dashboard.
 
 The public repository works without a token, but GitHub limits unauthenticated
 API requests to 60 per hour per IP. Auto-refresh is off by default; 10, 30 and

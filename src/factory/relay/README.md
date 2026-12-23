@@ -38,9 +38,10 @@ or operator commands. A separate loopback-only status server listens on
 `http://127.0.0.1:8768/status`. Stop with Ctrl+C. One process may own a data
 directory; a file lock prevents competing workers.
 
-Optionally start the dashboard with `--relay-port 8768`. Its small transport
-status view uses only sanitized metadata and never receives relay credentials.
-An accepted dispatch is **not** an approval or a passing review check.
+Optionally start the standalone dashboard with `--relay-port 8768` and set
+`RELAY_TUNNEL_URL` to the existing tunnel base URL. Its compact indicator uses
+sanitized status and never receives relay credentials. An accepted dispatch is
+**not** an approval or a passing review check.
 
 ## Live development using devtunnel
 
@@ -72,21 +73,32 @@ chmod 755 ~/.local/bin/devtunnel
 
 Ensure `~/.local/bin` is on your `PATH` (or use `~/.local/bin/devtunnel` directly).
 Sign in once with your GitHub account; `-g` selects GitHub and `-d` gives a
-browser/device-code sign-in. The CLI caches the login locally. Then expose
-**only port 8767**, never the dashboard or status port:
+browser/device-code sign-in. The CLI caches the login locally. Create a
+**persistent** tunnel with only port 8767 and anonymous access scoped to that
+port; never add the dashboard or status port:
 
 ```sh
 devtunnel user login -g -d
-devtunnel host -p 8767 --allow-anonymous
+devtunnel create --expiration 30d
+# Use the tunnel ID printed by create in the following commands.
+devtunnel port create YOUR_TUNNEL_ID -p 8767
+devtunnel access create YOUR_TUNNEL_ID --port-number 8767 --anonymous
+devtunnel show YOUR_TUNNEL_ID
 ```
 
 Anonymous tunnel access is necessary for GitHub delivery, but intake still
 requires the valid webhook signature. Anyone who knows the URL can connect;
 request size, read time and concurrent connections are bounded. Devtunnel is
-development infrastructure, not a production availability guarantee.
+development infrastructure, not a production availability guarantee. A
+persistent tunnel still expires: monitor its expiration and authentication,
+and renew it as allowed by the CLI. `devtunnel host -p 8767 --allow-anonymous`
+without a tunnel ID creates a temporary tunnel that is deleted when its host
+stops; it cannot be reused by the manager.
 
-Using the HTTPS URL ending in `.devtunnels.ms` (without a port), create a
-repository webhook through the operator's separately authenticated `gh` CLI:
+Record the port's HTTPS URL ending in `.devtunnels.ms` from `devtunnel show`
+and set `RELAY_TUNNEL_URL` to that base URL in the root `.env`. If there is no
+repository review webhook yet, create one through the operator's separately
+authenticated `gh` CLI:
 
 ```sh
 python3 src/factory/relay/relay.py hook --url https://YOUR-TUNNEL.devtunnels.ms/
@@ -95,11 +107,29 @@ python3 src/factory/relay/relay.py hook --url https://YOUR-TUNNEL.devtunnels.ms/
 The command sends the generated secret directly to GitHub through stdin, without
 printing it or putting it in command arguments. It subscribes only to
 `pull_request_review`; do not create duplicate hooks. Record the returned hook ID.
-GitHub's signed ping must succeed. Verify an actual bot review is ignored, then
+If replacing an existing tunnel, update the **existing** hook's URL instead:
+
+```sh
+gh api --method PATCH repos/jplane/aw-test/hooks/HOOK_ID/config \
+  -f url=https://YOUR-TUNNEL.devtunnels.ms/webhooks/github --silent
+```
+
+The [webhook configuration endpoint](https://docs.github.com/rest/webhooks/repo-config#update-a-webhook-configuration-for-a-repository)
+updates the URL without replacing the existing secret. Reuse the matching
+private relay configuration; if the secret no longer matches, securely
+configure the same secret at both ends before proceeding. After starting the
+relay and tunnel with the manager below, request a ping:
+
+```sh
+gh api --method POST repos/jplane/aw-test/hooks/HOOK_ID/pings --silent
+```
+
+Confirm the signed ping succeeds in the hook's GitHub delivery history. Verify
+an actual bot review is ignored, then
 a human current-head approval causes a main gate run and the App's successful
 check on that exact head. A COMMENT review tests transport, not elevated-scope approval.
 
-When finished, remove the specific repository hook through GitHub settings or
+When retiring the relay, remove the specific repository hook through GitHub settings or
 `gh api --method DELETE repos/jplane/aw-test/hooks/HOOK_ID` and stop devtunnel.
 Stop both services when they are no longer needed. Do not leave a hook pointing
 at an expired temporary tunnel.
@@ -125,6 +155,13 @@ extra refresh. Main gate concurrency and fresh authoritative reads prevent a
 duplicate notification from granting approval. Completed history is bounded;
 up to 1,000 unfinished/failed deliveries are retained before intake returns 503.
 Operator retry requires local access; it is not a public HTTP endpoint.
+To inspect sanitized queue status and find delivery UUIDs for a containerized
+relay, run:
+
+```sh
+docker compose -p aw-test-relay -f compose.relay.yaml exec -T factory-relay \
+  python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8768/status').read().decode())"
+```
 
 GitHub does not automatically redeliver every failed webhook. If the laptop or
 tunnel was unavailable, inspect and redeliver failed deliveries in GitHub.
@@ -142,10 +179,36 @@ polling delay or second workflow-approval step.
 
 ## Container and eventual Azure hosting
 
-The published image can also be started with the optional relay profile; see
-[local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment).
-The dashboard and relay share a network namespace so relay status stays on
-loopback, while the signed intake alone is published on host loopback.
+After the one-time setup above, the published image and existing tunnel can be
+started and stopped independently of the dashboard and app:
+
+```sh
+sh scripts/relay-local.sh start --tunnel-id YOUR_EXISTING_TUNNEL_ID
+sh scripts/relay-local.sh stop
+```
+
+The lifecycle manager requires Linux with accessible procfs to verify process
+identity before stopping a tunnel. It rejects unsupported hosts before changing
+containers or tunnels. The standalone Python relay above remains supported on
+other Unix platforms.
+
+The commands use the checkout's published release by default (`RELEASE_REF`
+selects another published SHA or digest). They require `devtunnel` and `gh`
+to be authenticated, and check that exactly one active review webhook points
+to the existing tunnel's port 8767. They never create a tunnel or webhook.
+Stop any manually hosted instance of that tunnel first; the manager only stops
+a tunnel process it started. Repeated starts and stops are safe. Tunnel logs
+and process identity are stored in the private `.factory-relay` directory.
+The manager does not auto-restart or redeliver missed webhooks.
+The host uses one `aw-test-relay` Compose project; manage it from the checkout
+that started it rather than running a second instance from another worktree.
+
+The relay and dashboard join a shared Docker network for sanitized status; only
+signed intake is published on host loopback. Local Docker users who can join the
+network can access relay status. Set `RELAY_TUNNEL_URL` to the tunnel's HTTPS
+base URL in the root `.env` and deploy the dashboard separately to enable the
+indicator's tunnel check. See [local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment)
+for migration from the old `--relay` flag.
 
 Build from the repository root:
 

@@ -1,9 +1,11 @@
-"""Credential-free, read-only bridge to the protected local relay."""
+"""Read-only, credential-free relay and tunnel status."""
 
 import json
 import re
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 STATES = ("queued", "dispatching", "retrying", "failed", "accepted")
 
@@ -13,15 +15,59 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def read_relay_status(port):
+def tunnel_health(url):
+    if not url:
+        return None
+    try:
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or not re.fullmatch(
+                r"[a-z0-9-]+(?:\.[a-z0-9-]+)*\.devtunnels\.ms", parsed.hostname
+            )
+            or parsed.username
+            or parsed.password
+            or parsed.port not in (None, 443)
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            return False
+        request = Request(f"https://{parsed.hostname}/healthz", method="GET")
+        with build_opener(NoRedirect()).open(request, timeout=3) as response:
+            data = json.loads(response.read(1025))
+        return isinstance(data, dict) and data.get("running") is True
+    except (HTTPError, HTTPException, URLError, TimeoutError, OSError, ValueError):
+        return False
+
+
+def read_relay_status(port, host="127.0.0.1", tunnel_url=None):
     if port is None:
         return {"enabled": False}
     if type(port) is not int or not 0 < port <= 65535:
         raise ValueError("Invalid local relay status port.")
+    if host not in ("127.0.0.1", "factory-relay"):
+        raise ValueError("Invalid relay status host.")
     try:
-        request = Request(f"http://127.0.0.1:{port}/status", method="GET")
-        with build_opener(NoRedirect()).open(request, timeout=2) as response:
+        request = Request(
+            f"http://{host}:{port}/status",
+            headers={"Host": f"127.0.0.1:{port}"},
+            method="GET",
+        )
+        with build_opener(ProxyHandler({}), NoRedirect()).open(
+            request, timeout=2
+        ) as response:
             content = response.read(32769)
+    except (HTTPError, HTTPException):
+        return {
+            "enabled": True,
+            "state": "error",
+            "reason": "Relay status request failed.",
+        }
+    except (URLError, TimeoutError, OSError):
+        return {"enabled": True, "state": "down", "reason": "Relay is unreachable."}
+    try:
         if len(content) > 32768:
             raise ValueError("Oversized relay status.")
         data = json.loads(content)
@@ -33,49 +79,29 @@ def read_relay_status(port):
             for state in STATES
         ):
             raise ValueError("Invalid relay counts.")
-        events = data.get("events")
-        if not isinstance(events, list) or len(events) > 20:
-            raise ValueError("Invalid relay deliveries.")
-        clean = []
-        for event in events:
-            if not isinstance(event, dict) or event.get("status") not in STATES:
-                raise ValueError("Invalid delivery state.")
-            for key in ("pull_number", "attempts"):
-                value = event.get(key)
-                minimum = 1 if key == "pull_number" else 0
-                if type(value) is not int or not minimum <= value <= 2**53 - 1:
-                    raise ValueError("Invalid delivery number.")
-            run = event.get("run_id")
-            error = event.get("error_code")
-            if run is not None and (type(run) is not int or not 0 < run <= 2**53 - 1):
-                raise ValueError("Invalid workflow run.")
-            if error is not None and (
-                not isinstance(error, str)
-                or not re.fullmatch(
-                    r"github_[1-5][0-9]{2}|network_error|invalid_response", error
-                )
-            ):
-                raise ValueError("Invalid error code.")
-            clean.append(
-                {
-                    key: event.get(key)
-                    for key in (
-                        "pull_number",
-                        "status",
-                        "attempts",
-                        "run_id",
-                        "error_code",
-                    )
-                }
-            )
+        if not data["running"] or counts["failed"] or counts["retrying"]:
+            return {
+                "enabled": True,
+                "state": "error",
+                "reason": "Worker stopped or deliveries need attention.",
+            }
+        tunnel = tunnel_health(tunnel_url)
+        if tunnel is None:
+            return {
+                "enabled": True,
+                "state": "unknown",
+                "reason": "Tunnel URL is not configured.",
+            }
+        if not tunnel:
+            return {
+                "enabled": True,
+                "state": "error",
+                "reason": "Tunnel is unavailable or invalid.",
+            }
         return {
             "enabled": True,
-            "running": data["running"],
-            "counts": {state: counts[state] for state in STATES},
-            "events": clean,
+            "state": "up",
+            "reason": "Relay and tunnel responded; GitHub reviews remain authoritative.",
         }
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
-        return {
-            "enabled": True,
-            "error": "Local relay status is unavailable or invalid.",
-        }
+    except (ValueError, TypeError):
+        return {"enabled": True, "state": "error", "reason": "Relay status is invalid."}

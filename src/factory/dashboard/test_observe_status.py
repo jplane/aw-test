@@ -479,5 +479,41 @@ class ObserveRouteTests(unittest.TestCase):
             thread.join()
 
 
+class RelayObserveIntegrationTests(unittest.TestCase):
+    def test_relay_host_and_observe_configuration_coexist(self):
+        config = observe.ObserveConfig(16686, 9090, 3100)
+        server = dashboard.DashboardServer(
+            ("127.0.0.1", 0), None, relay_port=8768,
+            observe_config=config, relay_host="factory-relay",
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with (
+                patch.object(dashboard, "snapshot", return_value={"relay": {"state": "up"}}) as snapshot,
+                patch.object(dashboard, "read_observe", return_value={"enabled": True}) as read_observe,
+                patch.object(dashboard, "read_relay_status", return_value={"state": "up"}) as relay,
+            ):
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                try:
+                    conn.request("GET", "/api/snapshot")
+                    response = conn.getresponse()
+                    self.assertEqual(json.loads(response.read())["relay"]["state"], "up")
+                    conn.request("GET", "/api/observe?window=15m")
+                    response = conn.getresponse()
+                    data = json.loads(response.read())
+                    self.assertTrue(data["enabled"])
+                    self.assertEqual(data["relay"]["state"], "up")
+                finally:
+                    conn.close()
+                snapshot.assert_called_once_with(None, 8768, "factory-relay")
+                read_observe.assert_called_once_with(config, window="15m", trace_id=None)
+                self.assertEqual(relay.call_args.args[:2], (8768, "factory-relay"))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -23,7 +23,8 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --file "${{ matrix.dockerfile }}" --tag local-image-test .
-      - run: docker compose --profile app --profile factory --profile relay config --quiet
+      - run: docker compose --profile app --profile factory config --quiet
+      - run: docker compose -f compose.relay.yaml config --quiet
   factory-policy:
     runs-on: ubuntu-latest
     steps:

@@ -1,8 +1,6 @@
 import importlib.util
 import json
 import os
-import re
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -74,6 +72,8 @@ class LauncherTest(unittest.TestCase):
         calls = []
 
         def run(command, **kwargs):
+            if command[:3] == ["docker", "network", "inspect"]:
+                return Mock(returncode=0)
             env_path = Path(command[command.index("--env-file") + 1])
             if env_path.name != "images.env":
                 env_path = Path(
@@ -92,56 +92,13 @@ class LauncherTest(unittest.TestCase):
             patch.object(deploy.subprocess, "run", side_effect=run),
         ):
             deploy.main(["factory"])
-        self.assertEqual(
-            [call[0][-1] for call in calls], ["pull", "factory-relay", "--wait"]
-        )
+        self.assertEqual([call[0][-1] for call in calls], ["pull", "--wait"])
         self.assertIn(
             "FACTORY_DASHBOARD_IMAGE=ghcr.io/jplane/aw-test-factory-dashboard@sha256:",
             calls[0][1],
         )
         self.assertNotIn("APP_BACKEND_IMAGE", calls[0][2])
         self.assertNotIn("app", calls[0][0])
-
-    @unittest.skipUnless(shutil.which("docker"), "Docker Compose is required")
-    def test_relay_stop_uses_same_project_as_launch_from_env_file(self):
-        projects = []
-        real_run = subprocess.run
-
-        def run(command, **kwargs):
-            if command[-1] == "pull":
-                prefix = command[:-1]
-            elif command[-1] == "factory-relay":
-                prefix = command[:-2]
-            else:
-                prefix = command[:-3]
-            result = real_run(
-                prefix + ["config", "--format", "json"],
-                cwd=ROOT,
-                env=kwargs["env"],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            projects.append(json.loads(result.stdout)["name"])
-            return Mock(returncode=0)
-
-        with tempfile.TemporaryDirectory() as directory:
-            project = Path(directory)
-            (project / ".env").write_text("COMPOSE_PROJECT_NAME=release-test\n")
-            with (
-                patch.object(deploy, "ROOT", project),
-                patch.object(deploy.os, "chdir"),
-                patch.dict(
-                    os.environ,
-                    {"PATH": os.environ["PATH"], "RELEASE_REF": "a" * 40},
-                    clear=True,
-                ),
-                patch.object(deploy, "fetch_release", return_value=self.release()),
-                patch.object(deploy.subprocess, "run", side_effect=run),
-            ):
-                deploy.main(["factory"])
-
-        self.assertEqual(projects, ["release-test"] * 3)
 
     def test_invalid_profiles_do_not_launch(self):
         result = subprocess.run(
@@ -151,35 +108,15 @@ class LauncherTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
 
-    def test_relay_requires_private_configuration_before_docker_runs(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch.object(deploy, "ROOT", Path(directory)),
-            patch.object(deploy.os, "chdir"),
-        ):
-            with self.assertRaisesRegex(ValueError, "Initialize"):
-                deploy.main(["factory", "--relay"])
-
-    def test_relay_launch_selects_overlay_and_both_profiles(self):
-        with tempfile.TemporaryDirectory() as directory:
-            project = Path(directory)
-            (project / ".factory-relay").mkdir()
-            (project / ".factory-relay/config.json").write_text("{}")
-            with (
-                patch.object(deploy, "ROOT", project),
-                patch.object(deploy.os, "chdir"),
-                patch.dict(os.environ, {"RELEASE_REF": "a" * 40}),
-                patch.object(deploy, "fetch_release", return_value=self.release()),
-                patch.object(deploy.subprocess, "run") as run,
-            ):
-                deploy.main(["factory", "--relay"])
-            command = run.call_args_list[0].args[0]
-            self.assertIn("compose.relay.yaml", command)
-            self.assertIn("factory", command)
-            self.assertIn("relay", command)
-            self.assertEqual(
-                run.call_args_list[0].kwargs["env"]["DASHBOARD_RELAY_ENABLED"], "true"
-            )
+    def test_old_relay_flag_reports_migration(self):
+        result = subprocess.run(
+            ["sh", str(ROOT / "scripts/deploy-local.sh"), "factory", "--relay"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("relay-local.sh", result.stderr)
 
     def test_app_preflight_rejects_missing_entra_before_pull_or_migration(self):
         config = {
@@ -261,63 +198,31 @@ class ComposeConfigurationTest(unittest.TestCase):
         )
         deploy.validate_app_config(config)
 
-    def test_documented_factory_stop_selects_dashboard_and_relay(self):
-        guide = (ROOT / "docs/DEVELOPMENT.md").read_text()
-        commands = re.findall(r"`(docker compose [^`]*\bstop)`", guide)
-        factory_commands = [
-            shlex.split(command)
-            for command in commands
-            if "--profile factory" in command
-        ]
-        self.assertEqual(len(factory_commands), 1)
-
-        with tempfile.TemporaryDirectory() as directory:
-            empty_env = Path(directory) / "empty.env"
-            empty_env.write_text("")
-            command = (
-                factory_commands[0][:2]
-                + ["--env-file", str(empty_env), "-f", str(ROOT / "compose.yaml")]
-                + factory_commands[0][2:-1]
-                + ["config", "--services"]
+    def test_relay_is_separate_and_only_intake_is_published_on_loopback(self):
+        def config(file, *profiles):
+            return json.loads(
+                subprocess.check_output(
+                    [
+                        "docker",
+                        "compose",
+                        "-f",
+                        str(ROOT / file),
+                        *profiles,
+                        "config",
+                        "--format",
+                        "json",
+                    ],
+                    cwd=ROOT,
+                )
             )
-            env = os.environ.copy()
-            env.pop("COMPOSE_PROFILES", None)
-            services = subprocess.check_output(command, cwd=ROOT, env=env, text=True)
 
-        self.assertTrue({"factory-dashboard", "factory-relay"} <= set(services.split()))
-
-    def test_relay_port_is_only_published_with_relay_overlay(self):
-        def config(*files):
-            command = ["docker", "compose"]
-            for file in files:
-                command.extend(["-f", str(ROOT / file)])
-            command.extend(
-                [
-                    "--profile",
-                    "factory",
-                    "--profile",
-                    "relay",
-                    "config",
-                    "--format",
-                    "json",
-                ]
-            )
-            return json.loads(subprocess.check_output(command))
-
-        base = config("compose.yaml")
-        relay = config("compose.yaml", "compose.relay.yaml")
-
-        def ports(data):
-            return {
-                entry["published"]
-                for entry in data["services"]["factory-dashboard"]["ports"]
-            }
-
-        self.assertEqual(ports(base), {"8765"})
-        self.assertEqual(ports(relay), {"8765", "8767"})
+        base = config("compose.yaml", "--profile", "factory")
+        relay = config("compose.relay.yaml")
+        self.assertNotIn("factory-relay", base["services"])
+        self.assertEqual(set(relay["services"]), {"factory-relay"})
+        ports = relay["services"]["factory-relay"]["ports"]
         self.assertEqual(
-            relay["services"]["factory-relay"]["network_mode"],
-            "service:factory-dashboard",
+            [(p["host_ip"], p["published"]) for p in ports], [("127.0.0.1", "8767")]
         )
 
 

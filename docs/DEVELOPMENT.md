@@ -259,18 +259,45 @@ Treat backups as sensitive. Test restoration into a separate disposable
 database before relying on it; never restore over a shared database. Roll back
 the release only after confirming schema compatibility, or restore a matching
 backup under an explicit recovery plan. `docker compose --profile app stop`
-stops the app and database. To stop the dashboard and optional relay, use
-`docker compose --profile factory --profile relay stop`. Neither deletes volumes.
+stops the app and database. To stop the dashboard, use
+`docker compose --profile factory stop`. Neither deletes volumes or stops the
+independent relay.
 
-To include the optional relay, first configure the private local state as
-described in the [relay guide](../src/factory/relay/README.md), then run
-`sh scripts/deploy-local.sh factory --relay` (or `all --relay`). The launcher
-runs it as the current UID to retain the state directory's ownership checks.
-Only signed intake is published on loopback port 8767; status remains private
-to the shared dashboard/relay network namespace. The dashboard can read that
-status but cannot dispatch. Starting `factory` or `all` without `--relay`
-stops a previously launched relay and releases its intake port. Tunnel only
-port 8767.
+The relay has a separate lifecycle. Its lifecycle manager requires Linux with
+accessible procfs; the standalone Python relay also supports other Unix hosts.
+Configure its private state, existing devtunnel and webhook as described in the
+[relay guide](../src/factory/relay/README.md), then run:
+
+```sh
+sh scripts/relay-local.sh start --tunnel-id YOUR_EXISTING_TUNNEL_ID
+sh scripts/relay-local.sh stop
+```
+
+The relay launcher uses the current UID and the same validated release artifact
+as the app launcher. It starts only the relay and existing tunnel; it does not
+create a tunnel or webhook. The dashboard and relay join a shared Docker status
+network; any local Docker user able to join it can read sanitized relay status.
+Only signed intake is published on host loopback port 8767; never tunnel the
+status or dashboard ports. Set the public `RELAY_TUNNEL_URL` in the root `.env`
+to the existing tunnel's HTTPS base URL for the dashboard's indicator. The
+dashboard and app can start or stop independently of the relay. The old
+`--relay` flag now exits with a migration message instead of changing the relay.
+
+If upgrading from the previous shared-network deployment, identify the old
+relay and dashboard containers with `docker ps`. Stop the old relay first, then
+stop the old dashboard: the dashboard container, not the relay, owns host port
+8767 in that deployment. Redeploy the dashboard without the old overlay with
+`sh scripts/deploy-local.sh factory` before starting the independent relay.
+Reuse the private `.factory-relay` directory and existing webhook; do not run
+two relays against the same queue.
+
+Reuse a persistent tunnel only after stopping its existing host process.
+The former `devtunnel host -p 8767 --allow-anonymous` command creates a
+temporary tunnel that disappears when stopped. For that case, create a
+persistent single-port tunnel, update the existing webhook and indicator URL,
+then redeploy the dashboard to pick up the changed `.env` and verify a signed
+ping as described in the relay guide. Check missed deliveries and use the
+manual gate fallback if needed.
 
 The dashboard image contains workflow files from its image build, not the
 operator's working tree; checkout revision can therefore be unknown. Its

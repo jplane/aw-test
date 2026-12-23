@@ -13,6 +13,7 @@
     <div class="controls">
       <label for="interval">Auto-refresh</label>
       <select id="interval"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
+      <span id="relay-state" class="pill" role="status" aria-label="Relay: Unknown. Status has not been checked." title="Relay status has not been checked.">Relay: Unknown</span>
       <button id="refresh" type="button">Refresh now</button>
     </div>
   </header>
@@ -42,12 +43,6 @@
       <div id="factory-delivery-heading" class="section-title"><div><p class="eyebrow">FACTORY DELIVERY</p><h2 id="issue-flows-title" class="visually-hidden" tabindex="-1">Issue flows</h2></div><span id="issue-flows-count" class="pill">—</span></div>
       <p id="issue-flows-hint" class="hint">Open issues with their associated workers, runs, pull requests and checks.</p>
       <div id="issue-flows" class="issue-flows"></div>
-    </section>
-    <section id="relay-section" class="live-section" aria-labelledby="relay-title" hidden>
-      <div class="section-title"><div><p class="eyebrow">EVENT DELIVERY</p><h2 id="relay-title">Review relay</h2></div><span id="relay-state" class="pill">Unknown</span></div>
-      <p id="relay-summary" class="hint"></p>
-      <p class="hint">Refresh requests only. Accepted delivery is not approval or a passing check; GitHub reviews and required checks decide merge readiness.</p>
-      <div id="relay-events" class="list"></div>
     </section>
     <footer><span id="provenance"></span> <a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">Open GitHub Actions ↗</a></footer>
   </main>
