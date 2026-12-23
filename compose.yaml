@@ -81,8 +81,67 @@ services:
       interval: 5s
       timeout: 4s
       retries: 12
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.138.0
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./src/factory/observability/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318"
+      - "127.0.0.1:${OTEL_GRPC_PORT:-4317}:4317"
+
+  jaeger-volume-init:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["observability"]
+    user: "0:0"
+    entrypoint: ["/bin/chown"]
+    command: ["10001:10001", "/badger"]
+    volumes:
+      - jaeger-data:/badger
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["observability"]
+    command: ["--config=/etc/jaeger/config.yaml"]
+    depends_on:
+      jaeger-volume-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./src/factory/observability/jaeger.yaml:/etc/jaeger/config.yaml:ro
+      - jaeger-data:/badger
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
+
+  prometheus:
+    image: prom/prometheus:v3.7.3
+    profiles: ["observability"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=24h"
+      - "--storage.tsdb.retention.size=1GB"
+    volumes:
+      - ./src/factory/observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  loki:
+    image: grafana/loki:3.5.7
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./src/factory/observability/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3100}:3100"
+
 volumes:
   postgres-data:
+  jaeger-data:
+  prometheus-data:
+  loki-data:
 
 networks:
   app:

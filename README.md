@@ -8,6 +8,7 @@ uses one fixed development identity.
 
 [Development guide](docs/DEVELOPMENT.md) · [Local container deployment](docs/DEVELOPMENT.md#local-container-deployment) · [Software factory roadmap](docs/factory/ROADMAP.md)
 · [Local factory dashboard](src/factory/dashboard/README.md)
+· [Optional backend observability](src/factory/observability/README.md)
 
 ## The agentic software factory today
 
@@ -26,7 +27,7 @@ flowchart TD
     Checks["Automated checks · required<br/>Backend and frontend CI: lint, tests, coverage,<br/>migration checks, type checks, and build;<br/>no dedicated security scan workflow"]
     Review["Review and merge · human merge decision<br/>Active Copilot review ruleset requests reviews for drafts and new pushes;<br/>GH-AW comment-only reviewer retired;<br/>CI required; zero required approvals; no auto-merge"]
     Deploy["Deploy · local images<br/>CI-gated GHCR release with image digests;<br/>manual local launch; no cloud rollout"]
-    Monitor["Monitor · not implemented<br/>No production telemetry or incident routing"]
+    Monitor["Monitor · local, opt-in<br/>Backend OTel traces, HTTP metrics, and logs;<br/>read-only dashboard Observe view;<br/>no production telemetry or incident routing"]
 
     Intent --> Queue
     Signals --> Queue

@@ -2,7 +2,8 @@
 
 A local, read-only view of `jplane/aw-test` automation. It shows a graphical
 factory flow, recent workflow runs, triggers from the local checkout, and
-issues, PRs and runs that may need attention. It does not start workflows,
+issues, PRs and runs that may need attention. Its optional Observe view shows
+local backend runtime telemetry. It does not start workflows,
 approve changes, modify GitHub, or require any third-party packages.
 
 ## Run
@@ -106,7 +107,63 @@ machine where untrusted users can access its loopback interface.
   older runs or reruns may fall outside the loaded history. Unavailable or
   private artifacts are shown as unknown.
 - If an API request fails, its state is unknown, not healthy. A failed dashboard
-  refresh marks the previous snapshot stale. No secrets or logs are fetched.
+  refresh marks the previous snapshot stale. GitHub secrets and workflow logs
+  are not fetched. Observe separately queries sanitized application logs from
+  the optional local telemetry stack.
+
+## Observe backend telemetry
+
+The Observe stage is selectable even when unconfigured. It is a read-only
+query view, **not an OTLP receiver**: the backend exports to an OTel Collector,
+which routes traces to Jaeger, HTTP metrics to Prometheus, and application logs
+to Loki. All four services run in containers; see the
+[stack guide](../observability/README.md) and
+[development guide](../../../docs/DEVELOPMENT.md#backend-observability).
+
+After starting that stack and enabling backend telemetry, run:
+
+```sh
+python3 src/factory/dashboard/server.py \
+  --observe-jaeger-port 16686 \
+  --observe-prometheus-port 9090 \
+  --observe-loki-port 3100
+```
+
+These are loopback-only query ports, not the Collector's OTLP intake port.
+Use the configured host ports if you changed the Compose defaults.
+`--observe-service` defaults to `enterprise-api` and
+`--observe-environment` to `development`; they must match backend resource
+attributes. A partially configured stack shows missing sources explicitly.
+No GitHub token is needed for Observe.
+
+Select **Observe** to see request rate, 5xx error fraction, p50/p95 request
+latency, recent request traces, and severity-tagged logs. Select a trace ID to
+filter correlated logs; **All traces** clears that filter. The time windows
+are 5 minutes, 15 minutes (default), and 1 hour, with up to 50 traces and
+50 log entries displayed. Traces are summarized here, not rendered as a full
+waterfall. Metrics describe the selected service/window, not just a selected
+trace. Sparse samples, no traffic, and zero denominators can produce no data.
+Health probes do not count as HTTP activity; an explicit readiness-failure
+warning can still appear in the application logs without exception details.
+
+Manual refresh and the existing auto-refresh setting update Observe while it
+is selected, independently of GitHub. Auto-refresh remains off by default.
+Failures are shown per source; last-good data is labeled stale and never
+presented as fresh evidence of health. Connected means the query succeeded,
+not that the application is healthy or deployed. Startup, export, and scrape
+delays mean new activity may not appear immediately.
+
+Only the Python server contacts the stores, through fixed local read APIs:
+Jaeger v3, Prometheus, and Loki. The browser receives bounded display fields,
+not arbitrary telemetry attributes or query access. The server does not
+forward its GitHub credential or use environment HTTP proxies for these reads.
+Keep this server and unauthenticated local stores private to the development
+machine; they are not a shared production deployment.
+
+The backend's OTLP ingestion contract is vendor-neutral. Replacing local
+Collector exporters with Azure ingestion does not automatically make this
+view query Azure: that requires a separately authenticated server-side query
+adapter. No Azure resource or credential is required for the local view.
 
 Run the focused tests with:
 
