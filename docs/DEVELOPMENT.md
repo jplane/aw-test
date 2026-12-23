@@ -68,6 +68,102 @@ while `/api/v1/me` and `/api/v1/projects` require an API access token.
 The Compose credentials are for local development only. `docker compose down`
 stops the database and keeps its data.
 
+## Local container deployment
+
+The [image publication workflow](../.github/workflows/publish-images.yml)
+runs on pushes to `main` and manual dispatch from `main`. It waits up to 30
+minutes for the latest push runs of Backend CI, Frontend CI and Dashboard CI
+to pass for that exact commit, then builds and pushes the four app and factory
+images. Immediately before publishing the release, it checks CI again. It
+publishes a versioned OCI release artifact containing the source SHA and all
+four image digests only after every image push succeeds. A failed run can leave
+individual images without a release artifact; do not treat those as a release.
+Rerun the original publication workflow run if CI was rerun after the wait
+expired; manual dispatch from `main` instead targets the then-current head.
+It does not roll out to a cloud environment.
+
+The four image packages and `aw-test-release` are intended to be **public**.
+GitHub initially may create new packages as private: after the first publish,
+an owner must check and, if necessary, change each package's visibility in its
+GitHub package settings. Verify public anonymous pulls before relying on them.
+The release reader deliberately uses anonymous GHCR access; a private release
+artifact is reported as unavailable. Until the image packages are public,
+Docker must be authenticated to pull them. The GitHub Actions runner also
+needs access to the package feeds described above.
+
+Copy the root `.env.example` to `.env` if needed and set the four `ENTRA_`
+values using the registrations above. `ENTRA_SPA_CLIENT_ID` is the SPA client ID;
+`ENTRA_API_SCOPE` is `api://<api-client-id>/access_as_user`. These values are
+public identifiers, not credentials. The frontend receives them at container
+startup; do not put secrets in frontend settings. The existing popup redirect
+URI remains `http://localhost:5173/auth-popup.html`. Entra authentication is
+still required; there is no authentication bypass.
+
+From a checkout whose HEAD has been published:
+
+```sh
+sh scripts/deploy-local.sh app       # app and local PostgreSQL
+sh scripts/deploy-local.sh factory   # read-only dashboard
+sh scripts/deploy-local.sh all       # both
+```
+
+The launcher fetches the public release artifact, validates its contents, and
+pulls each image by digest. It validates app configuration before pulling or
+running migrations. By default it resolves the checkout's full commit SHA;
+only committed, published content is included. To select a release, set
+`RELEASE_REF` to its full source SHA or its OCI manifest digest:
+
+```sh
+RELEASE_REF=sha256:<manifest-digest> sh scripts/deploy-local.sh all
+```
+
+The publication run's job summary shows the manifest digest. A source-SHA
+tag can be overwritten by a rebuild; save and use the manifest digest for a
+repeatable deployment. The launcher prints the resolved digest and warns
+about tracked local changes. If a SHA has not been published or the release
+package is not public, the launcher stops before changing containers. The
+published images currently target the GitHub-hosted Linux runner architecture.
+App and factory have separate networks and can be launched independently.
+The dashboard is at `http://127.0.0.1:8765`; the app remains at
+`http://localhost:5173`. Container ports are published only on loopback.
+
+Compose runs Alembic migrations after PostgreSQL is healthy and before starting
+the API. Database data persists in the `postgres-data` volume. An older image
+does not undo a migration; back up data and check schema compatibility before
+rolling back. For example, with the local database running, create a private
+backup outside the repository:
+
+```sh
+umask 077
+docker compose --profile app exec -T db pg_dump -U enterprise -d enterprise > /path/to/private-backup.sql
+```
+
+Treat backups as sensitive. Test restoration into a separate disposable
+database before relying on it; never restore over a shared database. Roll back
+the release only after confirming schema compatibility, or restore a matching
+backup under an explicit recovery plan. `docker compose --profile app stop` and
+`docker compose --profile factory stop` stop the respective services without
+deleting volumes.
+
+To include the optional relay, first configure the private local state as
+described in the [relay guide](../src/factory/relay/README.md), then run
+`sh scripts/deploy-local.sh factory --relay` (or `all --relay`). The launcher
+runs it as the current UID to retain the state directory's ownership checks.
+Only signed intake is published on loopback port 8767; status remains private
+to the shared dashboard/relay network namespace. The dashboard can read that
+status but cannot dispatch. Starting `factory` or `all` without `--relay`
+stops a previously launched relay and releases its intake port. Tunnel only
+port 8767.
+
+The dashboard image contains workflow files from its image build, not the
+operator's working tree; checkout revision can therefore be unknown. Its
+optional `FACTORY_DASHBOARD_GITHUB_TOKEN` may be supplied in the server
+environment as described in the [dashboard guide](../src/factory/dashboard/README.md).
+The relay's separate dispatch token stays in its private state or process
+environment. Never put either token in an image or frontend configuration.
+The Deploy view reads public GHCR release artifacts independently of the
+GitHub API token and does not check whether each referenced image still exists.
+
 ## Troubleshooting
 
 - **Sign-in fails:** Check that the SPA redirect URI exactly matches

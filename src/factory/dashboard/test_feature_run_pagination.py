@@ -29,6 +29,7 @@ class FakeGitHub:
                         "name": "Older run",
                         "status": "completed",
                         "conclusion": "success",
+                        "run_started_at": "2026-01-02T00:00:00Z",
                         "private": "do not expose",
                     },
                 ]
@@ -78,6 +79,7 @@ class RunPaginationTests(unittest.TestCase):
                     "status": "completed",
                     "conclusion": "success",
                     "created_at": None,
+                    "run_started_at": "2026-01-02T00:00:00Z",
                     "html_url": None,
                     "head_branch": None,
                     "head_sha": None,
