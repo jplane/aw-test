@@ -109,6 +109,8 @@ def current_identity(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> Identity:
     if request.app.state.auth_mode == "local":
+        if "authorization" in request.headers:
+            raise HTTPException(409, "Local mode does not accept authorization.")
         return LOCAL_IDENTITY
     if credentials is None:
         raise unauthorized()

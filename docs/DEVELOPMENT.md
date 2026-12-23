@@ -30,8 +30,14 @@ it to a shared network or use it for production. The supplied Compose ports
 bind to loopback, but other local processes can still access them. Use a
 separate database or Compose project from Entra-backed deployments.
 
-Use the same mode for frontend and backend. Any other mode is rejected. In
-Entra mode, configure the registrations below; local mode needs no Entra IDs.
+Use the same mode for frontend and backend. Before enabling the app, the
+frontend checks the API's unauthenticated, non-cacheable `/api/v1/auth-mode`
+endpoint; mismatches or an unavailable endpoint block the interface. Local
+mode also rejects requests carrying an Authorization header rather than
+mistaking an Entra session for the local identity. These checks do not secure
+the unauthenticated local API against other callers. Any other mode is
+rejected. In Entra mode, configure the registrations below; local mode needs
+no Entra IDs. Run matching versions of the frontend and backend.
 
 ## Configure Microsoft Entra ID
 

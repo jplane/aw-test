@@ -23,10 +23,27 @@ def local_settings(database_url="postgresql+psycopg://localhost/unused"):
 def test_local_mode_uses_one_identity_without_entra():
     with TestClient(create_app(local_settings())) as client:
         first = client.get("/api/v1/me")
-        second = client.get("/api/v1/me", headers={"Authorization": "Bearer arbitrary"})
+        second = client.get("/api/v1/me")
         assert first.status_code == second.status_code == 200
         assert first.json() == second.json()
         assert client.app.state.verifier is None
+        mode = client.get("/api/v1/auth-mode")
+        assert mode.json() == {"auth_mode": "local"}
+        assert mode.headers["Cache-Control"] == "no-store"
+        for header in ("Bearer arbitrary", "Basic arbitrary", ""):
+            assert (
+                client.get(
+                    "/api/v1/projects", headers={"Authorization": header}
+                ).status_code
+                == 409
+            )
+
+
+def test_entra_mode_is_publicly_discoverable_without_token(client):
+    response = client.get("/api/v1/auth-mode")
+    assert response.status_code == 200
+    assert response.json() == {"auth_mode": "entra"}
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 def test_default_and_invalid_modes_fail_closed_without_entra(monkeypatch):
