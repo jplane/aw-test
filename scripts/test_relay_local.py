@@ -42,6 +42,45 @@ class RelayManagerTests(unittest.TestCase):
             ]
         )
 
+    def test_manager_rejects_unsupported_hosts_before_side_effects(self):
+        for platform, start_time, action in (
+            ("darwin", "123", "start"),
+            ("darwin", "123", "stop"),
+            ("linux", None, "start"),
+        ):
+            with self.subTest(platform=platform, action=action):
+                with (
+                    patch.object(relay.sys, "platform", platform),
+                    patch.object(
+                        relay.sys,
+                        "argv",
+                        ["relay-local", action, "--tunnel-id", "test"],
+                    ),
+                    patch.object(relay, "process_start", return_value=start_time),
+                    patch.object(relay, "tunnel_info") as tunnel_info,
+                    patch.object(relay, "compose") as compose,
+                    self.assertRaisesRegex(
+                        RuntimeError, "Linux with accessible procfs"
+                    ),
+                ):
+                    relay.main()
+                tunnel_info.assert_not_called()
+                compose.assert_not_called()
+
+    def test_manager_accepts_accessible_linux_procfs(self):
+        if relay.sys.platform != "linux":
+            self.skipTest("requires Linux procfs")
+        relay.require_process_tracking()
+
+    def test_manager_rejects_unreadable_process_command_line(self):
+        with (
+            patch.object(relay.sys, "platform", "linux"),
+            patch.object(relay, "process_start", return_value="123"),
+            patch.object(Path, "read_bytes", side_effect=PermissionError),
+            self.assertRaisesRegex(RuntimeError, "Linux with accessible procfs"),
+        ):
+            relay.require_process_tracking()
+
     def test_existing_tunnel_and_webhook_are_checked_without_creation(self):
         with patch.object(
             relay, "output", side_effect=[self.metadata(), self.hooks()]
@@ -147,6 +186,67 @@ class RelayManagerTests(unittest.TestCase):
                     [call.args[1:] for call in compose.call_args_list],
                     [("pull",), ("up", "-d", "--wait"), ("stop",)],
                 )
+
+    def test_interrupted_health_wait_rolls_back_only_new_resources(self):
+        release = {
+            "source_sha": "a",
+            "manifest_digest": "b",
+            "images": {"factory-relay": "image@sha256:abc"},
+        }
+        for existing_tunnel in (False, True):
+            for existing_relay in (False, True):
+                with (
+                    self.subTest(tunnel=existing_tunnel, relay=existing_relay),
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    state = Path(directory)
+                    (state / "config.json").write_text("{}")
+                    if existing_tunnel:
+                        (state / "tunnel-process.json").write_text(
+                            json.dumps({"tunnel_id": "test"})
+                        )
+                    ownership = [123, 123] if existing_tunnel else [None, 123, 123]
+                    with (
+                        patch.object(relay, "STATE", state),
+                        patch.object(
+                            relay,
+                            "tunnel_info",
+                            return_value=("https://x.devtunnels.ms", 0),
+                        ),
+                        patch.object(relay, "owned_tunnel", side_effect=ownership),
+                        patch.object(relay, "process_start", return_value="1"),
+                        patch.object(relay, "fetch_release", return_value=release),
+                        patch.object(relay, "ensure_project_owner"),
+                        patch.dict(os.environ, {"RELEASE_REF": "a"}),
+                        patch.object(
+                            relay,
+                            "output",
+                            return_value="running" if existing_relay else "",
+                        ),
+                        patch.object(
+                            relay.subprocess, "run", return_value=Mock(returncode=0)
+                        ),
+                        patch.object(
+                            relay.subprocess, "Popen", return_value=Mock(pid=123)
+                        ),
+                        patch.object(relay, "healthy", return_value=False),
+                        patch.object(
+                            relay.time, "sleep", side_effect=KeyboardInterrupt
+                        ),
+                        patch.object(relay, "stop_tunnel") as stop_tunnel,
+                        patch.object(relay, "compose") as compose,
+                        self.assertRaises(KeyboardInterrupt),
+                    ):
+                        relay.start("test")
+                    self.assertEqual(
+                        stop_tunnel.call_count, 0 if existing_tunnel else 1
+                    )
+                    stops = [
+                        call
+                        for call in compose.call_args_list
+                        if call.args[1:] == ("stop",)
+                    ]
+                    self.assertEqual(len(stops), 0 if existing_relay else 1)
 
     def test_existing_managed_tunnel_is_reused_and_existing_relay_is_not_stopped(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -272,36 +372,42 @@ class RelayManagerTests(unittest.TestCase):
             relay.ensure_project_owner()
 
     def test_tunnel_process_is_stopped_if_record_cannot_be_written(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            (state / "config.json").write_text("{}")
-            release = {
-                "source_sha": "a",
-                "manifest_digest": "b",
-                "images": {"factory-relay": "image@sha256:abc"},
-            }
-            proc = Mock(pid=123)
-            proc.poll.return_value = None
+        for error in (OSError("cannot write"), KeyboardInterrupt()):
             with (
-                patch.object(relay, "STATE", state),
-                patch.object(
-                    relay, "tunnel_info", return_value=("https://x.devtunnels.ms", 0)
-                ),
-                patch.object(relay, "owned_tunnel", return_value=None),
-                patch.object(relay, "process_start", return_value="1"),
-                patch.object(relay, "ensure_project_owner"),
-                patch.object(relay, "fetch_release", return_value=release),
-                patch.dict(os.environ, {"RELEASE_REF": "a"}),
-                patch.object(relay, "output", return_value=""),
-                patch.object(relay.subprocess, "run", return_value=Mock(returncode=0)),
-                patch.object(relay.subprocess, "Popen", return_value=proc),
-                patch.object(relay, "compose"),
-                patch.object(Path, "write_text", side_effect=OSError("cannot write")),
-                self.assertRaises(OSError),
+                self.subTest(error=type(error).__name__),
+                tempfile.TemporaryDirectory() as directory,
             ):
-                relay.start("test")
-            proc.terminate.assert_called_once()
-            proc.wait.assert_called_once()
+                self.check_failed_record_write(Path(directory), error)
+
+    def check_failed_record_write(self, state, error):
+        (state / "config.json").write_text("{}")
+        release = {
+            "source_sha": "a",
+            "manifest_digest": "b",
+            "images": {"factory-relay": "image@sha256:abc"},
+        }
+        proc = Mock(pid=123)
+        proc.poll.return_value = None
+        with (
+            patch.object(relay, "STATE", state),
+            patch.object(
+                relay, "tunnel_info", return_value=("https://x.devtunnels.ms", 0)
+            ),
+            patch.object(relay, "owned_tunnel", return_value=None),
+            patch.object(relay, "process_start", return_value="1"),
+            patch.object(relay, "ensure_project_owner"),
+            patch.object(relay, "fetch_release", return_value=release),
+            patch.dict(os.environ, {"RELEASE_REF": "a"}),
+            patch.object(relay, "output", return_value=""),
+            patch.object(relay.subprocess, "run", return_value=Mock(returncode=0)),
+            patch.object(relay.subprocess, "Popen", return_value=proc),
+            patch.object(relay, "compose"),
+            patch.object(Path, "write_text", side_effect=error),
+            self.assertRaises(type(error)),
+        ):
+            relay.start("test")
+        proc.terminate.assert_called_once()
+        proc.wait.assert_called_once()
 
 
 if __name__ == "__main__":

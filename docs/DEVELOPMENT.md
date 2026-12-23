@@ -263,9 +263,10 @@ stops the app and database. To stop the dashboard, use
 `docker compose --profile factory stop`. Neither deletes volumes or stops the
 independent relay.
 
-The relay has a separate lifecycle. Configure its private state, existing
-devtunnel and webhook as described in the [relay guide](../src/factory/relay/README.md),
-then run:
+The relay has a separate lifecycle. Its lifecycle manager requires Linux with
+accessible procfs; the standalone Python relay also supports other Unix hosts.
+Configure its private state, existing devtunnel and webhook as described in the
+[relay guide](../src/factory/relay/README.md), then run:
 
 ```sh
 sh scripts/relay-local.sh start --tunnel-id YOUR_EXISTING_TUNNEL_ID

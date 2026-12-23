@@ -187,6 +187,11 @@ sh scripts/relay-local.sh start --tunnel-id YOUR_EXISTING_TUNNEL_ID
 sh scripts/relay-local.sh stop
 ```
 
+The lifecycle manager requires Linux with accessible procfs to verify process
+identity before stopping a tunnel. It rejects unsupported hosts before changing
+containers or tunnels. The standalone Python relay above remains supported on
+other Unix platforms.
+
 The commands use the checkout's published release by default (`RELEASE_REF`
 selects another published SHA or digest). They require `devtunnel` and `gh`
 to be authenticated, and check that exactly one active review webhook points

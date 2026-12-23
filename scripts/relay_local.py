@@ -41,6 +41,21 @@ def process_start(pid):
         return None
 
 
+def require_process_tracking():
+    message = "The relay manager requires Linux with accessible procfs."
+    if sys.platform != "linux" or process_start(os.getpid()) is None:
+        raise RuntimeError(message)
+    try:
+        process = Path(f"/proc/{os.getpid()}")
+        if (
+            process.stat().st_uid != os.getuid()
+            or not (process / "cmdline").read_bytes()
+        ):
+            raise RuntimeError(message)
+    except OSError as error:
+        raise RuntimeError(message) from error
+
+
 def owned_tunnel():
     path = STATE / "tunnel-process.json"
     try:
@@ -219,7 +234,7 @@ def start(tunnel_id):
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
                 )
-            started_tunnel = True
+                started_tunnel = True
             started = process_start(proc.pid)
             if not started:
                 proc.terminate()
@@ -243,15 +258,17 @@ def start(tunnel_id):
         raise RuntimeError(
             "Tunnel health check failed; inspect the private tunnel log."
         )
-    except Exception:
-        if started_tunnel:
-            if owned_tunnel():
-                stop_tunnel()
-            elif proc is not None and proc.poll() is None:
-                proc.terminate()
-                proc.wait(timeout=5)
-        if not running:
-            compose(env, "stop")
+    except (Exception, KeyboardInterrupt):
+        try:
+            if started_tunnel:
+                if owned_tunnel():
+                    stop_tunnel()
+                elif proc is not None and proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+        finally:
+            if not running:
+                compose(env, "stop")
         raise
 
 
@@ -260,6 +277,7 @@ def main():
     parser.add_argument("action", choices=("start", "stop"))
     parser.add_argument("--tunnel-id", default=os.getenv("RELAY_TUNNEL_ID"))
     args = parser.parse_args()
+    require_process_tracking()
     os.chdir(ROOT)
     if not STATE.is_dir():
         raise ValueError("Initialize .factory-relay as described in the relay guide.")

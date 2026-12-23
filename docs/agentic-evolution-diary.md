@@ -30,6 +30,12 @@ Compose profiles; its refresh now also updates the relay indicator without
 fetching GitHub data. [Integration tests](../src/factory/dashboard/test_observe_status.py)
 and [UI tests](../src/factory/dashboard/test_feature_relay.cjs) cover the shared
 dashboard and failed refresh. Live approval dispatch remains unverified.
+Further [review](https://github.com/jplane/aw-test/pull/98#discussion_r5035062259)
+found the manager's process ownership checks depend on Linux procfs and that
+interrupting startup could leave newly started resources running. Reject
+unsupported hosts before making changes and roll back new resources on Ctrl+C;
+the standalone relay remains usable on other Unix systems. Focused
+[launcher tests](../scripts/test_relay_local.py) cover both cases.
 
 ## 2026-12-23: Exclude only exact health probe paths from tracing
 
