@@ -7,6 +7,27 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Enforce Observe deadlines across all HTTP reads
+
+The latest [PR review](https://github.com/jplane/aw-test/pull/95#pullrequestreview-6481664411)
+identified two reproducible gaps. Socket inactivity timeouts allowed slow
+headers and bodies to consume the shared read budget before healthy Loki was
+queried. Apply each source's absolute deadline at every socket receive,
+including header and chunk-framing reads, while retaining proxy bypass,
+redirect rejection, bounded bodies and per-source failure handling.
+[Real HTTP regressions](../src/factory/dashboard/test_observe_status.py) cover
+split headers/body, error bodies, trickled headers and chunk-size framing.
+
+The backend's [test settings](../src/app/backend/tests/conftest.py) now explicitly
+pin all application telemetry options and ignore developer `.env` files.
+Developer service names and zero sampling previously invalidated the wire
+test's assertions; those assertions remain unchanged. The telemetry suite
+passes with conflicting ambient resource, exporter and sampler settings.
+The isolated container smoke verifies compatibility with the pinned stores,
+persistence and outage recovery. Production/Azure observation and frontend
+instrumentation remain unverified or deferred; worker authority and merge
+policy are unchanged.
+
 ## 2026-12-23: Isolate malformed trace resources and test configuration
 
 [PR review](https://github.com/jplane/aw-test/pull/95#discussion_r5033952805)

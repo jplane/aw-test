@@ -7,14 +7,23 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from http.client import HTTPException
+from http.client import HTTPConnection, HTTPException
+from io import BufferedReader, RawIOBase
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import (
+    HTTPHandler,
+    HTTPRedirectHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 WINDOWS = {"5m": 300, "15m": 900, "1h": 3600}
 LIMIT = 50
 MAX_BYTES = 1024 * 1024
+SOURCE_TIMEOUT = 2
+READ_BUDGET = 6
 TRACE_ID = re.compile(r"[0-9a-f]{32}")
 SELECTOR = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 
@@ -48,35 +57,102 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Observe read budget exhausted.")
+    return remaining
+
+
+class DeadlineReader(RawIOBase):
+    def __init__(self, stream, sock, deadline):
+        self.stream = stream
+        self.sock = sock
+        self.deadline = deadline
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self.sock.settimeout(_remaining(self.deadline))
+        return self.stream.readinto(buffer)
+
+    def close(self):
+        try:
+            self.stream.close()
+        finally:
+            super().close()
+
+
+class DeadlineSocket:
+    def __init__(self, sock, deadline):
+        self.sock = sock
+        self.deadline = deadline
+
+    def __getattr__(self, name):
+        return getattr(self.sock, name)
+
+    def sendall(self, data, flags=0):
+        self.sock.settimeout(_remaining(self.deadline))
+        return self.sock.sendall(data, flags)
+
+    def makefile(self, mode):
+        # Wrap raw reads so headers and chunk framing also obey the deadline.
+        stream = self.sock.makefile(mode, buffering=0)
+        return BufferedReader(DeadlineReader(stream, self.sock, self.deadline))
+
+
+class DeadlineHTTPConnection(HTTPConnection):
+    def __init__(self, host, *, deadline, **kwargs):
+        super().__init__(host, **kwargs)
+        self.deadline = deadline
+
+    def connect(self):
+        super().connect()
+        self.sock = DeadlineSocket(self.sock, self.deadline)
+
+
+class DeadlineHTTPHandler(HTTPHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self.deadline = deadline
+
+    def http_open(self, request):
+        return self.do_open(
+            lambda host, **kwargs: DeadlineHTTPConnection(
+                host, deadline=self.deadline, **kwargs
+            ),
+            request,
+        )
+
+
 def _read_body(response, deadline):
     content = bytearray()
     while True:
-        if time.monotonic() >= deadline:
-            raise TimeoutError("Observe read budget exhausted.")
+        _remaining(deadline)
         chunk = response.read1(min(65536, MAX_BYTES + 1 - len(content)))
         if not chunk:
             break
         content.extend(chunk)
         if len(content) > MAX_BYTES:
             raise ValueError("Observe response exceeds read budget.")
-    if time.monotonic() >= deadline:
-        raise TimeoutError("Observe read budget exhausted.")
+    _remaining(deadline)
     return content.decode("utf-8")
 
 
 def _read(port, path, params, deadline):
-    deadline = min(deadline, time.monotonic() + 2)
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError("Observe read budget exhausted.")
+    deadline = min(deadline, time.monotonic() + SOURCE_TIMEOUT)
+    remaining = _remaining(deadline)
     request = Request(
         f"http://127.0.0.1:{port}{path}?{urlencode(params)}",
         headers={"Accept": "application/json"},
         method="GET",
     )
     try:
-        with build_opener(ProxyHandler({}), NoRedirect()).open(
-            request, timeout=min(2, remaining)
+        with build_opener(
+            ProxyHandler({}), NoRedirect(), DeadlineHTTPHandler(deadline)
+        ).open(
+            request, timeout=min(SOURCE_TIMEOUT, remaining)
         ) as response:
             return _read_body(response, deadline)
     except HTTPError as error:
@@ -291,7 +367,7 @@ def read_observe(config=None, window="15m", trace_id=None):
     }
     if not config.enabled:
         return result
-    deadline = time.monotonic() + 6
+    deadline = time.monotonic() + READ_BUDGET
     labels = (
         f'service_name="{config.service}",'
         f'deployment_environment_name="{config.environment}"'

@@ -2,10 +2,11 @@ import base64
 import http.client
 import json
 import threading
+import time
 import unittest
-from io import BytesIO
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from unittest.mock import patch
 from urllib.error import HTTPError
 
@@ -277,6 +278,95 @@ class ObserveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observe._read(3100, "/fixed", {}, observe.time.monotonic() + 6)
         self.assertIsNone(observe.NoRedirect().redirect_request(None, None, 302, "", {}, "http://other"))
+
+    def test_slow_sources_do_not_starve_healthy_logs(self):
+        for mode, trace_status in (
+            ("split_body", 200), ("split_body", 404),
+            ("trickle_headers", 200), ("trickle_chunk_size", 200),
+        ):
+            with self.subTest(mode=mode, trace_status=trace_status):
+                calls = []
+                payloads = {
+                    "/api/v3/traces": traces() if trace_status == 200 else {
+                        "error": {"httpCode": 404, "message": "No traces found"}
+                    },
+                    "/api/v1/query": metrics(),
+                    "/loki/api/v1/query_range": logs(),
+                }
+
+                class Handler(BaseHTTPRequestHandler):
+                    protocol_version = "HTTP/1.1"
+
+                    def do_GET(
+                        self, calls=calls, payloads=payloads,
+                        trace_status=trace_status, mode=mode,
+                    ):
+                        path = self.path.partition("?")[0]
+                        calls.append(path)
+                        content = json.dumps(payloads[path]).encode()
+                        status = trace_status if path == "/api/v3/traces" else 200
+                        try:
+                            if path == "/loki/api/v1/query_range":
+                                self.send_response(200)
+                                self.send_header("Content-Length", str(len(content)))
+                                self.end_headers()
+                                self.wfile.write(content)
+                            elif mode == "split_body":
+                                time.sleep(0.4)
+                                self.send_response(status)
+                                self.send_header("Content-Length", str(len(content)))
+                                self.end_headers()
+                                time.sleep(0.4)
+                                self.wfile.write(content)
+                            elif mode == "trickle_headers":
+                                self.wfile.write(b"HTTP/1.1 200 OK\r\n")
+                                for header in (
+                                    b"X-Slow: 1\r\n", b"X-Slow: 2\r\n",
+                                    f"Content-Length: {len(content)}\r\n\r\n".encode(),
+                                ):
+                                    time.sleep(0.27)
+                                    self.wfile.write(header)
+                                self.wfile.write(content)
+                            else:
+                                self.send_response(status)
+                                self.send_header("Transfer-Encoding", "chunked")
+                                self.end_headers()
+                                rest = content[16:]
+                                for fragment in (
+                                    b"1", b"0",
+                                    b"\r\n" + content[:16] + b"\r\n"
+                                    + f"{len(rest):x}\r\n".encode() + rest + b"\r\n0\r\n\r\n",
+                                ):
+                                    time.sleep(0.27)
+                                    self.wfile.write(fragment)
+                        except OSError:
+                            pass
+
+                    def log_message(self, *_):
+                        pass
+
+                upstream = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+                upstream.daemon_threads = False
+                thread = threading.Thread(
+                    target=upstream.serve_forever, kwargs={"poll_interval": 0.01}
+                )
+                thread.start()
+                try:
+                    port = upstream.server_port
+                    with patch.object(observe, "SOURCE_TIMEOUT", 0.5), \
+                            patch.object(observe, "READ_BUDGET", 1.5):
+                        result = observe.read_observe(observe.ObserveConfig(port, port, port))
+                    self.assertFalse(result["sources"]["traces"]["available"])
+                    self.assertFalse(result["sources"]["metrics"]["available"])
+                    self.assertTrue(result["sources"]["logs"]["available"])
+                    self.assertEqual(
+                        result["sources"]["logs"]["data"][0]["trace_id"], TRACE_ID
+                    )
+                    self.assertEqual(calls, list(payloads))
+                finally:
+                    upstream.shutdown()
+                    upstream.server_close()
+                    thread.join()
 
     def test_truncated_chunked_responses_are_isolated_per_source(self):
         class TruncatedBody(BytesIO):
