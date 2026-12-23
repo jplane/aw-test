@@ -34,7 +34,7 @@ test("Observe independently loads runtime evidence rather than PR lists", async 
   const { elements, stages, setFetch } = await setup(snapshot);
   const calls = [];
   setFetch(async (url) => { calls.push(url); return response(telemetry()); });
-  await stages[5].click();
+  await stages[6].click();
   assert.deepEqual(calls, ["/api/observe?window=15m"]);
   const text = elements["issue-flows"].textContent;
   assert.match(text, /Request rate: 2.00 requests\/s/);
@@ -50,7 +50,7 @@ test("Observe independently loads runtime evidence rather than PR lists", async 
 test("Observe is usable before the first GitHub snapshot succeeds", async () => {
   const { elements, stages, setFetch } = await setup(null);
   setFetch(async () => response({ enabled: false, window: "15m", sources: {} }));
-  await stages[5].click();
+  await stages[6].click();
   assert.match(elements["issue-flows"].textContent, /not configured.*observability Compose profile/);
   assert.equal(elements["map-observe"].textContent, "Not configured");
 });
@@ -60,7 +60,7 @@ test("leaving Observe without a GitHub snapshot hides loaded and pending telemet
     const { elements, stages, setFetch } = await setup(null);
     let finish;
     setFetch(() => new Promise((resolve) => { finish = resolve; }));
-    const pending = stages[5].click();
+    const pending = stages[6].click();
     if (complete) {
       finish(response(telemetry()));
       await pending;
@@ -70,7 +70,7 @@ test("leaving Observe without a GitHub snapshot hides loaded and pending telemet
     assert.equal(elements["issue-flows"].textContent, "");
     assert.equal(elements["issue-flows"].querySelectorAll("select").length, 0);
     assert.equal(stages[0].classes.has("selected"), true);
-    assert.equal(stages[5].classes.has("selected"), false);
+    assert.equal(stages[6].classes.has("selected"), false);
     if (!complete) {
       finish(response(telemetry()));
       await pending;
@@ -89,7 +89,7 @@ test("loading and empty source states do not imply healthy runtime status", asyn
   const { elements, stages, setFetch } = await setup();
   let resolve;
   setFetch(() => new Promise((done) => { resolve = done; }));
-  const pending = stages[5].click();
+  const pending = stages[6].click();
   assert.match(elements["issue-flows"].textContent, /Loading backend telemetry/);
   const data = telemetry();
   data.sources.traces.data = [];
@@ -104,7 +104,7 @@ test("loading and empty source states do not imply healthy runtime status", asyn
 test("partial and failed refreshes preserve last-good evidence with stale labels", async () => {
   const { elements, stages, setFetch } = await setup();
   setFetch(async () => response(telemetry()));
-  await stages[5].click();
+  await stages[6].click();
   const partial = telemetry();
   partial.sources.logs = { available: false, error: "unavailable_or_invalid" };
   partial.sources.traces.truncated = true;
@@ -125,7 +125,7 @@ test("window changes discard superseded responses and don't reuse another window
   const { elements, stages, setFetch } = await setup();
   let resolveOld;
   setFetch(() => new Promise((done) => { resolveOld = done; }));
-  const old = stages[5].click();
+  const old = stages[6].click();
   const select = elements["issue-flows"].querySelectorAll("select")[0];
   select.value = "5m";
   const calls = [];
@@ -144,7 +144,7 @@ test("window changes discard superseded responses and don't reuse another window
 test("a server-side service change cannot relabel cached logs as another service", async () => {
   const { elements, stages, setFetch } = await setup();
   setFetch(async () => response(telemetry()));
-  await stages[5].click();
+  await stages[6].click();
   const changed = telemetry();
   changed.service = "another-api";
   changed.sources.logs = { available: false, error: "unavailable_or_invalid" };
@@ -157,7 +157,7 @@ test("trace selection filters correlated logs and can be cleared", async () => {
   const { elements, stages, setFetch } = await setup();
   const calls = [];
   setFetch(async (url) => { calls.push(url); return response(telemetry()); });
-  await stages[5].click();
+  await stages[6].click();
   const button = [...elements["issue-flows"].querySelectorAll("button")]
     .find((item) => item.getAttribute("aria-label") === `Show logs for trace ${traceId}`);
   await button.click();
@@ -172,7 +172,7 @@ test("late Observe replies cannot replace another stage's detail", async () => {
   const { elements, stages, setFetch } = await setup();
   let finish;
   setFetch(() => new Promise((resolve) => { finish = resolve; }));
-  const pending = stages[5].click();
+  const pending = stages[6].click();
   stages[0].click();
   finish(response(telemetry()));
   await pending;
@@ -183,7 +183,7 @@ test("late Observe replies cannot replace another stage's detail", async () => {
 test("selected auto-refresh fetches Observe only and suppresses duplicate reads", async () => {
   const { elements, stages, intervals, setFetch } = await setup();
   setFetch(async () => response(telemetry()));
-  await stages[5].click();
+  await stages[6].click();
   const calls = [];
   let finish;
   setFetch((url) => {
@@ -198,4 +198,16 @@ test("selected auto-refresh fetches Observe only and suppresses duplicate reads"
   finish(response(telemetry()));
   await pending;
   await tick();
+});
+
+test("Observe and Deploy retain separate detail views when switching stages", async () => {
+  const { elements, stages, setFetch } = await setup();
+  setFetch(async () => response(telemetry()));
+  await stages[6].click();
+  stages[5].click();
+  assert.equal(elements["issue-flows-title"].textContent, "Image publication");
+  assert.doesNotMatch(elements["issue-flows"].textContent, /HTTP metrics/);
+  await stages[6].click();
+  assert.match(elements["issue-flows"].textContent, /HTTP metrics/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Release manifest unavailable/);
 });

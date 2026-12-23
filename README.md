@@ -4,7 +4,7 @@ Sign in with Microsoft Entra ID to create, view, edit, and delete your own
 projects. The React frontend calls a FastAPI API backed by PostgreSQL. The app
 uses a single Entra tenant, but users cannot see one another's projects.
 
-[Development guide](docs/DEVELOPMENT.md) · [Software factory roadmap](docs/factory/ROADMAP.md)
+[Development guide](docs/DEVELOPMENT.md) · [Local container deployment](docs/DEVELOPMENT.md#local-container-deployment) · [Software factory roadmap](docs/factory/ROADMAP.md)
 · [Local factory dashboard](src/factory/dashboard/README.md)
 · [Optional backend observability](src/factory/observability/README.md)
 
@@ -24,14 +24,14 @@ flowchart TD
     Harness["Build harness · manual and agent-assisted<br/>People initiate changes and open PRs;<br/>a GH-AW worker opens draft PRs for factory:ready issues;<br/>no fix-up workflow"]
     Checks["Automated checks · required<br/>Backend and frontend CI: lint, tests, coverage,<br/>migration checks, type checks, and build;<br/>no dedicated security scan workflow"]
     Review["Review and merge · human merge decision<br/>Active Copilot review ruleset requests reviews for drafts and new pushes;<br/>GH-AW comment-only reviewer retired;<br/>CI required; zero required approvals; no auto-merge"]
-    Deploy["Deploy · not implemented<br/>Changes merge to main; no production rollout"]
+    Deploy["Deploy · local images<br/>CI-gated GHCR release with image digests;<br/>manual local launch; no cloud rollout"]
     Monitor["Monitor · local, opt-in<br/>Backend OTel traces, HTTP metrics, and logs;<br/>read-only dashboard Observe view;<br/>no production telemetry or incident routing"]
 
     Intent --> Queue
     Signals --> Queue
     Queue --> Harness --> Checks --> Review
     Review -->|Revise| Harness
-    Review -.-> Deploy
+    Review --> Deploy
     Deploy -.-> Monitor
     Monitor -.-> Signals
 ```

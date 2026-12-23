@@ -18,6 +18,11 @@ Open <http://127.0.0.1:8765>. Use `--port 8766` to choose another port.
 The server binds only to `127.0.0.1`; it is not a shared or production server.
 Stop it with Ctrl+C.
 
+For the published container and Compose profile, see
+[local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment).
+The container uses workflow files packaged at build time rather than files from
+the local checkout, and its checkout revision may be unknown.
+
 The optional [protected review relay](../relay/README.md) runs alongside
 this app. Add `--relay-port 8768` to show a small read-only delivery view. The
 dashboard does not dispatch, retry, approve or merge; accepted transport does
@@ -87,6 +92,14 @@ machine where untrusted users can access its loopback interface.
 - The worker's activation variable is **unknown** without sufficient access.
   Workflow enabled status alone does not establish that the worker will run.
   A successful run does not prove that an issue or PR was produced.
+- Deploy shows workflow-specific publication history and image digests from the
+  GHCR release artifact for the latest observed successful `main` run. The
+  artifact is published only after exact-commit CI passes and all four images
+  are pushed. The dashboard reads and validates the public artifact but does
+  not verify that each image remains available or that anything is deployed
+  locally. The latest run may have failed after publishing some images, and
+  older runs or reruns may fall outside the loaded history. Unavailable or
+  private artifacts are shown as unknown.
 - If an API request fails, its state is unknown, not healthy. A failed dashboard
   refresh marks the previous snapshot stale. GitHub secrets and workflow logs
   are not fetched. Observe separately queries sanitized application logs from

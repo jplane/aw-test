@@ -12,7 +12,7 @@ const {
   VITE_ENTRA_TENANT_ID: tenantId,
   VITE_ENTRA_SPA_CLIENT_ID: clientId,
   VITE_ENTRA_API_SCOPE: scope,
-} = import.meta.env;
+} = { ...import.meta.env, ...window.__APP_CONFIG__ };
 
 if (!apiUrl || !tenantId || !clientId || !scope) {
   root.render(<main><p role="alert">Missing application configuration. See the frontend .env.example.</p></main>);

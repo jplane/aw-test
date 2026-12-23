@@ -87,6 +87,9 @@ remain subject to the same checks.
   evolution diary, `.github/`, `AGENTS.md`, environment files and secrets are
   not. Dependency exceptions apply only to the listed application manifests
   and lockfiles; they are not repository-wide protected-file exemptions.
+- Release scripts, Compose files, container definitions, runtime configuration
+  and registry access remain maintainer-only. Their presence does not expand the
+  compiled worker allowlist or permit changes to validation and release gates.
 
 Elevated-scope regressions must cover the affected risk: data exposure and unavailable
 sources for server reads, authorization/isolation for new routes, schema

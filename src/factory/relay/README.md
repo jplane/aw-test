@@ -142,6 +142,11 @@ polling delay or second workflow-approval step.
 
 ## Container and eventual Azure hosting
 
+The published image can also be started with the optional relay profile; see
+[local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment).
+The dashboard and relay share a network namespace so relay status stays on
+loopback, while the signed intake alone is published on host loopback.
+
 Build from the repository root:
 
 ```sh

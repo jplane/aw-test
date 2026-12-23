@@ -11,7 +11,15 @@
 /src/app/frontend/src/App.test.tsx @jplane
 /src/app/frontend/src/api.ts      @jplane
 /src/app/frontend/public/auth-popup.html @jplane
+/src/app/frontend/public/runtime-config.js @jplane
+/src/app/frontend/container-server.py @jplane
+/src/app/frontend/src/runtime-config.d.ts @jplane
+/src/app/frontend/Dockerfile @jplane
+/src/app/backend/Dockerfile @jplane
 **/.env.example           @jplane
+/compose.yaml             @jplane
+/compose.relay.yaml       @jplane
+/scripts/                 @jplane
 
 # The local dashboard handles GitHub data and a server-side credential.
 /src/factory/dashboard/       @jplane
@@ -19,7 +27,6 @@
 /.dockerignore           @jplane
 
 # Local observability infrastructure
-/compose.yaml                 @jplane
 /src/factory/observability/    @jplane
 
 # Database migrations
