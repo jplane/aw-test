@@ -242,9 +242,10 @@ not cancel an in-flight deployment or stop existing workloads.
 Read the selected component's `previous` receipt in its deployment-state table.
 The controller preserves the last verified release there before a changed
 forward rollout mutates Azure, including when it later fails public smoke.
-An explicit rollback keeps its requested target until verification succeeds;
-only then does `previous` rotate to the release it replaced. A failed rollback
-can therefore retry the same target after inspected claim recovery.
+An explicit rollback keeps its requested target until verification and required
+revision cleanup succeed; only then do `verified` and `previous` advance.
+A cleanup failure therefore preserves the target for retry after inspected
+claim recovery, even when traffic already selects the restored release.
 Use its publication run and attempt, not the current source-SHA tag:
 
 ```sh

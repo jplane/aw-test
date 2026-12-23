@@ -46,6 +46,28 @@ def release():
     }
 
 
+def dashboard_policy(config, action="RedirectToLoginPage"):
+    client = config["entra"]["dashboardClientId"]
+    return {
+        "platform": {"enabled": True},
+        "globalValidation": {
+            "unauthenticatedClientAction": action,
+            "excludedPaths": ["/health/live"],
+        },
+        "httpSettings": {"requireHttps": True},
+        "identityProviders": {
+            "azureActiveDirectory": {
+                "enabled": True,
+                "registration": {
+                    "clientId": client,
+                    "openIdIssuer": f"https://login.microsoftonline.com/{config['tenantId']}/v2.0",
+                },
+                "validation": {"allowedAudiences": [client]},
+            }
+        },
+    }
+
+
 class SelectionTests(unittest.TestCase):
     def test_docs_and_unrelated_components_do_not_restart_a_component(self):
         config, published = configuration(), release()
@@ -246,6 +268,7 @@ class RolloutTests(unittest.TestCase):
             "relay": {
                 "properties": {
                     "latestRevisionName": name,
+                    "provisioningState": "Succeeded",
                     "configuration": {
                         "ingress": {"traffic": [{"revisionName": name, "weight": 100}]}
                     },
@@ -414,7 +437,7 @@ class RolloutTests(unittest.TestCase):
             "configuration": self.config,
             "fingerprint": deploy.fingerprint(self.config, newer, "relay"),
         }
-        for stage in ("deployment", "readiness", "smoke"):
+        for stage in ("deployment", "readiness", "smoke", "cleanup"):
             with (
                 self.subTest(stage=stage),
                 patch.object(
@@ -423,6 +446,7 @@ class RolloutTests(unittest.TestCase):
                     return_value={"name": "restored", "fqdn": "relay.example"},
                 ) as ready,
                 patch.object(deploy, "public_smoke") as smoke,
+                patch.object(deploy, "deactivate_unrouted") as cleanup,
             ):
                 self.saved.clear()
                 self.store.acquire.return_value = {
@@ -433,6 +457,7 @@ class RolloutTests(unittest.TestCase):
                 self.apps.side_effect = [
                     self.relay_app("current"),
                     self.relay_app("restored"),
+                    self.relay_app("restored"),
                 ]
                 self.template.side_effect = (
                     RuntimeError("deployment failed") if stage == "deployment" else None
@@ -442,6 +467,9 @@ class RolloutTests(unittest.TestCase):
                 )
                 smoke.side_effect = (
                     RuntimeError("smoke failed") if stage == "smoke" else None
+                )
+                cleanup.side_effect = (
+                    RuntimeError("cleanup failed") if stage == "cleanup" else None
                 )
                 with self.assertRaises((RuntimeError, TimeoutError)):
                     deploy.deploy(self.config, self.release, "relay", rollback=True)
@@ -455,12 +483,14 @@ class RolloutTests(unittest.TestCase):
                 failed["operation"] = {"claim": "failed-rollback"}
                 self.store.read.return_value = (Mock(), failed)
                 self.apps.side_effect = None
-                self.apps.return_value = {}
+                serving = "restored" if stage in ("smoke", "cleanup") else "current"
+                self.apps.return_value = self.relay_app(serving)
                 deploy.recover(self.config, "relay", "failed-rollback")
                 self.store.acquire.return_value = self.store.write.call_args.args[1]
                 self.template.side_effect = ready.side_effect = smoke.side_effect = None
+                cleanup.side_effect = None
                 self.apps.side_effect = [
-                    self.relay_app("current"),
+                    self.relay_app(serving),
                     self.relay_app("restored"),
                     self.relay_app("restored"),
                 ]
@@ -474,6 +504,92 @@ class RolloutTests(unittest.TestCase):
                 self.assertEqual(completed["rollback_hold"], newer["source_sha"])
                 self.assertNotIn("last_error", completed)
                 self.assertTrue(self.saved[-1][1]["finish"])
+
+    def test_dashboard_authentication_precedes_first_public_exposure(self):
+        app = self.relay_app("staged")["relay"] | {"id": "/test/dashboard"}
+        app["properties"]["configuration"]["ingress"]["external"] = False
+        for action in ("RedirectToLoginPage", "Return401"):
+            with (
+                self.subTest(action=action),
+                patch.object(
+                    deploy,
+                    "rest",
+                    return_value={"properties": dashboard_policy(self.config, action)},
+                ) as policy,
+            ):
+                self.store.acquire.return_value = {}
+                self.apps.side_effect = [
+                    {},
+                    {"dashboard": app},
+                    {"dashboard": app},
+                ]
+                self.revision.return_value = {
+                    "name": "staged",
+                    "fqdn": "dashboard.example",
+                }
+                self.azure.reset_mock()
+
+                def azure(*arguments):
+                    if arguments[:3] == ("containerapp", "ingress", "enable"):
+                        self.assertTrue(policy.called)
+                    return []
+
+                self.azure.side_effect = azure
+                deploy.deploy(self.config, self.release, "dashboard")
+                self.assertFalse(self.template.call_args.args[-1]["dashboardPublic"])
+                enables = [
+                    call
+                    for call in self.azure.call_args_list
+                    if call.args[:3] == ("containerapp", "ingress", "enable")
+                ]
+                self.assertEqual(len(enables), 1)
+                self.assertEqual(
+                    self.saved[-1][0]["verified"]["source_sha"],
+                    self.release["source_sha"],
+                )
+                self.assertTrue(self.saved[-1][1]["finish"])
+
+    def test_rejected_dashboard_authentication_never_enables_public_ingress(self):
+        provider = ("identityProviders", "azureActiveDirectory")
+        cases = (
+            (("platform", "enabled"), False),
+            (("globalValidation", "unauthenticatedClientAction"), "AllowAnonymous"),
+            (("globalValidation", "excludedPaths"), ["/health/live", "/"]),
+            (("httpSettings", "requireHttps"), False),
+            ((*provider, "enabled"), False),
+            ((*provider, "registration", "clientId"), "wrong-client"),
+            (
+                (*provider, "registration", "openIdIssuer"),
+                "https://login.microsoftonline.com/other/v2.0",
+            ),
+            ((*provider, "validation", "allowedAudiences"), ["other"]),
+        )
+        app = {
+            "id": "/test/dashboard",
+            "properties": {"configuration": {"ingress": {"external": False}}},
+        }
+        for path, value in cases:
+            policy = dashboard_policy(self.config)
+            entry = policy
+            for key in path[:-1]:
+                entry = entry[key]
+            entry[path[-1]] = value
+            with (
+                self.subTest(path=path),
+                patch.object(deploy, "rest", return_value={"properties": policy}),
+                patch.object(deploy, "wait_revision") as ready,
+                patch.object(deploy, "public_smoke") as smoke,
+            ):
+                self.store.acquire.return_value = {}
+                self.apps.side_effect = [{}, {"dashboard": app}]
+                with self.assertRaisesRegex(ValueError, "ingress authentication"):
+                    deploy.deploy(self.config, self.release, "dashboard")
+                self.assertFalse(self.template.call_args.args[-1]["dashboardPublic"])
+                self.azure.assert_not_called()
+                ready.assert_not_called()
+                smoke.assert_not_called()
+                self.assertNotIn("verified", self.saved[-1][0])
+                self.assertFalse(self.saved[-1][1]["finish"])
 
     def test_configuration_only_rollout_cannot_verify_or_deactivate_stale_traffic(self):
         verified = {

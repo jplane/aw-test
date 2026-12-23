@@ -7,6 +7,36 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Keep rollback cleanup failures recoverable
+
+The [latest review](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6486894337)
+identified a remaining recovery edge case: required revision cleanup ran after
+the restored release and rotated history were saved. If cleanup failed,
+`last_error` blocked live smoke while the restored release was skipped as older
+on normal deployment and rejected as the rollback target. Required cleanup now
+precedes final receipt/history promotion. Its failure preserves the requested
+target and prior verified receipt, with `applied` still describing the staged
+release and the operation claim retained for inspected recovery.
+
+The [rollout regression](../scripts/test_azure_deploy.py) now exercises cleanup
+failure in addition to deployment, readiness and public-smoke failures. Recovery
+observes the restored serving revision when traffic already switched, then
+retries the same rollback target and verifies receipt/history promotion, error
+clearing, watermark preservation and the automatic rollback hold.
+
+The review also identified missing tests, not a reproduced authentication
+bypass. Persistent controller tests now accept both supported authentication
+actions and reject all eight policy-check failures before public ingress can
+be enabled. They verify the initial template stays internal and rejected
+policies never proceed to readiness, public smoke or release verification.
+Production authentication requirements are unchanged.
+
+Validation passed: Ruff/format, 72 script tests (one optional frontend-image
+test skipped), 72 dashboard Python tests and 60 dashboard Node tests. These
+deterministic regressions do not replace pending live Azure rollback and
+interactive sign-in acceptance. No live resources, webhook, deployment
+activation, worker authority or merge policy were changed.
+
 ## 2026-12-23: Preserve rollback retries and safe dashboard navigation
 
 The next [PR #99 review](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6486633906)

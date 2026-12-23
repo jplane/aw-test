@@ -583,6 +583,7 @@ def deploy(
                 release["images"][image_name],
                 release["source_sha"],
             )
+        deactivate_unrouted(config, component, ready)
         if rollback and old:
             state["previous"] = old
         state["verified"] = {
@@ -597,7 +598,6 @@ def deploy(
         }
         state.pop("last_error", None)
         store.save(state)
-        deactivate_unrouted(config, component, ready)
         print(
             json.dumps(
                 {
