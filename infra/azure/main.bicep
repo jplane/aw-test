@@ -4,7 +4,7 @@ targetScope = 'subscription'
 param location string = 'centralus'
 
 @minLength(3)
-@maxLength(16)
+@maxLength(15)
 param prefix string = 'aw-test-dev'
 
 param tenantId string = subscription().tenantId

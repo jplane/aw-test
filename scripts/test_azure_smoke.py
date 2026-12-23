@@ -45,7 +45,7 @@ class LiveGateTests(unittest.TestCase):
         fetch.assert_called_once_with(self.release["manifest_digest"])
 
     def test_healthy_candidate_changed_image_or_unfinished_operation_cannot_pass(self):
-        for field in ("revision", "image", "source_sha", "operation"):
+        for field in ("revision", "image", "source_sha", "operation", "last_error"):
             with self.subTest(field=field):
                 observed, states = (
                     copy.deepcopy(self.observed),
@@ -53,6 +53,8 @@ class LiveGateTests(unittest.TestCase):
                 )
                 if field == "operation":
                     states["relay"]["operation"] = {"claim": "in-flight"}
+                elif field == "last_error":
+                    states["relay"]["last_error"] = "mutation failed"
                 else:
                     observed["components"]["relay"]["revisions"][0][field] = "changed"
                 with self.assertRaises(ValueError):

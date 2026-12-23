@@ -240,6 +240,19 @@ class RolloutTests(unittest.TestCase):
         ) = [self.enterContext(item) for item in self.patches]
         self.azure.return_value = []
 
+    @staticmethod
+    def relay_app(name):
+        return {
+            "relay": {
+                "properties": {
+                    "latestRevisionName": name,
+                    "configuration": {
+                        "ingress": {"traffic": [{"revisionName": name, "weight": 100}]}
+                    },
+                }
+            }
+        }
+
     def test_candidate_health_can_lag_provisioning_but_readiness_wait_is_bounded(self):
         args = (
             self.config,
@@ -340,21 +353,10 @@ class RolloutTests(unittest.TestCase):
             "watermark": original["source_sha"],
         }
 
-        def app(name):
-            return {
-                "relay": {
-                    "properties": {
-                        "latestRevisionName": name,
-                        "configuration": {
-                            "ingress": {
-                                "traffic": [{"revisionName": name, "weight": 100}]
-                            }
-                        },
-                    }
-                }
-            }
-
-        self.apps.side_effect = [app("original"), app("candidate")]
+        self.apps.side_effect = [
+            self.relay_app("original"),
+            self.relay_app("candidate"),
+        ]
         self.revision.return_value = {"name": "candidate", "fqdn": "relay.example"}
         self.probe.side_effect = [None, RuntimeError("public smoke failed")]
         with (
@@ -377,7 +379,11 @@ class RolloutTests(unittest.TestCase):
         recovered = self.store.write.call_args.args[1]
         self.assertNotIn("operation", recovered)
         self.store.acquire.return_value = recovered
-        self.apps.side_effect = [app("candidate"), app("restored"), app("restored")]
+        self.apps.side_effect = [
+            self.relay_app("candidate"),
+            self.relay_app("restored"),
+            self.relay_app("restored"),
+        ]
         self.revision.return_value = {"name": "restored", "fqdn": "relay.example"}
         self.probe.side_effect = None
         self.template.reset_mock()
@@ -393,6 +399,136 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual(self.saved[-1][0]["watermark"], candidate["source_sha"])
         self.assertEqual(self.saved[-1][0]["rollback_hold"], candidate["source_sha"])
         self.assertTrue(self.saved[-1][1]["finish"])
+
+    def test_failed_rollback_retains_target_through_recovery_and_retry(self):
+        target = {
+            **self.release,
+            "configuration": self.config,
+            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+        }
+        newer = copy.deepcopy(self.release)
+        newer.update(source_sha="b" * 40, manifest_digest="sha256:" + "3" * 64)
+        newer["images"]["factory-relay"] = "factory-relay@sha256:" + "4" * 64
+        verified = {
+            **newer,
+            "configuration": self.config,
+            "fingerprint": deploy.fingerprint(self.config, newer, "relay"),
+        }
+        for stage in ("deployment", "readiness", "smoke"):
+            with (
+                self.subTest(stage=stage),
+                patch.object(
+                    deploy,
+                    "wait_revision",
+                    return_value={"name": "restored", "fqdn": "relay.example"},
+                ) as ready,
+                patch.object(deploy, "public_smoke") as smoke,
+            ):
+                self.saved.clear()
+                self.store.acquire.return_value = {
+                    "previous": copy.deepcopy(target),
+                    "verified": copy.deepcopy(verified),
+                    "watermark": newer["source_sha"],
+                }
+                self.apps.side_effect = [
+                    self.relay_app("current"),
+                    self.relay_app("restored"),
+                ]
+                self.template.side_effect = (
+                    RuntimeError("deployment failed") if stage == "deployment" else None
+                )
+                ready.side_effect = (
+                    TimeoutError("readiness failed") if stage == "readiness" else None
+                )
+                smoke.side_effect = (
+                    RuntimeError("smoke failed") if stage == "smoke" else None
+                )
+                with self.assertRaises((RuntimeError, TimeoutError)):
+                    deploy.deploy(self.config, self.release, "relay", rollback=True)
+                failed = self.saved[-1][0]
+                self.assertEqual(self.saved[0][0]["previous"], target)
+                self.assertEqual(failed["previous"], target)
+                self.assertEqual(failed["verified"], verified)
+                self.assertIn("last_error", failed)
+                self.assertFalse(self.saved[-1][1]["finish"])
+
+                failed["operation"] = {"claim": "failed-rollback"}
+                self.store.read.return_value = (Mock(), failed)
+                self.apps.side_effect = None
+                self.apps.return_value = {}
+                deploy.recover(self.config, "relay", "failed-rollback")
+                self.store.acquire.return_value = self.store.write.call_args.args[1]
+                self.template.side_effect = ready.side_effect = smoke.side_effect = None
+                self.apps.side_effect = [
+                    self.relay_app("current"),
+                    self.relay_app("restored"),
+                    self.relay_app("restored"),
+                ]
+                deploy.deploy(self.config, self.release, "relay", rollback=True)
+                completed = self.saved[-1][0]
+                self.assertEqual(
+                    completed["verified"]["source_sha"], target["source_sha"]
+                )
+                self.assertEqual(completed["previous"], verified)
+                self.assertEqual(completed["watermark"], newer["source_sha"])
+                self.assertEqual(completed["rollback_hold"], newer["source_sha"])
+                self.assertNotIn("last_error", completed)
+                self.assertTrue(self.saved[-1][1]["finish"])
+
+    def test_configuration_only_rollout_cannot_verify_or_deactivate_stale_traffic(self):
+        verified = {
+            **self.release,
+            "configuration": self.config,
+            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+        }
+        self.store.acquire.return_value = {
+            "verified": verified,
+            "watermark": self.release["source_sha"],
+        }
+        updated = copy.deepcopy(self.config)
+        updated["identities"]["relay"]["clientId"] = "rotated"
+        self.apps.side_effect = [
+            self.relay_app("serving"),
+            self.relay_app("candidate"),
+            self.relay_app("serving"),
+        ]
+        self.revision.side_effect = (
+            lambda config, component, name, revision_name, image, source: {
+                "name": revision_name,
+                "fqdn": "relay.example",
+            }
+        )
+        with (
+            patch.object(deploy, "deactivate_unrouted") as cleanup,
+            self.assertRaisesRegex(ValueError, "ready candidate revision"),
+        ):
+            deploy.deploy(updated, self.release, "relay")
+        cleanup.assert_not_called()
+        self.assertEqual(self.saved[-1][0]["verified"], verified)
+        self.assertIn("last_error", self.saved[-1][0])
+        self.assertFalse(self.saved[-1][1]["finish"])
+
+    def test_rejected_rollback_preserves_state_and_does_not_create_a_recovery_error(
+        self,
+    ):
+        for prior_error in (None, "earlier mutation requires recovery"):
+            with self.subTest(prior_error=prior_error):
+                initial = {
+                    "verified": {"source_sha": self.release["source_sha"]},
+                    "previous": {"source_sha": "b" * 40},
+                    "watermark": self.release["source_sha"],
+                }
+                if prior_error:
+                    initial["last_error"] = prior_error
+                self.store.acquire.return_value = copy.deepcopy(initial)
+                with self.assertRaisesRegex(ValueError, "recorded immutable previous"):
+                    deploy.deploy(self.config, self.release, "relay", rollback=True)
+                self.assertEqual(self.saved[-1][0], initial)
+                self.assertTrue(self.saved[-1][1]["finish"])
+        self.apps.assert_not_called()
+        self.template.assert_not_called()
+        self.database.assert_not_called()
+        self.azure.assert_not_called()
 
     def test_app_rollback_requires_schema_confirmation_before_acquiring_authority(self):
         with self.assertRaises(ValueError):

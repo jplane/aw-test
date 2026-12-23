@@ -1,4 +1,6 @@
 param location string
+@minLength(3)
+@maxLength(15)
 param prefix string
 param tenantId string
 

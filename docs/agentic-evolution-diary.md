@@ -7,6 +7,45 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Preserve rollback retries and safe dashboard navigation
+
+The next [PR #99 review](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6486633906)
+found five more warranted issues. The earlier recovery fix saved the current
+release before every mutation, inadvertently replacing an explicit rollback's
+requested target before that rollback succeeded. Now forward rollout still
+saves its recovery target first, but
+[rollback](https://github.com/jplane/aw-test/pull/99#discussion_r5038348278)
+retains its requested target until verification, then rotates `previous`.
+Regressions inject deployment, readiness and public-smoke failures and exercise
+claim recovery followed by retry of the same target.
+
+[Traffic verification](https://github.com/jplane/aw-test/pull/99#discussion_r5038348338)
+now requires the selected revision name to match the ready candidate before
+recording verification or deactivating revisions. Image/source matching alone
+could accept an old revision during a configuration-only rollout.
+[Rejected preflight requests](https://github.com/jplane/aw-test/pull/99#discussion_r5038348450)
+no longer manufacture recovery-blocking deployment errors; genuine mutation
+errors remain blocking and are not cleared by a later invalid request.
+
+The [foundation prefix limit](https://github.com/jplane/aw-test/pull/99#discussion_r5038348393)
+is now 15 characters at both subscription and platform entry points, keeping
+the existing generated vault name within 24 characters without renaming live
+resources. Bicep compilation accepts the 15-character boundary and rejects
+16 with `BCP332`. The
+[navigation fix](https://github.com/jplane/aw-test/pull/99#discussion_r5038348499)
+allows cross-site top-level `GET /` document navigation, such as a GitHub link
+or Entra return, while retaining tenant authentication, Host/Origin checks and
+cross-site API, subresource, iframe and unsafe-request rejection. The retained
+local-relay comment is already covered by the preceding fix and passing tests.
+
+Validation passed: 70 script tests (one optional frontend-image test skipped),
+72 dashboard Python tests, 60 dashboard Node tests, Ruff/format, changed Bicep
+compilation and prefix boundary compilation. A rebuilt dashboard image passed
+document-navigation and rejection probes with a simulated platform principal.
+These checks do not replace interactive Azure sign-in or live rollback
+acceptance, which remain pending. No live infrastructure, webhook, deployment
+activation, worker authority or merge policy was changed.
+
 ## 2026-12-23: Harden Azure handoff after PR review
 
 All six Copilot findings on [PR #99](https://github.com/jplane/aw-test/pull/99)

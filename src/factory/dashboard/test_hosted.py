@@ -69,6 +69,50 @@ class HostedTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 403)
             self.assertEqual(client.get("/health/live").json(), {"status": "ok"})
 
+    def test_cross_site_top_level_document_navigation_still_requires_tenant_login(self):
+        navigation = {
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        }
+        with TestClient(self.app(True), base_url=ORIGIN) as client:
+            response = client.get(
+                "/",
+                headers={**navigation, "x-ms-client-principal": principal()},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            for identity in (None, principal("other")):
+                headers = dict(navigation)
+                if identity:
+                    headers["x-ms-client-principal"] = identity
+                self.assertEqual(client.get("/", headers=headers).status_code, 401)
+
+    def test_cross_site_navigation_does_not_bypass_other_request_boundaries(self):
+        navigation = {
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+            "x-ms-client-principal": principal(),
+        }
+        with TestClient(self.app(True), base_url=ORIGIN) as client:
+            for method, path, headers in (
+                ("GET", "/api/snapshot", {}),
+                ("GET", "/api/observe", {}),
+                ("GET", "/app.js", {}),
+                ("GET", "/style.css", {}),
+                ("POST", "/", {}),
+                ("GET", "/", {"Sec-Fetch-Mode": "cors"}),
+                ("GET", "/", {"Sec-Fetch-Dest": "iframe"}),
+                ("GET", "/", {"Host": "attacker.example"}),
+                ("GET", "/", {"Origin": "https://attacker.example"}),
+            ):
+                with self.subTest(method=method, path=path, headers=headers):
+                    response = client.request(
+                        method, path, headers={**navigation, **headers}
+                    )
+                    self.assertEqual(response.status_code, 403)
+
     def test_preview_serves_assets_and_shares_bounded_snapshot_cache(self):
         with patch.object(
             hosted.server, "snapshot", return_value={"relay": {"enabled": False}}

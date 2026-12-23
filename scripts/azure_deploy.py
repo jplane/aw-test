@@ -477,7 +477,7 @@ def deploy(
             state.pop("rollback_hold", None)
         else:
             state["rollback_hold"] = state.get("watermark")
-        if old and old["fingerprint"] != desired:
+        if old and not rollback:
             state["previous"] = old
         store.save(state)
         mutation_started = True
@@ -572,14 +572,19 @@ def deploy(
         public_smoke(config, component, current)
         actual = applications(config, component)
         for name, image_name in COMPONENTS[component].items():
+            selected = traffic_revision(actual[name])
+            if selected != ready[name]["name"]:
+                raise ValueError("Traffic does not select the ready candidate revision")
             revision(
                 config,
                 component,
                 name,
-                traffic_revision(actual[name]),
+                selected,
                 release["images"][image_name],
                 release["source_sha"],
             )
+        if rollback and old:
+            state["previous"] = old
         state["verified"] = {
             "source_sha": release["source_sha"],
             "manifest_digest": release["manifest_digest"],
@@ -604,7 +609,7 @@ def deploy(
         )
         finished = True
     except Exception:
-        if state is not None:
+        if state is not None and mutation_started:
             state["last_error"] = (
                 "deployment_failed; verify active Azure revisions before recovery"
             )

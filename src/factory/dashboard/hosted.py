@@ -78,11 +78,20 @@ def create_app():
     async def protect(request: Request, call_next):
         if request.url.path == "/health/live":
             return JSONResponse({"status": "ok"})
+        document_navigation = (
+            request.method == "GET"
+            and request.url.path == "/"
+            and request.headers.get("sec-fetch-mode") == "navigate"
+            and request.headers.get("sec-fetch-dest") == "document"
+        )
         if (
             request.headers.get("host") not in allowed_hosts
             or request.headers.get("origin", next(iter(allowed_origins)))
             not in allowed_origins
-            or request.headers.get("sec-fetch-site") == "cross-site"
+            or (
+                request.headers.get("sec-fetch-site") == "cross-site"
+                and not document_navigation
+            )
         ):
             return Response(status_code=403)
         if origin:

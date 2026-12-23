@@ -9,6 +9,9 @@ history. It does not start workflows, approve changes or modify GitHub.
 The [Azure runbook](../../../docs/AZURE.md) covers tenant-protected hosting,
 managed-identity reads and independent deployments. The cloud foundation is
 verified, but the new dashboard and application cutover remain pending.
+Authenticated top-level document navigation can arrive from GitHub or Entra.
+Cross-site API, subresource, iframe and unsafe requests remain rejected; Host,
+Origin and tenant checks still apply to document navigation.
 
 ## Run
 

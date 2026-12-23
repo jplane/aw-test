@@ -69,6 +69,8 @@ For a new environment, compile every `infra/azure/*.bicep`, then run
 `--parameters location=centralus prefix=aw-test-dev`. Review replacement/deletion
 effects before running the corresponding `az deployment sub create`.
 Use incremental deployments; do not use complete mode on a state group.
+Keep the prefix at most 15 characters so the generated Key Vault name stays
+within Azure's 24-character limit.
 
 Save `properties.outputs.configuration.value` from the subscription deployment
 as an operator-owned JSON file outside the repository. Set
@@ -169,14 +171,17 @@ gh workflow run deploy-azure.yml --ref main \
 The application runs migrations before staging. Previous traffic remains
 routed until candidates pass bounded revision-health and endpoint checks;
 then traffic switches and public checks plus actual routed provenance are
-verified. The first dashboard deployment stays internal until mandatory Entra
-ingress configuration is verified. Public health is the sole excluded dashboard
+verified, including the exact ready candidate revision name, not just its image
+and source SHA. The first dashboard deployment stays internal until mandatory
+Entra ingress configuration is verified. Public health is the sole excluded dashboard
 path; dashboard assets/APIs require authentication.
 
 Each component's Table record separates `desired`, `applied`, `verified`,
 `previous` and the publication watermark. ETags and an operation claim serialize
 mutations. Behind/diverged releases cannot overwrite newer accepted work.
 Unchanged inputs verify the existing serving revision without restarting it.
+Requests rejected before mutation do not create a recovery-blocking error or
+erase one left by an earlier mutation.
 Deploy shows traffic-selected Azure revisions separately from image publication.
 
 ## Acceptance, activation and webhook cutover
@@ -236,7 +241,10 @@ not cancel an in-flight deployment or stop existing workloads.
 
 Read the selected component's `previous` receipt in its deployment-state table.
 The controller preserves the last verified release there before a changed
-rollout mutates Azure, including when that rollout later fails public smoke.
+forward rollout mutates Azure, including when it later fails public smoke.
+An explicit rollback keeps its requested target until verification succeeds;
+only then does `previous` rotate to the release it replaced. A failed rollback
+can therefore retry the same target after inspected claim recovery.
 Use its publication run and attempt, not the current source-SHA tag:
 
 ```sh
