@@ -248,6 +248,61 @@ def test_wire_export_privacy_correlation_and_lifecycle(
     } == {"/api/v1/me", "/things/{thing_id}", "/fail/{thing_id}", "unmatched"}
 
 
+@pytest.mark.parametrize(
+    ("probe", "base_url"),
+    [("live", "http://testserver"), ("ready", "https://testserver:8443")],
+)
+def test_only_exact_probe_paths_are_excluded(
+    settings, receiver, monkeypatch, probe, base_url
+):
+    monkeypatch.setattr(Session, "execute", lambda *args, **kwargs: None)
+    endpoint, received = receiver
+    app = create_app(
+        configured(settings, otel_enabled=True, otel_exporter_otlp_endpoint=endpoint)
+    )
+
+    @app.get("/nested/health/{probe}")
+    def nested_probe(probe: str):
+        return {"status": "ok"}
+
+    with TestClient(app, base_url=base_url) as client:
+        assert client.get(f"/health/{probe}").status_code == 200
+        assert client.get(f"/health/{probe}?check=1").status_code == 200
+        assert client.get(f"/nested/health/{probe}").status_code == 200
+        assert client.get(f"/not-a-probe/health/{probe}").status_code == 404
+        assert client.get(f"/health/{probe}%3Fnot-a-query").status_code == 404
+
+    spans = [
+        span
+        for batch in decode(received, "/v1/traces", ExportTraceServiceRequest)
+        for resource in batch.resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+    ]
+    assert len(spans) == 3
+    assert {span.name for span in spans} == {"GET /nested/health/{probe}", "GET"}
+    records = [
+        record
+        for batch in decode(received, "/v1/logs", ExportLogsServiceRequest)
+        for resource in batch.resource_logs
+        for scope in resource.scope_logs
+        for record in scope.log_records
+    ]
+    assert len(records) == 3
+    assert {(record.trace_id, record.span_id) for record in records} == {
+        (span.trace_id, span.span_id) for span in spans
+    }
+    points = [
+        point
+        for batch in decode(received, "/v1/metrics", ExportMetricsServiceRequest)
+        for resource in batch.resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+        for point in metric.histogram.data_points
+    ]
+    assert sum(point.count for point in points) == 3
+
+
 def test_repeated_factories_and_sampler(settings, receiver):
     endpoint, received = receiver
     options = dict(otel_enabled=True, otel_exporter_otlp_endpoint=endpoint)

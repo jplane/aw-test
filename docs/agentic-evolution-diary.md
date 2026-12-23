@@ -7,6 +7,23 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Exclude only exact health probe paths from tracing
+
+The latest [PR review](https://github.com/jplane/aw-test/pull/95#pullrequestreview-6482106145)
+identified a trace-correlation gap: the health exclusion matched non-probe URLs
+ending in a health path, suppressing spans while retaining completion logs and
+metrics. Anchor the exclusion to the full HTTP(S) URL and exact probe path.
+The installed ASGI instrumentation omits query strings from its match URL,
+so remove the optional query suffix too; otherwise encoded question marks in
+non-probe paths could still suppress spans.
+
+[Wire regressions](../src/app/backend/tests/test_telemetry.py) cover successful
+nested routes, unmatched paths and encoded question marks for both probe names,
+including HTTPS with a port. They verify matching trace/span IDs in completion
+logs and metric counts, while exact probes remain excluded with or without
+query strings. Production/Azure observation remains unverified; worker scope,
+authentication and merge policy are unchanged.
+
 ## 2026-12-23: Enforce Observe deadlines across all HTTP reads
 
 The latest [PR review](https://github.com/jplane/aw-test/pull/95#pullrequestreview-6481664411)

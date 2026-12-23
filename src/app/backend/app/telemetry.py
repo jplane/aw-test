@@ -233,7 +233,8 @@ class Telemetry:
             app,
             tracer_provider=self.tracer_provider,
             meter_provider=metrics.NoOpMeterProvider(),
-            excluded_urls=r"/health/(live|ready)(\?.*)?$",
+            # ASGI instrumentation matches the full URL without its query string.
+            excluded_urls=r"^https?://[^/?#]+/health/(?:live|ready)$",
             http_capture_headers_server_request=[r"(?!)"],
             http_capture_headers_server_response=[r"(?!)"],
             exclude_spans=["send", "receive"],
