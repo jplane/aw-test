@@ -189,6 +189,14 @@ path; dashboard assets/APIs require authentication.
 Each component's Table record separates `desired`, `applied`, `verified`,
 `previous` and the publication watermark. ETags and an operation claim serialize
 mutations. Behind/diverged releases cannot overwrite newer accepted work.
+The SHA watermark also records `watermark_publication` with the producer run
+ID and attempt. For the same source SHA, normal deployments are ordered by run
+ID first, then attempt; superseded generations are skipped, including manually
+requested normal deployments. Use an explicit recorded rollback to restore an
+older generation. Unchanged releases advance this generation evidence without
+rewriting the serving receipt, while changed releases save it before possible
+Azure mutation. Rollback preserves both watermarks. Existing same-SHA verified
+and previous receipts provide a generation floor when reading legacy state.
 Unchanged inputs verify the existing serving revision without restarting it
 only when every traffic-selected revision name matches the stored verified
 receipt. A missing receipt or different serving revision requires full staging

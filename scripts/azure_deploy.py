@@ -35,6 +35,7 @@ CONFIG_KEYS = {
     ),
     "relay": ("vaultUri", "storageEndpoint"),
 }
+PUBLICATION_KEYS = ("publication_run_id", "publication_run_attempt")
 
 
 def fingerprint(config, release, component):
@@ -98,9 +99,26 @@ def check_order(state, release, rollback, automatic):
             return False
         if status not in ("ahead", "identical"):
             raise ValueError("Release ancestry is unknown or diverged")
+        if status == "identical":
+            incoming = tuple(release[key] for key in PUBLICATION_KEYS)
+            for name in ("watermark_publication", "verified", "previous"):
+                known = state.get(name) or {}
+                if known.get("source_sha") == watermark and all(
+                    type(known.get(key)) is int and known[key] > 0
+                    for key in PUBLICATION_KEYS
+                ):
+                    if incoming < tuple(known[key] for key in PUBLICATION_KEYS):
+                        return False
         if automatic and state.get("rollback_hold") == release["source_sha"]:
             return False
     return True
+
+
+def advance_watermark(state, release):
+    state["watermark"] = release["source_sha"]
+    state["watermark_publication"] = {
+        key: release[key] for key in ("source_sha", *PUBLICATION_KEYS)
+    }
 
 
 class State:
@@ -464,7 +482,7 @@ def deploy(
                 },
             )
             if not rollback:
-                state["watermark"] = release["source_sha"]
+                advance_watermark(state, release)
                 state.pop("rollback_hold", None)
             state["desired"] = {
                 "source_sha": release["source_sha"],
@@ -482,7 +500,7 @@ def deploy(
             "fingerprint": desired,
         }
         if not rollback:
-            pending["watermark"] = release["source_sha"]
+            advance_watermark(pending, release)
             pending.pop("rollback_hold", None)
         else:
             pending["rollback_hold"] = state.get("watermark")

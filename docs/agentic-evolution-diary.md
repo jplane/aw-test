@@ -7,6 +7,39 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Order same-source publication generations
+
+The [next review](https://github.com/jplane/aw-test/pull/99#discussion_r5039436691)
+identified a gap in SHA-only deployment ordering. Rerunning the same publication
+can produce different image digests, but a delayed earlier attempt was still
+accepted after a later attempt for that source had been verified.
+
+The controller now persists producer run/attempt evidence alongside the SHA
+watermark. Commit ancestry still takes precedence; identical-source normal
+deployments compare run ID, then attempt. Superseded generations are skipped
+before inspecting or mutating components, including manually requested normal
+deployments. An explicit rollback remains the route to a recorded older release
+and preserves both watermarks and the existing automatic rollback hold.
+Same-source verified/previous receipts provide a floor for legacy state.
+
+Unchanged releases also advance the generation watermark without changing the
+running verified receipt. Changed rollouts persist it before mutation, retaining
+the ordering barrier after failed smoke and inspected recovery. The
+[regressions](../scripts/test_azure_deploy.py) cover successful, failed and
+unchanged second attempts followed by delayed first attempts, run/attempt
+ordering, legacy receipt fallback, commit ancestry, rollback preservation and
+failed initial saves. The new ordering and persistence cases reproduced the
+old behavior before the fix.
+
+The [runbook](AZURE.md) documents the ordering policy. No live resources,
+webhook, activation flags, worker authority or merge policy changed. Live
+deployment and acceptance remain pending.
+
+Validation passed: Ruff/format and 79 script tests (one unrelated optional
+frontend-image test skipped). The new same-source ordering and persistence
+regressions failed before the fix and pass afterward, including failure/recovery
+and unchanged-input cases.
+
 ## 2026-12-23: Retry concurrent pruning and finish unchanged reports safely
 
 The [next review overview](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6487735873)

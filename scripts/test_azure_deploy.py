@@ -90,29 +90,38 @@ class SelectionTests(unittest.TestCase):
             original["app"], deploy.fingerprint(config, published, "app")
         )
 
-    def test_stale_and_diverged_publications_cannot_replace_newer_state(self):
-        for status in ("behind", "diverged", "unknown"):
+    def test_commit_ancestry_takes_precedence_over_publication_generation(self):
+        state = {
+            "watermark": "b" * 40,
+            "watermark_publication": {
+                "source_sha": "b" * 40,
+                "publication_run_id": 999,
+                "publication_run_attempt": 9,
+            },
+        }
+        for status in ("ahead", "behind", "diverged", "unknown"):
             with (
                 self.subTest(status=status),
                 patch.object(deploy, "github", return_value={"status": status}),
             ):
-                if status == "behind":
-                    self.assertFalse(
-                        deploy.check_order(
-                            {"watermark": "b" * 40}, release(), False, True
-                        )
+                if status in ("ahead", "behind"):
+                    self.assertEqual(
+                        deploy.check_order(state, release(), False, True),
+                        status == "ahead",
                     )
                 else:
                     with self.assertRaises(ValueError):
-                        deploy.check_order(
-                            {"watermark": "b" * 40}, release(), False, True
-                        )
+                        deploy.check_order(state, release(), False, True)
 
     def test_rollback_requires_exact_previous_manifest_and_holds_automatic_reapplication(
         self,
     ):
         published = release()
-        state = {"previous": copy.deepcopy(published)}
+        state = {
+            "previous": copy.deepcopy(published),
+            "watermark": published["source_sha"],
+            "watermark_publication": published | {"publication_run_attempt": 2},
+        }
         self.assertTrue(deploy.check_order(state, published, True, False))
         state["previous"]["manifest_digest"] = "different"
         with self.assertRaises(ValueError):
@@ -123,6 +132,30 @@ class SelectionTests(unittest.TestCase):
         }
         self.assertFalse(deploy.check_order(state, published, False, True))
         self.assertTrue(deploy.check_order(state, published, False, False))
+
+    def test_same_source_publications_are_ordered_by_run_then_attempt(self):
+        for field in ("watermark_publication", "verified", "previous"):
+            state = {
+                "watermark": release()["source_sha"],
+                field: release() | {"publication_run_attempt": 2},
+            }
+            for run_id, attempt, allowed in (
+                (123, 1, False),
+                (123, 2, True),
+                (123, 3, True),
+                (122, 9, False),
+                (124, 1, True),
+            ):
+                with self.subTest(field=field, run_id=run_id, attempt=attempt):
+                    candidate = release() | {
+                        "publication_run_id": run_id,
+                        "publication_run_attempt": attempt,
+                    }
+                    for automatic in (False, True):
+                        self.assertEqual(
+                            deploy.check_order(state, candidate, False, automatic),
+                            allowed,
+                        )
 
 
 class OidcTests(unittest.TestCase):
@@ -334,6 +367,11 @@ class RolloutTests(unittest.TestCase):
                         "verified": copy.deepcopy(verified),
                         "desired": {"source_sha": newer["source_sha"]},
                         "watermark": newer["source_sha"],
+                        "watermark_publication": {
+                            "source_sha": newer["source_sha"],
+                            "publication_run_id": newer["publication_run_id"],
+                            "publication_run_attempt": newer["publication_run_attempt"],
+                        },
                         "last_error": "earlier mutation requires recovery",
                     }
                     if not rollback:
@@ -545,6 +583,83 @@ class RolloutTests(unittest.TestCase):
         self.template.assert_not_called()
         self.database.assert_not_called()
 
+    def test_generation_watermark_blocks_delayed_attempt_after_each_forward_outcome(
+        self,
+    ):
+        original = {
+            **self.release,
+            "configuration": self.config,
+            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            "revisions": {"relay": {"name": "original"}},
+        }
+        for outcome in ("verified", "failed", "unchanged"):
+            with (
+                self.subTest(outcome=outcome),
+                patch.object(deploy, "public_smoke") as smoke,
+            ):
+                candidate = copy.deepcopy(self.release)
+                candidate["publication_run_attempt"] = 2
+                if outcome != "unchanged":
+                    candidate["manifest_digest"] = "sha256:" + "3" * 64
+                    candidate["images"]["factory-relay"] = (
+                        "factory-relay@sha256:" + "4" * 64
+                    )
+                self.store.acquire.return_value = {
+                    "verified": copy.deepcopy(original),
+                    "watermark": original["source_sha"],
+                }
+                self.apps.side_effect = (
+                    [self.relay_app("original")]
+                    if outcome == "unchanged"
+                    else [
+                        self.relay_app("original"),
+                        self.relay_app("candidate"),
+                        self.relay_app("candidate"),
+                    ]
+                )
+                self.revision.return_value = {
+                    "name": "candidate",
+                    "fqdn": "relay.example",
+                }
+                if outcome == "failed":
+                    smoke.side_effect = RuntimeError("public smoke failed")
+                    with self.assertRaises(RuntimeError):
+                        deploy.deploy(self.config, candidate, "relay", automatic=True)
+                else:
+                    deploy.deploy(self.config, candidate, "relay", automatic=True)
+                accepted = self.saved[-1][0]
+                self.assertEqual(
+                    accepted["watermark_publication"],
+                    {
+                        "source_sha": candidate["source_sha"],
+                        "publication_run_id": 123,
+                        "publication_run_attempt": 2,
+                    },
+                )
+                if outcome == "failed":
+                    accepted["operation"] = {"claim": "failed-attempt"}
+                    self.store.read.return_value = (Mock(), accepted)
+                    self.apps.side_effect = None
+                    self.apps.return_value = self.relay_app("candidate")
+                    deploy.recover(self.config, "relay", "failed-attempt")
+                    accepted = self.store.write.call_args.args[1]
+                self.store.acquire.return_value = copy.deepcopy(accepted)
+                self.apps.reset_mock(side_effect=True)
+                self.template.reset_mock()
+                self.database.reset_mock()
+                self.revision.reset_mock()
+                self.azure.reset_mock()
+                smoke.reset_mock(side_effect=True)
+                deploy.deploy(self.config, self.release, "relay", automatic=True)
+                self.apps.assert_not_called()
+                self.template.assert_not_called()
+                self.database.assert_not_called()
+                self.revision.assert_not_called()
+                self.azure.assert_not_called()
+                smoke.assert_not_called()
+                self.assertEqual(self.saved[-1][0], accepted)
+                self.assertTrue(self.saved[-1][1]["finish"])
+
     def test_failed_public_smoke_preserves_verified_release_and_rollback_restages_it(
         self,
     ):
@@ -617,11 +732,17 @@ class RolloutTests(unittest.TestCase):
         }
         newer = copy.deepcopy(self.release)
         newer.update(source_sha="b" * 40, manifest_digest="sha256:" + "3" * 64)
+        newer["publication_run_attempt"] = 2
         newer["images"]["factory-relay"] = "factory-relay@sha256:" + "4" * 64
         verified = {
             **newer,
             "configuration": self.config,
             "fingerprint": deploy.fingerprint(self.config, newer, "relay"),
+        }
+        generation = {
+            "source_sha": newer["source_sha"],
+            "publication_run_id": newer["publication_run_id"],
+            "publication_run_attempt": newer["publication_run_attempt"],
         }
         record = self.store.save.side_effect
         for stage in (
@@ -647,6 +768,7 @@ class RolloutTests(unittest.TestCase):
                     "previous": copy.deepcopy(target),
                     "verified": copy.deepcopy(verified),
                     "watermark": newer["source_sha"],
+                    "watermark_publication": copy.deepcopy(generation),
                 }
                 self.apps.side_effect = [
                     self.relay_app("current"),
@@ -687,6 +809,7 @@ class RolloutTests(unittest.TestCase):
                 self.assertEqual(self.saved[0][0]["previous"], target)
                 self.assertEqual(failed["previous"], target)
                 self.assertEqual(failed["verified"], verified)
+                self.assertEqual(failed["watermark_publication"], generation)
                 self.assertIn("last_error", failed)
                 self.assertFalse(self.saved[-1][1]["finish"])
                 self.assertTrue(deploy.check_order(failed, self.release, True, False))
@@ -714,6 +837,7 @@ class RolloutTests(unittest.TestCase):
                 )
                 self.assertEqual(completed["previous"], verified)
                 self.assertEqual(completed["watermark"], newer["source_sha"])
+                self.assertEqual(completed["watermark_publication"], generation)
                 self.assertEqual(completed["rollback_hold"], newer["source_sha"])
                 self.assertNotIn("last_error", completed)
                 self.assertTrue(self.saved[-1][1]["finish"])
