@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Keep Observe refresh independent of GitHub loading
+
+The latest [PR #95 review](https://github.com/jplane/aw-test/pull/95) identified
+that a pending GitHub snapshot left manual Observe refresh disabled. Derive
+the shared button's label and disabled state from the selected stage's request,
+so background completions cannot override the active view's loading state.
+[UI regressions](../src/factory/dashboard/test_feature_observe.cjs) cover both
+completion orders, failed reads, and switching back to GitHub while telemetry
+is pending. No worker authority or merge policy changes.
+
 ## 2026-12-22: Add local backend observation without delivery authority
 
 Replace the dashboard's disabled Observe placeholder with an opt-in,

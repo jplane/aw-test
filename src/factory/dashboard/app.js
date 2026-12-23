@@ -808,12 +808,17 @@ function render(snapshot) {
   $("provenance").textContent = `GitHub checked ${when(snapshot.generated_at)} · Triggers: local checkout ${snapshot.checkout_revision || "unknown"} (may differ from main) · Recent runs: ${runs === null ? "unknown" : `${runs.length} loaded`}`;
 }
 
+function renderRefreshButton() {
+  const loading = selectedStage === "observe" ? observeLoading : busy;
+  $("refresh").disabled = loading;
+  $("refresh").textContent = loading ? "Refreshing..." : "Refresh now";
+}
+
 async function refresh() {
   if (selectedStage === "observe") return loadObserve();
   if (busy || loadingRunPage) return;
   busy = true;
-  $("refresh").disabled = true;
-  $("refresh").textContent = "Refreshing...";
+  renderRefreshButton();
   try {
     const response = await fetch("/api/snapshot", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -824,8 +829,7 @@ async function refresh() {
     $("notice").textContent = `Refresh failed (${error.message}). ${current ? `Displayed data is stale; last loaded ${when(current.generated_at)}.` : "No data is available."}`;
   } finally {
     busy = false;
-    $("refresh").disabled = false;
-    $("refresh").textContent = "Refresh now";
+    renderRefreshButton();
   }
 }
 
@@ -964,6 +968,7 @@ async function loadObserve() {
   observeQuery = query;
   const request = ++observeRequest;
   observeLoading = true;
+  renderRefreshButton();
   observeError = false;
   renderObserve();
   try {
@@ -994,6 +999,7 @@ async function loadObserve() {
   } finally {
     if (request === observeRequest && selectedStage === "observe") {
       observeLoading = false;
+      renderRefreshButton();
       renderObserve();
     }
   }
@@ -1043,6 +1049,7 @@ $("refresh").addEventListener("click", refresh);
 $("interval").addEventListener("change", setIntervalChoice);
 document.querySelectorAll(".stage").forEach((button) => button.addEventListener("click", () => {
   selectedStage = button.dataset.stage;
+  renderRefreshButton();
   if (selectedStage === "observe") {
     renderStage(current);
     return loadObserve();

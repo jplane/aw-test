@@ -200,6 +200,65 @@ test("selected auto-refresh fetches Observe only and suppresses duplicate reads"
   await tick();
 });
 
+test("Observe manual refresh stays independent of a pending GitHub snapshot", async () => {
+  const { elements, stages, setFetch } = await setup();
+  let finishSnapshot;
+  let observeReads = 0;
+  setFetch((url) => {
+    if (url === "/api/snapshot") {
+      return new Promise((resolve) => { finishSnapshot = resolve; });
+    }
+    observeReads++;
+    return Promise.resolve(response(telemetry()));
+  });
+  const snapshot = elements.refresh.click();
+  await stages[6].click();
+  assert.equal(elements.refresh.disabled, false);
+  assert.equal(elements.refresh.textContent, "Refresh now");
+  await elements.refresh.click();
+  assert.equal(observeReads, 2);
+
+  let finishObserve;
+  setFetch(() => new Promise((resolve) => { finishObserve = resolve; }));
+  const observe = elements.refresh.click();
+  stages[0].click();
+  assert.equal(elements.refresh.disabled, true);
+  assert.equal(elements.refresh.textContent, "Refreshing...");
+  finishObserve(response(telemetry()));
+  await observe;
+  assert.equal(elements.refresh.disabled, true);
+  finishSnapshot(response(fixture()));
+  await snapshot;
+  assert.equal(elements.refresh.disabled, false);
+  assert.equal(elements.refresh.textContent, "Refresh now");
+});
+
+test("GitHub completion cannot enable refresh while Observe is still loading", async () => {
+  for (const failed of [false, true]) {
+    const { elements, stages, setFetch } = await setup();
+    let finishSnapshot;
+    let finishObserve;
+    setFetch((url) => new Promise((resolve) => {
+      if (url === "/api/snapshot") finishSnapshot = resolve;
+      else finishObserve = resolve;
+    }));
+    const snapshot = elements.refresh.click();
+    const observe = stages[6].click();
+    assert.equal(elements.refresh.disabled, true);
+    finishSnapshot(failed ? { ok: false, status: 503 } : response(fixture()));
+    await snapshot;
+    assert.equal(elements.refresh.disabled, true);
+    assert.equal(elements.refresh.textContent, "Refreshing...");
+    finishObserve(response(telemetry()));
+    await observe;
+    assert.equal(elements.refresh.disabled, false);
+    assert.equal(elements.refresh.textContent, "Refresh now");
+    setFetch(async () => { throw new Error("offline"); });
+    await elements.refresh.click();
+    assert.equal(elements.refresh.disabled, false);
+  }
+});
+
 test("Observe and Deploy retain separate detail views when switching stages", async () => {
   const { elements, stages, setFetch } = await setup();
   setFetch(async () => response(telemetry()));
