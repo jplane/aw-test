@@ -595,9 +595,10 @@ def deploy(
                 release["source_sha"],
             )
         deactivate_unrouted(config, component, ready)
+        completed = copy.deepcopy(state)
         if rollback and old:
-            state["previous"] = old
-        state["verified"] = {
+            completed["previous"] = old
+        completed["verified"] = {
             "source_sha": release["source_sha"],
             "manifest_digest": release["manifest_digest"],
             "publication_run_id": release["publication_run_id"],
@@ -607,17 +608,9 @@ def deploy(
             "revisions": ready,
             "verified_at": time.time(),
         }
-        state.pop("last_error", None)
-        store.save(state)
-        print(
-            json.dumps(
-                {
-                    "component": component,
-                    "verified_source_sha": release["source_sha"],
-                    "revisions": {name: value["name"] for name, value in ready.items()},
-                }
-            )
-        )
+        completed.pop("last_error", None)
+        store.save(completed)
+        state = completed
         finished = True
     except Exception:
         if state is not None and mutation_started:
@@ -631,6 +624,15 @@ def deploy(
                 store.save(state, finish=finished or not mutation_started)
         finally:
             store.close()
+    print(
+        json.dumps(
+            {
+                "component": component,
+                "verified_source_sha": release["source_sha"],
+                "revisions": {name: value["name"] for name, value in ready.items()},
+            }
+        )
+    )
 
 
 def main():

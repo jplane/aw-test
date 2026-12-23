@@ -598,7 +598,15 @@ class RolloutTests(unittest.TestCase):
             "configuration": self.config,
             "fingerprint": deploy.fingerprint(self.config, newer, "relay"),
         }
-        for stage in ("deployment", "readiness", "smoke", "cleanup"):
+        record = self.store.save.side_effect
+        for stage in (
+            "deployment",
+            "readiness",
+            "smoke",
+            "cleanup",
+            "receipt",
+            "receipt_response",
+        ):
             with (
                 self.subTest(stage=stage),
                 patch.object(
@@ -632,6 +640,22 @@ class RolloutTests(unittest.TestCase):
                 cleanup.side_effect = (
                     RuntimeError("cleanup failed") if stage == "cleanup" else None
                 )
+                fail_receipt = stage in ("receipt", "receipt_response")
+
+                def save(state, **kwargs):
+                    nonlocal fail_receipt
+                    if (
+                        fail_receipt
+                        and state.get("verified", {}).get("source_sha")
+                        == target["source_sha"]
+                    ):
+                        fail_receipt = False
+                        if stage == "receipt_response":
+                            record(state, **kwargs)
+                        raise RuntimeError("receipt save failed")
+                    record(state, **kwargs)
+
+                self.store.save.side_effect = save
                 with self.assertRaises((RuntimeError, TimeoutError)):
                     deploy.deploy(self.config, self.release, "relay", rollback=True)
                 failed = self.saved[-1][0]
@@ -640,11 +664,14 @@ class RolloutTests(unittest.TestCase):
                 self.assertEqual(failed["verified"], verified)
                 self.assertIn("last_error", failed)
                 self.assertFalse(self.saved[-1][1]["finish"])
+                self.assertTrue(deploy.check_order(failed, self.release, True, False))
 
                 failed["operation"] = {"claim": "failed-rollback"}
                 self.store.read.return_value = (Mock(), failed)
                 self.apps.side_effect = None
-                serving = "restored" if stage in ("smoke", "cleanup") else "current"
+                serving = (
+                    "current" if stage in ("deployment", "readiness") else "restored"
+                )
                 self.apps.return_value = self.relay_app(serving)
                 deploy.recover(self.config, "relay", "failed-rollback")
                 self.store.acquire.return_value = self.store.write.call_args.args[1]
@@ -843,6 +870,25 @@ class RolloutTests(unittest.TestCase):
         )
         self.assertTrue(self.saved[-1][1]["finish"])
         self.assertEqual(self.probe.call_count, 2)
+
+    def test_output_failure_does_not_poison_a_committed_deployment(self):
+        self.apps.side_effect = [
+            {},
+            self.relay_app("new"),
+            self.relay_app("new"),
+        ]
+        self.revision.return_value = {"name": "new", "fqdn": "relay.example"}
+        with (
+            patch("builtins.print", side_effect=BrokenPipeError("closed output")),
+            self.assertRaises(BrokenPipeError),
+        ):
+            deploy.deploy(self.config, self.release, "relay")
+        committed = self.saved[-1][0]
+        self.assertEqual(
+            committed["verified"]["source_sha"], self.release["source_sha"]
+        )
+        self.assertNotIn("last_error", committed)
+        self.assertTrue(self.saved[-1][1]["finish"])
 
     def test_app_rollback_restores_previous_configuration_without_running_migrations(
         self,

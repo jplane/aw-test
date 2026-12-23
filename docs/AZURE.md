@@ -274,10 +274,15 @@ not cancel an in-flight deployment or stop existing workloads.
 Read the selected component's `previous` receipt in its deployment-state table.
 The controller preserves the last verified release there before a changed
 forward rollout mutates Azure, including when it later fails public smoke.
-An explicit rollback keeps its requested target until verification and required
-revision cleanup succeed; only then do `verified` and `previous` advance.
-A cleanup failure therefore preserves the target for retry after inspected
-claim recovery, even when traffic already selects the restored release.
+An explicit rollback keeps its requested target until verification, required
+revision cleanup and the promoted receipt save succeed; only then are the new
+`verified` and `previous` values adopted. Receipt/history promotion is staged
+separately so a failed save is not inadvertently promoted by the final
+claim/error update, including when the save committed but its response was lost.
+Cleanup and receipt-save failures retain the recovery path to retry the target
+after inspected claim recovery, even when traffic selects the restored release.
+The success report is printed after receipt persistence and claim release;
+an output failure cannot turn a committed deployment into a blocking health error.
 Use its publication run and attempt, not the current source-SHA tag:
 
 ```sh

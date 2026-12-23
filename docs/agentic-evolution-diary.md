@@ -7,6 +7,36 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Commit rollback receipts before adopting promoted history
+
+The [latest review](https://github.com/jplane/aw-test/pull/99#discussion_r5039132763)
+identified another persistence boundary in rollback recovery. Final receipt
+promotion changed the in-memory verified release and previous target before
+saving. If that save failed, the final error update could persist the promoted
+history anyway, blocking retry of the intended rollback while its source
+remained behind the publication watermark.
+
+The controller now stages receipt/history promotion in a copy and adopts it
+only after saving successfully. Failure handling retains the prior receipt and
+rollback target, the applied revision and the recovery claim. The
+[rollback regression](../scripts/test_azure_deploy.py) now injects failures
+before receipt persistence and after persistence with a lost response, then
+performs exact-claim recovery and retries the same target successfully.
+Both failure cases reproduced the old history corruption before the fix.
+
+The success report also runs outside mutation error handling, after receipt
+persistence and claim release. A focused broken-output regression reproduced
+the related case where reporting could poison an already committed deployment;
+reporting failure now leaves its verified state healthy and claim released.
+The [runbook](AZURE.md#rollback-and-interrupted-deployment-recovery) documents
+these boundaries. No live resources, webhook, activation flags, worker authority
+or merge policy changed. Live rollback acceptance remains pending.
+
+Validation passed: Ruff/format and 76 script tests (one unrelated optional
+frontend-image test skipped). Both receipt-failure cases and the broken-output
+regression failed before the fix and pass afterward; the receipt cases also
+complete inspected recovery and successful retry of the original target.
+
 ## 2026-12-23: Restore verified configuration after inspected recovery
 
 The [next PR review](https://github.com/jplane/aw-test/pull/99#discussion_r5039007111)
