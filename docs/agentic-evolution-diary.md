@@ -34,7 +34,8 @@ rather than losing status or treating an empty store as offline.
 [Dashboard CI](../.github/workflows/dashboard-ci.yml) gains an isolated
 observability job; it needs no application/cloud credentials and has no
 deployment or write authority.
-Hosted execution of that new job remains to be verified after push.
+The [initial hosted observability run](https://github.com/jplane/aw-test/actions/runs/51226379140/job/158228689658)
+passed on [PR #95](https://github.com/jplane/aw-test/pull/95).
 
 Rubber-duck review identified missing infrastructure ownership coverage and an
 exact-limit truncation warning. Add `@jplane` coverage in
@@ -42,6 +43,20 @@ exact-limit truncation warning. Add `@jplane` coverage in
 and add 49/50/51-entry regressions for traces and logs so exactly 50 entries no
 longer imply truncation. These ownership rules route review; they do not
 change branch protection or expand coding-worker scope.
+
+PR review found three gaps: leaving Observe before any GitHub snapshot left its
+panel visible, Jaeger empty-search error bodies bypassed the read deadline, and
+environment filtering after Jaeger's search limit could hide valid traces.
+Clear the old panel on that stage transition, share bounded body reads across
+successful and error responses, and send the environment attribute in the
+Jaeger search itself while retaining client-side checks. Focused UI and adapter
+regressions cover these cases, including slow error-body EOF and preserving
+metrics/log reads after a trace timeout. The isolated smoke test also generates
+more than 50 newer traces in another environment to exercise pre-limit filtering
+against the pinned Jaeger image. See the review evidence for
+[stage switching](https://github.com/jplane/aw-test/pull/95#discussion_r5026787545),
+[deadlines](https://github.com/jplane/aw-test/pull/95#discussion_r5026787585), and
+[environment selection](https://github.com/jplane/aw-test/pull/95#discussion_r5026787612).
 
 Keep frontend instrumentation, Azure provisioning/query adapters, incident
 routing, and automated learning deferred. The

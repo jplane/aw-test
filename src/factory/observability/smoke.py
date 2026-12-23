@@ -234,6 +234,37 @@ def main():
             check_dashboard(config, trace_id)
             print("PASS: live dashboard Observe API without GitHub access", flush=True)
 
+            other_app = create_app(
+                settings.model_copy(update={"otel_deployment_environment": "staging"})
+            )
+            with TestClient(other_app) as other_client:
+                for _ in range(60):
+                    assert other_client.get("/api/v1/me").status_code == 401
+                assert other_app.state.telemetry.tracer_provider.force_flush(
+                    timeout_millis=2000
+                )
+            other_config = ObserveConfig(
+                jaeger_port=config.jaeger_port, environment="staging"
+            )
+
+            def other_environment_full():
+                source = read_observe(other_config)["sources"]["traces"]
+                return (
+                    source["available"]
+                    and len(source["data"]) == 50
+                    and source["truncated"]
+                )
+
+            wait_for("more than 50 newer staging traces", other_environment_full)
+            assert any(
+                item["trace_id"] == trace_id
+                for item in read_observe(config)["sources"]["traces"]["data"]
+            )
+            print(
+                "PASS: environment filtering precedes the Jaeger search limit",
+                flush=True,
+            )
+
             run("pause", "otel-collector")
             paused.add("otel-collector")
             run("restart", "jaeger", "prometheus", "loki")

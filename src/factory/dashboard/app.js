@@ -970,7 +970,11 @@ document.querySelectorAll(".stage").forEach((button) => button.addEventListener(
   observeRequest++;
   observeLoading = false;
   if (current) renderStage(current);
-  else document.querySelectorAll(".stage").forEach((stage) =>
-    stage.classList.toggle("selected", stage.dataset.stage === selectedStage));
+  else {
+    $("factory-delivery").hidden = true;
+    $("issue-flows").replaceChildren();
+    document.querySelectorAll(".stage").forEach((stage) =>
+      stage.classList.toggle("selected", stage.dataset.stage === selectedStage));
+  }
 }));
 refresh();

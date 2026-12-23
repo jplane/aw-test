@@ -137,6 +137,18 @@ class ObserveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             observe._traces('{"error":{"message":"private"}}', self.config, start, now)
 
+    def test_trace_search_filters_environment_before_limiting_results(self):
+        with patch.object(observe, "_read", return_value="") as read:
+            observe.read_observe(observe.ObserveConfig(jaeger_port=16686))
+        _, path, params, _ = read.call_args.args
+        self.assertEqual(path, "/api/v3/traces")
+        self.assertEqual(params["query.serviceName"], "enterprise-api")
+        self.assertEqual(
+            json.loads(params["query.attributes"]),
+            {"deployment.environment.name": "development"},
+        )
+        self.assertEqual(params["query.searchDepth"], 51)
+
     def test_jaeger_legacy_status_and_empty_search_are_normalized(self):
         data = traces()
         attrs = data["result"]["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
@@ -235,6 +247,39 @@ class ObserveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observe._read(3100, "/fixed", {}, observe.time.monotonic() + 6)
         self.assertIsNone(observe.NoRedirect().redirect_request(None, None, 302, "", {}, "http://other"))
+
+    def test_error_response_body_respects_deadline_during_reads_and_at_eof(self):
+        for mode in ("trickle", "slow_eof"):
+            with self.subTest(mode=mode):
+                clock = [0.0]
+
+                class SlowBody(BytesIO):
+                    def read(self, size=-1):
+                        clock[0] += 10
+                        return super().read(size)
+
+                    def read1(self, size=-1):
+                        chunk = super().read(1 if mode == "trickle" else size)
+                        clock[0] += 0.75 if chunk else 3
+                        return chunk
+
+                body = SlowBody(b'{"error":{"httpCode":404,"message":"No traces found"}}')
+                error = HTTPError(
+                    "http://127.0.0.1:16686/api/v3/traces", 404, "Not Found", {}, body
+                )
+                with patch.object(observe.time, "monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(observe, "build_opener") as build:
+                    build.return_value.open.side_effect = [
+                        error,
+                        BytesIO(json.dumps(metrics()).encode()),
+                        BytesIO(json.dumps(logs()).encode()),
+                    ]
+                    result = observe.read_observe(self.config)
+                self.assertFalse(result["sources"]["traces"]["available"])
+                self.assertTrue(result["sources"]["metrics"]["available"])
+                self.assertTrue(result["sources"]["logs"]["available"])
+                self.assertLess(clock[0], 6)
+                self.assertTrue(body.closed)
 
 
 class ObserveRouteTests(unittest.TestCase):

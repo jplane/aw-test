@@ -47,6 +47,22 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _read_body(response, deadline):
+    content = bytearray()
+    while True:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Observe read budget exhausted.")
+        chunk = response.read1(min(65536, MAX_BYTES + 1 - len(content)))
+        if not chunk:
+            break
+        content.extend(chunk)
+        if len(content) > MAX_BYTES:
+            raise ValueError("Observe response exceeds read budget.")
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Observe read budget exhausted.")
+    return content.decode("utf-8")
+
+
 def _read(port, path, params, deadline):
     deadline = min(deadline, time.monotonic() + 2)
     remaining = deadline - time.monotonic()
@@ -61,35 +77,21 @@ def _read(port, path, params, deadline):
         with build_opener(ProxyHandler({}), NoRedirect()).open(
             request, timeout=min(2, remaining)
         ) as response:
-            content = bytearray()
-            while True:
-                if time.monotonic() > deadline:
-                    raise TimeoutError("Observe read budget exhausted.")
-                chunk = response.read1(min(65536, MAX_BYTES + 1 - len(content)))
-                if not chunk:
-                    break
-                content.extend(chunk)
-                if len(content) > MAX_BYTES:
-                    raise ValueError("Observe response exceeds read budget.")
+            return _read_body(response, deadline)
     except HTTPError as error:
         try:
             if error.code == 404 and path.startswith("/api/v3/traces"):
-                body = error.read(MAX_BYTES + 1)
-                if len(body) <= MAX_BYTES:
-                    payload = _object(json.loads(body))
-                    missing = payload.get("error", {})
-                    if payload.get("code") == 5 or (
-                        isinstance(missing, dict)
-                        and missing.get("httpCode") == 404
-                        and missing.get("message") == "No traces found"
-                    ):
-                        return ""
+                payload = _object(json.loads(_read_body(error, deadline)))
+                missing = payload.get("error", {})
+                if payload.get("code") == 5 or (
+                    isinstance(missing, dict)
+                    and missing.get("httpCode") == 404
+                    and missing.get("message") == "No traces found"
+                ):
+                    return ""
         finally:
             error.close()
         raise
-    if len(content) > MAX_BYTES or time.monotonic() > deadline:
-        raise ValueError("Observe response exceeds read budget.")
-    return content.decode("utf-8")
 
 
 def _object(value):
@@ -300,7 +302,8 @@ def read_observe(config=None, window="15m", trace_id=None):
             config.jaeger_port, f"/api/v3/traces/{trace_id}" if trace_id else "/api/v3/traces",
             {"startTime": start.isoformat(), "endTime": end.isoformat()} if trace_id else
             {"query.serviceName": config.service, "query.startTimeMin": start.isoformat(),
-             "query.startTimeMax": end.isoformat(), "query.searchDepth": LIMIT + 1},
+             "query.startTimeMax": end.isoformat(), "query.searchDepth": LIMIT + 1,
+             "query.attributes": json.dumps({"deployment.environment.name": config.environment})},
         ),
         "metrics": (
             config.prometheus_port, "/api/v1/query",

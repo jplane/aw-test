@@ -55,6 +55,36 @@ test("Observe is usable before the first GitHub snapshot succeeds", async () => 
   assert.equal(elements["map-observe"].textContent, "Not configured");
 });
 
+test("leaving Observe without a GitHub snapshot hides loaded and pending telemetry", async () => {
+  for (const complete of [false, true]) {
+    const { elements, stages, setFetch } = await setup(null);
+    let finish;
+    setFetch(() => new Promise((resolve) => { finish = resolve; }));
+    const pending = stages[5].click();
+    if (complete) {
+      finish(response(telemetry()));
+      await pending;
+    }
+    stages[0].click();
+    assert.equal(elements["factory-delivery"].hidden, true);
+    assert.equal(elements["issue-flows"].textContent, "");
+    assert.equal(elements["issue-flows"].querySelectorAll("select").length, 0);
+    assert.equal(stages[0].classes.has("selected"), true);
+    assert.equal(stages[5].classes.has("selected"), false);
+    if (!complete) {
+      finish(response(telemetry()));
+      await pending;
+      assert.equal(elements["factory-delivery"].hidden, true);
+      assert.equal(elements["issue-flows"].textContent, "");
+    }
+    setFetch(async () => response(fixture()));
+    await elements.refresh.click();
+    assert.equal(elements["factory-delivery"].hidden, false);
+    assert.match(elements["issue-flows-title"].textContent, /Open issues/);
+    assert.doesNotMatch(elements["issue-flows"].textContent, /HTTP metrics/);
+  }
+});
+
 test("loading and empty source states do not imply healthy runtime status", async () => {
   const { elements, stages, setFetch } = await setup();
   let resolve;
