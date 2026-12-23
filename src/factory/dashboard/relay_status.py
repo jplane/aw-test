@@ -2,6 +2,7 @@
 
 import json
 import re
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -37,7 +38,7 @@ def tunnel_health(url):
         with build_opener(NoRedirect()).open(request, timeout=3) as response:
             data = json.loads(response.read(1025))
         return isinstance(data, dict) and data.get("running") is True
-    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+    except (HTTPError, HTTPException, URLError, TimeoutError, OSError, ValueError):
         return False
 
 
@@ -58,7 +59,7 @@ def read_relay_status(port, host="127.0.0.1", tunnel_url=None):
             request, timeout=2
         ) as response:
             content = response.read(32769)
-    except HTTPError:
+    except (HTTPError, HTTPException):
         return {
             "enabled": True,
             "state": "error",

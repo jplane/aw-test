@@ -1,10 +1,12 @@
 import importlib.util
+import io
 import json
 import os
 import tempfile
 import unittest
+from http.client import IncompleteRead
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -178,6 +180,46 @@ class RelayManagerTests(unittest.TestCase):
                 self.assertEqual(
                     [call.args[1:] for call in compose.call_args_list],
                     [("pull",), ("up", "-d", "--wait")],
+                )
+
+    def test_incomplete_health_response_retries_before_succeeding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            (state / "config.json").write_text("{}")
+            (state / "tunnel-process.json").write_text(
+                json.dumps({"tunnel_id": "test"})
+            )
+            release = {
+                "source_sha": "a",
+                "manifest_digest": "b",
+                "images": {"factory-relay": "image@sha256:abc"},
+            }
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.read.side_effect = IncompleteRead(b"partial")
+            with (
+                patch.object(relay, "STATE", state),
+                patch.object(
+                    relay, "tunnel_info", return_value=("https://x.devtunnels.ms", 1)
+                ),
+                patch.object(relay, "owned_tunnel", return_value=123),
+                patch.object(relay, "fetch_release", return_value=release),
+                patch.object(relay, "ensure_project_owner"),
+                patch.dict(os.environ, {"RELEASE_REF": "a"}),
+                patch.object(relay, "output", return_value="existing-container"),
+                patch.object(relay.subprocess, "run", return_value=Mock(returncode=0)),
+                patch.object(relay, "build_opener") as opener,
+                patch.object(relay.time, "sleep"),
+                patch.object(relay, "compose") as compose,
+            ):
+                opener.return_value.open.side_effect = [
+                    response,
+                    io.BytesIO(b'{"running":true}'),
+                ]
+                relay.start("test")
+                self.assertEqual(opener.return_value.open.call_count, 2)
+                self.assertNotIn(
+                    ("stop",), [call.args[1:] for call in compose.call_args_list]
                 )
 
     def test_existing_relay_is_preserved_if_tunnel_cannot_start(self):

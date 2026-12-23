@@ -1,7 +1,8 @@
 import io
 import json
 import unittest
-from unittest.mock import patch
+from http.client import IncompleteRead
+from unittest.mock import MagicMock, patch
 from urllib.error import URLError
 
 from relay_status import read_relay_status, tunnel_health
@@ -68,4 +69,21 @@ class RelayStatusTests(unittest.TestCase):
             self.assertEqual(
                 opener.return_value.open.call_args.args[0].full_url,
                 "https://x.devtunnels.ms/healthz",
+            )
+
+    def test_incomplete_responses_report_error_instead_of_aborting_snapshot(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.side_effect = IncompleteRead(b"partial")
+        with patch("relay_status.build_opener") as opener:
+            opener.return_value.open.return_value = response
+            self.assertFalse(tunnel_health("https://x.devtunnels.ms"))
+            self.assertEqual(read_relay_status(8768)["state"], "error")
+            opener.return_value.open.side_effect = [
+                io.BytesIO(json.dumps(self.status()).encode()),
+                response,
+            ]
+            self.assertEqual(
+                read_relay_status(8768, tunnel_url="https://x.devtunnels.ms")["state"],
+                "error",
             )

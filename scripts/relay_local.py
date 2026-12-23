@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, build_opener
@@ -146,7 +147,7 @@ def healthy(url):
         with build_opener(NoRedirect()).open(url + "/healthz", timeout=3) as response:
             data = json.loads(response.read(1025))
             return isinstance(data, dict) and data.get("running") is True
-    except (URLError, OSError, ValueError):
+    except (HTTPException, URLError, OSError, ValueError):
         return False
 
 
