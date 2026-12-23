@@ -32,7 +32,11 @@ def wait_for_manifest(reference, expected, *, run, clock, sleep, timeout=300):
             last_error = "registry lookup timed out"
         remaining = deadline - clock()
         if remaining > 0:
-            sleep(min(10, remaining))
+            delay = min(10, remaining)
+            print(
+                f"GHCR readback not yet verified; retrying in {delay:g}s.", flush=True
+            )
+            sleep(delay)
     raise TimeoutError(f"Release manifest was not verified: {last_error}")
 
 
