@@ -96,6 +96,12 @@ stops the database and keeps its data.
 
 ## Backend observability
 
+Azure deployment and native Observe are described in the
+[Azure runbook](AZURE.md). The cloud foundation and isolated ingestion contract
+are verified; application/factory cutover remains pending. The local stack below
+is transitional and retained for the existing integration gate until that
+cutover succeeds, not a second long-term observability implementation.
+
 Telemetry is optional and disabled by default. The frontend is not
 instrumented. The backend uses standard OpenTelemetry traces, HTTP request
 metrics, and trace-correlated application logs, exported over OTLP/HTTP
@@ -164,24 +170,35 @@ readiness-failure events. Ordinary Python logger calls are not automatically
 exported. Add future safe event templates to the telemetry helper rather than
 attaching an exporter to the root logger.
 
-### Later Azure Monitor / Application Insights integration
+### Azure Monitor / Application Insights
 
-Keep application instrumentation and OTLP export independent of the destination.
-Azure supports [native OTLP ingestion through a Collector](https://learn.microsoft.com/en-us/azure/azure-monitor/containers/opentelemetry-protocol-ingestion).
-A later integration must provision the appropriate Azure resources/data
-collection rules, server-side workload identity and role assignments, and
-per-signal ingestion endpoints. Validate supported regions and current
-ingestion capabilities, metric temporality/aggregation, semantic conventions,
-sampling, retention and costs before enabling it. An Application Insights
-connection string is not a generic OTLP endpoint.
+The backend emits one standard OTLP/HTTP stream. Request metrics now use delta
+exponential histograms with a unique per-provider service instance; traces and
+allowlisted logs retain their correlation. The cloud Collector uses managed
+identity and verified per-signal native Azure endpoints. The legacy Collector
+temporarily converts histograms to cumulative classic buckets for Prometheus;
+the application has no legacy/cloud emitter switch.
 
-Change or fan out the Collector's export pipelines rather than embedding Azure
-credentials or vendor SDKs into the app. Ingestion portability does not imply
-query portability: reading cloud signals into Observe also needs a separate
-server-side Azure query adapter and authorization. None of that Azure
-provisioning or query implementation is enabled by the local setup.
+The Azure dashboard queries native `OTelSpans`, `OTelLogs`, resource attributes
+and native histogram windows through its managed identity. It preserves
+partial/stale results, bounded queries and aggregate metrics independent of
+trace selection. An Application Insights connection string is not an OTLP URL.
+No Azure credentials or direct Azure exporters enter app instrumentation.
+See the [verified schema and ingestion record](AZURE.md#verification-record)
+and [acceptance gate](AZURE.md#acceptance-activation-and-webhook-cutover).
+
+Cloud database connections use `DATABASE_AUTH_MODE=managed-identity` with the
+dedicated `DATABASE_MANAGED_IDENTITY_CLIENT_ID` and a password-free
+`DATABASE_URL`. Physical connections obtain fresh tokens and verify TLS.
+Local PostgreSQL keeps the default `DATABASE_AUTH_MODE=password`; ordinary
+development and disposable CI need no Azure identity. Cloud templates always
+use Entra application authentication, never `AUTH_MODE=local`.
 
 ## Local container deployment
+
+This legacy image launcher remains available during Azure acceptance. For new
+cloud deployments use the [Azure runbook](AZURE.md); retain local app/PostgreSQL
+development and loopback dashboard preview after the factory cutover.
 
 The [image publication workflow](../.github/workflows/publish-images.yml)
 runs on pushes to `main` and manual dispatch from `main`. It waits up to 30
@@ -195,7 +212,11 @@ pushed manifest digest. A failed run can leave images or an artifact in GHCR;
 do not treat them as a completed release.
 Rerun the original publication workflow run if CI was rerun after the wait
 expired; manual dispatch from `main` instead targets the then-current head.
-It does not roll out to a cloud environment.
+Publication itself is not deployment. A separate main-only
+[component workflow](../.github/workflows/deploy-azure.yml) consumes its verified
+per-attempt manifest receipt, stages changed Azure revisions and checks actual
+serving provenance. Automatic deployment is disabled until live acceptance;
+the local launcher retains its existing release-reader behavior.
 
 The four image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,
@@ -360,8 +381,10 @@ Dashboard and factory-policy CI additionally run the dashboard Python/Node
 suites and factory scope/review regressions. Locally:
 
 ```sh
-python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'
-python3 -m unittest discover -s src/factory/relay
+uv sync --project src/factory --locked
+uv run --project src/factory --locked python -m unittest discover -s src/factory/dashboard -p 'test_*.py'
+uv run --project src/factory --locked python -m unittest discover -s src/factory/relay
+uv run --project src/factory --locked python -m unittest discover -s scripts -p 'test_*.py'
 node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
@@ -378,6 +401,14 @@ It uses a unique Compose project and dynamically allocated loopback ports, with
 no application database or Entra credentials. It verifies all three signals,
 the live dashboard API, empty-store handling, store restart persistence and
 outage recovery, then removes only its own containers and volumes.
+
+Dashboard CI also lint/format-checks cloud control modules and compiles every
+`infra/azure/*.bicep` without cloud credentials. Its
+[file selectors](../.github/workflows/dashboard-ci.yml) are the canonical Ruff
+scope. The [Azure runbook](AZURE.md) separates deterministic PR tests from
+isolated operator Table/native contracts and the read-only post-deployment
+smoke workflow. Never point tests at the live app database or active relay
+delivery partition. Existing backend/frontend coverage floors are unchanged.
 
 The [worker scope guide](factory/worker-scope.md) defines standard and elevated
 worker-scope draft proposals, maintainer-only responsibilities, and the

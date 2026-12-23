@@ -2,6 +2,7 @@ import logging
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -176,6 +177,7 @@ def test_wire_export_privacy_correlation_and_lifecycle(
         for resource in batch.resource_spans
         for a in resource.resource.attributes
     }
+    assert UUID(resource_attrs.pop("service.instance.id")).version == 4
     assert resource_attrs == {
         "service.name": "enterprise-api",
         "service.version": "0.1.0",
@@ -238,7 +240,14 @@ def test_wire_export_privacy_correlation_and_lifecycle(
     ]
     assert {metric.name for metric in exported} == {"http.server.request.duration"}
     assert all(metric.unit == "s" for metric in exported)
-    points = [point for metric in exported for point in metric.histogram.data_points]
+    assert all(
+        metric.exponential_histogram.aggregation_temporality == 1 for metric in exported
+    )
+    points = [
+        point
+        for metric in exported
+        for point in metric.exponential_histogram.data_points
+    ]
     assert sum(point.count for point in points) == 5
     assert {
         a.value.string_value
@@ -298,7 +307,7 @@ def test_only_exact_probe_paths_are_excluded(
         for resource in batch.resource_metrics
         for scope in resource.scope_metrics
         for metric in scope.metrics
-        for point in metric.histogram.data_points
+        for point in metric.exponential_histogram.data_points
     ]
     assert sum(point.count for point in points) == 3
 

@@ -55,8 +55,26 @@ test("deploy separates latest failure from tags for the last observed successful
     assert.match(images.textContent, new RegExp(`ghcr.io/jplane/aw-test-${name}@sha256:${digest}`));
   }
   assert.doesNotMatch(images.textContent, new RegExp(otherSha));
-  assert.match(images.textContent, /Release manifest: sha256:.*Local deployment is separate/);
+  assert.match(images.textContent, /Release manifest: sha256:.*Publication does not prove active deployment/);
   assert.match([...runs.querySelectorAll("a")].map((link) => link.href).join(" "), /actions\/runs\/81/);
+});
+
+test("active Azure revisions remain separate from a newer failed publication", async () => {
+  const snapshot = publicationSnapshot();
+  snapshot.deployments = {
+    enabled: true, checked_at: "2026-01-03T10:00:00Z",
+    components: { relay: { state: "ready", revisions: [{
+      application: "aw-test-dev-relay", revision: "aw-test-dev-relay--previous",
+      source_sha: sha, image: `ghcr.io/jplane/aw-test-factory-relay@sha256:${digest}`,
+    }] } },
+  };
+  const { elements, stages } = await setup(snapshot);
+  stages[5].click();
+  const [runs] = elements["issue-flows"].children[0].children;
+  assert.match(runs.textContent, /Azure relayReady revisions/);
+  assert.match(runs.textContent, new RegExp(`aw-test-dev-relay--previous.*Source ${sha}`));
+  assert.match(runs.textContent, new RegExp(`Latest observed runfailure.*${otherSha}`));
+  assert.match(runs.textContent, /Azure appUnknown/);
 });
 
 test("publication order uses the latest attempt start for reruns", async () => {

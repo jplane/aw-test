@@ -7,6 +7,357 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Order same-source publication generations
+
+The [next review](https://github.com/jplane/aw-test/pull/99#discussion_r5039436691)
+identified a gap in SHA-only deployment ordering. Rerunning the same publication
+can produce different image digests, but a delayed earlier attempt was still
+accepted after a later attempt for that source had been verified.
+
+The controller now persists producer run/attempt evidence alongside the SHA
+watermark. Commit ancestry still takes precedence; identical-source normal
+deployments compare run ID, then attempt. Superseded generations are skipped
+before inspecting or mutating components, including manually requested normal
+deployments. An explicit rollback remains the route to a recorded older release
+and preserves both watermarks and the existing automatic rollback hold.
+Same-source verified/previous receipts provide a floor for legacy state.
+
+Unchanged releases also advance the generation watermark without changing the
+running verified receipt. Changed rollouts persist it before mutation, retaining
+the ordering barrier after failed smoke and inspected recovery. The
+[regressions](../scripts/test_azure_deploy.py) cover successful, failed and
+unchanged second attempts followed by delayed first attempts, run/attempt
+ordering, legacy receipt fallback, commit ancestry, rollback preservation and
+failed initial saves. The new ordering and persistence cases reproduced the
+old behavior before the fix.
+
+The [runbook](AZURE.md) documents the ordering policy. No live resources,
+webhook, activation flags, worker authority or merge policy changed. Live
+deployment and acceptance remain pending.
+
+Validation passed: Ruff/format and 79 script tests (one unrelated optional
+frontend-image test skipped). The new same-source ordering and persistence
+regressions failed before the fix and pass afterward, including failure/recovery
+and unchanged-input cases.
+
+## 2026-12-23: Retry concurrent pruning and finish unchanged reports safely
+
+The [next review overview](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6487735873)
+raised two failure paths that were reproduced during merge-readiness assessment.
+Concurrent relay intakes could plan to prune the same completed delivery.
+The losing transaction attempted the missing delete before its metadata ETag
+check, producing a non-retried 404, unpersisted intake and HTTP 503. It was not
+falsely acknowledged, but required GitHub redelivery.
+
+The queue now checks the conditional metadata update first within the same
+atomic transaction. A competing writer causes the existing bounded 412 retry
+before pruning. No broader 404 retry or storage-error suppression was added.
+The [queue regression](../src/factory/relay/test_table_queue.py) interleaves two
+real queue instances over a transactional in-memory table and verifies both
+incoming deliveries and their deduplication rows persist with correct bounded
+counts. The double now reports a missing-delete 404 rather than a Python
+dictionary error.
+
+The earlier reporting fix covered full rollouts but not the unchanged shortcut.
+Its success message now also follows state persistence and claim release,
+outside mutation error handling. The
+[broken-output regression](../scripts/test_azure_deploy.py) verifies the
+unchanged path keeps its verified receipt, clears an earlier health error and
+releases the claim without deploying or migrating. Both new regressions failed
+before these fixes.
+
+The [relay guide](../src/factory/relay/README.md) and
+[runbook](AZURE.md#rollback-and-interrupted-deployment-recovery) document the
+behavior. No live resources, webhook, activation flags, worker authority or
+merge policy changed. Live cloud acceptance remains pending.
+
+Validation passed: Ruff/format, 77 script tests and 21 relay tests (one optional
+frontend-image test and one opt-in real Azure Table test skipped), plus relay
+image build and `--help` startup. The temporary image tag was removed. Both new
+regressions failed before the production fixes and pass afterward.
+
+## 2026-12-23: Commit rollback receipts before adopting promoted history
+
+The [latest review](https://github.com/jplane/aw-test/pull/99#discussion_r5039132763)
+identified another persistence boundary in rollback recovery. Final receipt
+promotion changed the in-memory verified release and previous target before
+saving. If that save failed, the final error update could persist the promoted
+history anyway, blocking retry of the intended rollback while its source
+remained behind the publication watermark.
+
+The controller now stages receipt/history promotion in a copy and adopts it
+only after saving successfully. Failure handling retains the prior receipt and
+rollback target, the applied revision and the recovery claim. The
+[rollback regression](../scripts/test_azure_deploy.py) now injects failures
+before receipt persistence and after persistence with a lost response, then
+performs exact-claim recovery and retries the same target successfully.
+Both failure cases reproduced the old history corruption before the fix.
+
+The success report also runs outside mutation error handling, after receipt
+persistence and claim release. A focused broken-output regression reproduced
+the related case where reporting could poison an already committed deployment;
+reporting failure now leaves its verified state healthy and claim released.
+The [runbook](AZURE.md#rollback-and-interrupted-deployment-recovery) documents
+these boundaries. No live resources, webhook, activation flags, worker authority
+or merge policy changed. Live rollback acceptance remains pending.
+
+Validation passed: Ruff/format and 76 script tests (one unrelated optional
+frontend-image test skipped). Both receipt-failure cases and the broken-output
+regression failed before the fix and pass afterward; the receipt cases also
+complete inspected recovery and successful retry of the original target.
+
+## 2026-12-23: Restore verified configuration after inspected recovery
+
+The [next PR review](https://github.com/jplane/aw-test/pull/99#discussion_r5039007111)
+found a second configuration-only recovery edge case. After traffic switched
+to a differently configured revision and public smoke failed, inspected claim
+recovery followed by a request for the old configuration could take the
+unchanged-image/source shortcut. That cleared the health error and could
+deactivate the original revision without restoring its configuration, while
+the verified receipt still named that original revision.
+
+The shortcut now requires every traffic-selected revision name to match its
+stored verified receipt, in addition to the existing fingerprint and live
+provenance checks. Different or missing revision receipts take the full
+staging path. The [regressions](../scripts/test_azure_deploy.py) reproduce the
+failed configuration-only rollout, exact-claim recovery and restoration of the
+requested configuration with matching ready/routed/verified revision names.
+They retain the error until smoke succeeds, verify cleanup selects the restored
+revision, cover missing receipt metadata and preserve the true unchanged fast
+path. Both new regressions failed before the fix.
+
+The [runbook](AZURE.md) documents this recovery behavior. No live resources,
+webhook, activation flags, worker authority or merge policy changed. Live
+configuration-only recovery and the previously recorded scale-to-zero rollout
+acceptance remain pending trusted-main publication and manual deployment.
+
+Validation passed: Ruff/format and 75 script tests (one unrelated optional
+frontend-image test skipped), including the unchanged-release, inspected
+recovery, rollback-retry and failed-initial-save regressions.
+
+## 2026-12-23: Correct metrics query access and preserve failed-save history
+
+The [latest PR review](https://github.com/jplane/aw-test/pull/99#discussion_r5038751207)
+identified an Azure metrics permission gap, not a local Prometheus dependency.
+Dashboard and validation now receive Monitoring Data Reader at the Azure Monitor
+workspace scope. Its metrics data action is absent from Monitoring Reader.
+New assignment names avoid an unsupported in-place role change. The
+[runbook](AZURE.md#initial-operator-setup) describes foundation reapplication,
+managed-identity query validation and scoped cleanup of legacy assignments;
+the existing live assignments have not been changed by this patch.
+
+The requested rubber-duck review also found that a failed initial state save
+could persist unapplied history edits during claim release, losing the real
+rollback target without changing Azure. The controller now stages those edits
+in a copy and adopts it only after saving successfully. The
+[regression](../scripts/test_azure_deploy.py) covers forward and rollback
+requests, failures before persistence and lost responses after persistence,
+preserving history, watermark, rollback hold and an existing health error.
+It also verifies the real previous release remains eligible for rollback and
+no deployment or migration begins.
+
+The [acceptance gate](AZURE.md#acceptance-activation-and-webhook-cutover) now
+explicitly requires a subsequent manual app rollout to check the scale-to-zero
+frontend candidate while traffic remains on its predecessor. This Azure behavior
+is unverified, not a confirmed defect. Readiness remains strict; no replica
+minimum, deployment activation, live resources, webhook or merge policy changed.
+Runtime-identity metrics access and live rollout acceptance remain pending.
+
+Validation passed: Ruff/format, 73 script tests (one unrelated optional
+frontend-image test skipped), and compilation of the platform and subscription
+templates. The compiled assignment was checked for the data-reader role,
+workspace scope and new name seed. All four save-failure subcases failed before
+the controller fix and pass afterward.
+
+## 2026-12-23: Keep rollback cleanup failures recoverable
+
+The [latest review](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6486894337)
+identified a remaining recovery edge case: required revision cleanup ran after
+the restored release and rotated history were saved. If cleanup failed,
+`last_error` blocked live smoke while the restored release was skipped as older
+on normal deployment and rejected as the rollback target. Required cleanup now
+precedes final receipt/history promotion. Its failure preserves the requested
+target and prior verified receipt, with `applied` still describing the staged
+release and the operation claim retained for inspected recovery.
+
+The [rollout regression](../scripts/test_azure_deploy.py) now exercises cleanup
+failure in addition to deployment, readiness and public-smoke failures. Recovery
+observes the restored serving revision when traffic already switched, then
+retries the same rollback target and verifies receipt/history promotion, error
+clearing, watermark preservation and the automatic rollback hold.
+
+The review also identified missing tests, not a reproduced authentication
+bypass. Persistent controller tests now accept both supported authentication
+actions and reject all eight policy-check failures before public ingress can
+be enabled. They verify the initial template stays internal and rejected
+policies never proceed to readiness, public smoke or release verification.
+Production authentication requirements are unchanged.
+
+Validation passed: Ruff/format, 72 script tests (one optional frontend-image
+test skipped), 72 dashboard Python tests and 60 dashboard Node tests. These
+deterministic regressions do not replace pending live Azure rollback and
+interactive sign-in acceptance. No live resources, webhook, deployment
+activation, worker authority or merge policy were changed.
+
+## 2026-12-23: Preserve rollback retries and safe dashboard navigation
+
+The next [PR #99 review](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6486633906)
+found five more warranted issues. The earlier recovery fix saved the current
+release before every mutation, inadvertently replacing an explicit rollback's
+requested target before that rollback succeeded. Now forward rollout still
+saves its recovery target first, but
+[rollback](https://github.com/jplane/aw-test/pull/99#discussion_r5038348278)
+retains its requested target until verification, then rotates `previous`.
+Regressions inject deployment, readiness and public-smoke failures and exercise
+claim recovery followed by retry of the same target.
+
+[Traffic verification](https://github.com/jplane/aw-test/pull/99#discussion_r5038348338)
+now requires the selected revision name to match the ready candidate before
+recording verification or deactivating revisions. Image/source matching alone
+could accept an old revision during a configuration-only rollout.
+[Rejected preflight requests](https://github.com/jplane/aw-test/pull/99#discussion_r5038348450)
+no longer manufacture recovery-blocking deployment errors; genuine mutation
+errors remain blocking and are not cleared by a later invalid request.
+
+The [foundation prefix limit](https://github.com/jplane/aw-test/pull/99#discussion_r5038348393)
+is now 15 characters at both subscription and platform entry points, keeping
+the existing generated vault name within 24 characters without renaming live
+resources. Bicep compilation accepts the 15-character boundary and rejects
+16 with `BCP332`. The
+[navigation fix](https://github.com/jplane/aw-test/pull/99#discussion_r5038348499)
+allows cross-site top-level `GET /` document navigation, such as a GitHub link
+or Entra return, while retaining tenant authentication, Host/Origin checks and
+cross-site API, subresource, iframe and unsafe-request rejection. The retained
+local-relay comment is already covered by the preceding fix and passing tests.
+
+Validation passed: 70 script tests (one optional frontend-image test skipped),
+72 dashboard Python tests, 60 dashboard Node tests, Ruff/format, changed Bicep
+compilation and prefix boundary compilation. A rebuilt dashboard image passed
+document-navigation and rejection probes with a simulated platform principal.
+These checks do not replace interactive Azure sign-in or live rollback
+acceptance, which remain pending. No live infrastructure, webhook, deployment
+activation, worker authority or merge policy was changed.
+
+## 2026-12-23: Harden Azure handoff after PR review
+
+All six Copilot findings on [PR #99](https://github.com/jplane/aw-test/pull/99)
+were warranted. A failed public smoke could leave traffic on an unverified
+candidate without preserving the last verified release as an eligible rollback
+target. The controller now saves that target before mutation, and explicit
+rollback re-stages it instead of mistaking stale `verified` metadata for
+unchanged running inputs. The
+[recovery regression](https://github.com/jplane/aw-test/pull/99#discussion_r5038041554)
+exercises failed smoke, exact-claim recovery and restoration while retaining the
+publication watermark and automatic rollback hold.
+
+The [reuse finding](https://github.com/jplane/aw-test/pull/99#discussion_r5038041630)
+exposed a first-publication/expired-artifact dead end. Missing or ineligible
+prior receipts now disable optional image reuse and rebuild all four images;
+deployment receipt validation remains strict. The
+[bootstrap](https://github.com/jplane/aw-test/pull/99#discussion_r5038041672)
+and [telemetry](https://github.com/jplane/aw-test/pull/99#discussion_r5038041726)
+temporary Job cleanup scopes now include ARM deployment failures, not just
+execution failures. Persistent migration Jobs retain their existing lifecycle.
+
+The [database finding](https://github.com/jplane/aw-test/pull/99#discussion_r5038041787)
+identified observable intermediate runtime access to migration metadata during
+bootstrap reruns. Application-database grants and revokes now run in one
+transaction. A real disposable PostgreSQL regression reads privileges through
+a separate connection during an injected failure and after rollback; neither
+read sees the temporary grant. The
+[dashboard finding](https://github.com/jplane/aw-test/pull/99#discussion_r5038041841)
+identified lost local relay settings in the ASGI transition. Compose now opts
+into the existing bounded read-only reader, and snapshot/Observe refreshes read
+fresh status independently of the GitHub cache. Plain preview stays disabled
+by default; Azure status remains authoritative without local fallback.
+
+Validation passed: 59 backend tests with 95.77% coverage, backend Ruff/format and
+Alembic checks, 67 script tests (one optional frontend-image test skipped),
+70 dashboard Python tests, 60 dashboard Node tests, cloud Ruff/format and Compose
+configuration. The rebuilt dashboard image reached the allowlisted local relay
+endpoint on an isolated network; an absent tunnel stayed unknown rather than
+healthy, and Host/no-store protections passed. These are deterministic and
+isolated container/database checks, not new live Azure acceptance. Trusted-main
+publication, actual workload rollout, webhook cutover and legacy retirement
+remain pending; no deployment activation or review/merge authority changed.
+
+## 2026-12-23: Stage Azure deployment and native Observe before Learn
+
+The Learn discussion exposed an operational dependency: exporting local
+telemetry and manually starting a learner would add friction. Move application,
+database, dashboard and relay hosting to Azure first, retaining their distinct
+release/state lifecycles. Learn and issue creation remain deferred. The
+[Azure runbook](AZURE.md) records setup, authority, activation, rollback,
+recovery and the live acceptance gate.
+
+The development foundation is provisioned in `centralus`: the subscription
+rejected PostgreSQL provisioning in the initially preferred regions. An
+operator GHCR push failed for lack of package-write scope. A temporary empty
+ACR was provisioned, then removed after choosing the existing GHCR publisher
+as the sole registry. No token scope or PR publication trust was broadened.
+Runtime images must come through reviewed, exact-commit CI-gated `main`.
+
+The [component controller](../scripts/azure_deploy.py) stages revisions, keeps
+previous traffic during health checks, and records desired/applied/verified
+state in isolated per-component Tables. Readiness is polled because Azure
+provisioning can precede healthy replicas. Rollback restores only a recorded
+component release/configuration; app rollback requires schema compatibility
+and never downgrades the database. Interrupted mutations retain a claim until
+explicit inspected recovery. The [publisher](../scripts/publish_release.py)
+now saves a per-attempt immutable manifest receipt so deployment/rollback
+cannot silently follow a moved source-SHA tag. Main-only OIDC environments
+and scoped identities are configured, but automatic deployment is disabled.
+
+The [hosted dashboard](../src/factory/dashboard/hosted.py) uses ASGI behind
+mandatory tenant Entra ingress. Its credentials remain server-side and separate
+from relay dispatch. Deploy reads actual traffic-selected Azure revisions,
+not publication success. The [Table queue](../src/factory/relay/table_queue.py)
+uses atomic deduplication/capacity changes, fenced claims and durable retries;
+cloud mode has no public status or retry endpoint. The independent review
+App, designated-owner approval rules, worker scope and human merge decision
+are unchanged. New infrastructure, helpers and regression paths remain
+maintainer-owned.
+
+Native Azure ingestion required correcting the actual OTLP stream URL names,
+native histogram window queries, dotted labels and resource/environment field
+handling. The app now emits one sanitized delta/exponential OTLP metric path;
+no vendor exporter or alternate local emitter was introduced. Cold credential
+acquisition initially consumed a source deadline; the
+[adapter regression](../src/factory/dashboard/test_azure_observe.py) now covers
+that budget. A temporary validation Job cleanup failed once, was completed
+explicitly, and the next all-signal run verified cleanup before recording
+success. The [verification record](AZURE.md#verification-record) identifies
+30 spans, 30 logs, 30 correlated pairs and 30 metric observations from the
+isolated native run, plus a real disposable Azure Table contract. These do not
+prove the new application is deployed.
+
+The native metric change also broke the retained local-store smoke. A
+temporary [legacy Collector bridge](../src/factory/observability/collector.yaml)
+converts/accumulates histograms without changing the cloud pipeline. Its full
+correlation, persistence and outage-recovery smoke now passes; do not remove a
+failing CI gate to claim migration success. Disposable PostgreSQL tests caught
+missing migration database-CREATE authority before schema transfer; the
+[database regression](../src/app/backend/tests/test_database_identity.py) uses
+a non-superuser owner and verifies DML/DDL separation and metadata protection.
+
+Deterministic deployment/receipt, dashboard, relay and protected factory-gate
+tests pass, as do Bicep compilation, workflow lint, image builds and isolated
+runtime probes. Backend coverage remains above its existing floor. The
+[Nginx container contract](../scripts/test_release.py) also verifies escaped
+public-only runtime settings, popup delivery, consistent headers and cache
+policy; Dashboard CI runs it against the actual built frontend. The
+[read-only live smoke](../.github/workflows/azure-smoke.yml) checks accepted
+receipts, ingress, fresh relay status and correlated application ingestion
+without writing app data or dispatching reviews; its automatic activation is
+also disabled.
+
+Still pending: new trusted-main publication and actual component deployment,
+Azure database bootstrap/migrations, interactive Entra acceptance, hosted app
+Observe, independent live rollout/rollback, signed webhook cutover and a real
+current-head owner-approval refresh. The existing webhook remains unchanged.
+Only after that gate succeeds should local stores/adapters, SQLite relay and
+tunnels be retired, preserving local app/PostgreSQL and one loopback preview.
+
 ## 2026-12-23: Separate local relay lifecycle
 
 The dashboard and review relay previously shared a network namespace, so

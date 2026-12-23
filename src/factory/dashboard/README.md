@@ -1,22 +1,41 @@
 # Factory dashboard
 
-A local, read-only view of `jplane/aw-test` automation. It shows a graphical
+A read-only view of `jplane/aw-test` automation. It shows a graphical
 factory flow, recent workflow runs, triggers from the local checkout, and
-issues, PRs and runs that may need attention. Its optional Observe view shows
-local backend runtime telemetry. It does not start workflows,
-approve changes, modify GitHub, or require any third-party packages.
+issues, PRs and runs that may need attention. Hosted Observe reads native Azure
+telemetry; Deploy separates traffic-selected Azure revisions from publication
+history. It does not start workflows, approve changes or modify GitHub.
+
+The [Azure runbook](../../../docs/AZURE.md) covers tenant-protected hosting,
+managed-identity reads and independent deployments. The cloud foundation is
+verified, but the new dashboard and application cutover remain pending.
+Authenticated top-level document navigation can arrive from GitHub or Entra.
+Cross-site API, subresource, iframe and unsafe requests remain rejected; Host,
+Origin and tenant checks still apply to document navigation.
 
 ## Run
 
-Requires Python 3.10 or later:
+For the supported loopback ASGI preview, use Python 3.13 and locked dependencies:
 
 ```sh
-python3 src/factory/dashboard/server.py
+uv sync --project src/factory --locked
+uv run --project src/factory --locked uvicorn hosted:create_app --factory \
+  --app-dir src/factory/dashboard --host 127.0.0.1 --port 8765 --no-access-log
 ```
 
-Open <http://127.0.0.1:8765>. Use `--port 8766` to choose another port.
-The server binds only to `127.0.0.1`; it is not a shared or production server.
-Stop it with Ctrl+C.
+Open <http://127.0.0.1:8765>. Stop it with Ctrl+C. Leave cloud environment
+variables unset for preview: Azure Observe, deployment and relay integrations
+are then disabled rather than acquiring credentials. Preview does not provide
+an authentication boundary; bind only to loopback.
+
+The older `python3 src/factory/dashboard/server.py` path, its configurable
+ports, legacy Observe flags and local launcher remain only during cutover.
+Local relay/tunnel reads also remain available to ASGI during this transition:
+set `DASHBOARD_RELAY_PORT=8768` and `RELAY_TUNNEL_URL` for a separately running
+relay. The retained Compose profile sets the port and allowlisted
+`DASHBOARD_RELAY_HOST=factory-relay` automatically. With these settings unset,
+plain preview keeps relay reads disabled. Hosted Azure status takes precedence
+and never falls back to local relay reads.
 
 For the published container and Compose profile, see
 [local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment).
@@ -56,7 +75,8 @@ In Bash, start the server without placing the token in shell history:
 ```sh
 read -rs -p "GitHub token: " FACTORY_DASHBOARD_GITHUB_TOKEN; echo
 export FACTORY_DASHBOARD_GITHUB_TOKEN
-python3 src/factory/dashboard/server.py
+uv run --project src/factory --locked uvicorn hosted:create_app --factory \
+  --app-dir src/factory/dashboard --host 127.0.0.1 --port 8765 --no-access-log
 unset FACTORY_DASHBOARD_GITHUB_TOKEN
 ```
 

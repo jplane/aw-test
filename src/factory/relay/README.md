@@ -1,4 +1,4 @@
-# Local review relay
+# Review relay
 
 A deterministic event gateway beside the read-only factory dashboard. It verifies
 GitHub webhook signatures, ignores bot/non-owner reviews, persists owner review
@@ -6,7 +6,33 @@ notifications, and requests `Factory Review Gate` on trusted `main`. It never
 approves, merges, publishes checks itself, or runs PR code. Agents cannot edit
 this directory under the worker's existing allowlist.
 
-## Configure and run
+## Azure hosting and transition
+
+The [Azure runbook](../../../docs/AZURE.md) describes the Container App,
+separate Key Vault credentials, Table-backed durable queue and explicit webhook
+cutover. The new cloud runtime is implemented but not yet deployed or accepted;
+the existing local webhook remains unchanged.
+
+Cloud mode uses `RELAY_TABLE_ENDPOINT` and the relay managed identity. Atomic
+deduplication/capacity updates, expiring fenced claims and conditional completion
+allow restart/revision overlap without relying on a filesystem lock. A separate
+Table heartbeat gives the dashboard sanitized read-only status. No public
+status/history/retry endpoint is started. Delivery acceptance is durable intake,
+not review approval; dispatch remains at least once.
+
+Intake checks the shared metadata ETag before pruning completed rows in the
+same atomic transaction. Overlapping intakes therefore retry stale pruning
+plans instead of failing on rows another replica just removed. Genuine storage
+failures and exhausted contention still return 503 without acknowledging intake.
+
+Keep the SQLite relay and existing tunnel until live cloud validation and
+signed GitHub delivery succeed. Do not copy its SQLite database into Table
+Storage or run destructive queue tests against the live partition. Drain and
+inspect outstanding deliveries, then recover missed events through GitHub
+redelivery or the protected manual gate. The instructions below document the
+transitional local runtime, not a second long-term hosting target.
+
+## Legacy local configuration
 
 Requires Python 3.10+ on Linux or another Unix platform. No Python packages are
 required. From the repository root:

@@ -69,6 +69,18 @@ def main():
     wait_for_manifest(
         reference, digest, run=subprocess.run, clock=time.monotonic, sleep=time.sleep
     )
+    Path("release-receipt.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "source_sha": sha,
+                "manifest_digest": digest,
+                "publication_run_id": int(os.environ["GITHUB_RUN_ID"]),
+                "publication_run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+            }
+        )
+        + "\n"
+    )
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
         summary.write(f"Release manifest: {repository}@{digest}\n")
 

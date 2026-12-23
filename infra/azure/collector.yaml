@@ -1,0 +1,56 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+extensions:
+  azure_auth:
+    use_default: true
+    scopes:
+      - https://monitor.azure.com/.default
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 320
+    spike_limit_mib: 64
+  batch:
+    send_batch_size: 256
+    send_batch_max_size: 512
+    timeout: 2s
+
+exporters:
+  otlp_http/azure:
+    traces_endpoint: ${env:AZURE_TRACES_ENDPOINT}
+    logs_endpoint: ${env:AZURE_LOGS_ENDPOINT}
+    metrics_endpoint: ${env:AZURE_METRICS_ENDPOINT}
+    auth:
+      authenticator: azure_auth
+    timeout: 5s
+    sending_queue:
+      queue_size: 128
+      num_consumers: 2
+    retry_on_failure:
+      max_elapsed_time: 30s
+
+service:
+  extensions: [azure_auth, health_check]
+  telemetry:
+    logs:
+      level: warn
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/azure]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/azure]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/azure]

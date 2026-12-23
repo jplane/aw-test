@@ -23,6 +23,11 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --file "${{ matrix.dockerfile }}" --tag local-image-test .
+      - name: Verify the hosted frontend HTTP contract
+        if: matrix.dockerfile == 'src/app/frontend/Dockerfile'
+        env:
+          AW_TEST_FRONTEND_IMAGE: local-image-test
+        run: python3 -m unittest discover -s scripts -p test_release.py
       - run: docker compose --profile app --profile factory config --quiet
       - run: docker compose -f compose.relay.yaml config --quiet
   factory-policy:
@@ -35,10 +40,27 @@ jobs:
         with:
           node-version-file: src/app/frontend/.node-version
           package-manager-cache: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.11.21"
+          python-version: "3.13"
+      - run: uv sync --project src/factory --locked
+      - name: Lint and format-check cloud control modules
+        shell: bash
+        run: |
+          files=(
+            scripts/azure*.py scripts/release_evidence.py scripts/test_azure*.py
+            scripts/publish_release.py scripts/test_release.py
+            src/factory/dashboard/{azure_observe,hosted,http_reads}.py
+            src/factory/dashboard/{cloud_*,test_azure_observe,test_cloud_*,test_hosted}.py
+            src/factory/relay/{table_queue,queue_errors,test_table_*}.py
+          )
+          uv run --project src/factory --locked ruff check --config src/factory/pyproject.toml "${files[@]}"
+          uv run --project src/factory --locked ruff format --check --config src/factory/pyproject.toml "${files[@]}"
       - run: python3 -m unittest discover -s .github/aw
-      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: uv run --project src/factory --locked python -m unittest discover -s scripts -p 'test_*.py'
       - run: node --test .github/aw/test_factory_review.cjs
-      - run: python3 -m unittest discover -s src/factory/relay
+      - run: uv run --project src/factory --locked python -m unittest discover -s src/factory/relay
       - run: docker build -f src/factory/relay/Dockerfile -t factory-relay:test .
       - run: docker run --rm factory-relay:test --help
   dashboard:
@@ -51,8 +73,24 @@ jobs:
         with:
           node-version-file: src/app/frontend/.node-version
           package-manager-cache: false
-      - run: python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.11.21"
+          python-version: "3.13"
+      - run: uv sync --project src/factory --locked
+      - run: uv run --project src/factory --locked python -m unittest discover -s src/factory/dashboard -p 'test_*.py'
       - run: node --test src/factory/dashboard/test_*.cjs
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Compile Azure infrastructure without cloud credentials
+        run: |
+          for template in infra/azure/*.bicep; do
+            az bicep build --file "$template" --stdout > /dev/null
+          done
   observability:
     runs-on: ubuntu-latest
     defaults:

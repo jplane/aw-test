@@ -264,7 +264,7 @@ test("Observe and Deploy retain separate detail views when switching stages", as
   setFetch(async () => response(telemetry()));
   await stages[6].click();
   stages[5].click();
-  assert.equal(elements["issue-flows-title"].textContent, "Image publication");
+  assert.equal(elements["issue-flows-title"].textContent, "Release and deployment");
   assert.doesNotMatch(elements["issue-flows"].textContent, /HTTP metrics/);
   await stages[6].click();
   assert.match(elements["issue-flows"].textContent, /HTTP metrics/);

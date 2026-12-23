@@ -6,6 +6,7 @@
 /src/app/backend/app/config.py    @jplane
 /src/app/backend/app/project_routes.py @jplane
 /src/app/backend/tests/test_project_access.py @jplane
+/src/app/backend/tests/test_database_identity.py @jplane
 /src/app/frontend/src/main.tsx    @jplane
 /src/app/frontend/src/App.tsx     @jplane
 /src/app/frontend/src/App.test.tsx @jplane
@@ -20,13 +21,17 @@
 /compose.yaml             @jplane
 /compose.relay.yaml       @jplane
 /scripts/                 @jplane
+/infra/                   @jplane
+/src/factory/pyproject.toml @jplane
+/src/factory/uv.lock        @jplane
+/src/app/frontend/nginx.conf @jplane
 
-# The local dashboard handles GitHub data and a server-side credential.
+# The factory dashboard handles GitHub/Azure data and server-side credentials.
 /src/factory/dashboard/       @jplane
 /src/factory/relay/           @jplane
 /.dockerignore           @jplane
 
-# Local observability infrastructure
+# Observability infrastructure (local stores remain until Azure acceptance)
 /src/factory/observability/    @jplane
 
 # Database migrations
