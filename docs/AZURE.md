@@ -281,8 +281,9 @@ separately so a failed save is not inadvertently promoted by the final
 claim/error update, including when the save committed but its response was lost.
 Cleanup and receipt-save failures retain the recovery path to retry the target
 after inspected claim recovery, even when traffic selects the restored release.
-The success report is printed after receipt persistence and claim release;
-an output failure cannot turn a committed deployment into a blocking health error.
+Full-rollout and unchanged-component success reports are printed after state
+persistence and claim release; an output failure cannot turn a committed
+deployment into a blocking health error.
 Use its publication run and attempt, not the current source-SHA tag:
 
 ```sh

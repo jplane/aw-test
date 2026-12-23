@@ -473,7 +473,6 @@ def deploy(
                 "outcome": "unchanged",
             }
             state.pop("last_error", None)
-            print("Component inputs and actual ready revisions are unchanged")
             finished = True
             return
         pending = copy.deepcopy(state)
@@ -624,6 +623,8 @@ def deploy(
                 store.save(state, finish=finished or not mutation_started)
         finally:
             store.close()
+        if finished and state.get("desired", {}).get("outcome") == "unchanged":
+            print("Component inputs and actual ready revisions are unchanged")
     print(
         json.dumps(
             {

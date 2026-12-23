@@ -520,6 +520,31 @@ class RolloutTests(unittest.TestCase):
         self.template.assert_called_once()
         self.assertEqual(self.saved[-1][0]["verified"]["revisions"]["relay"], ready)
 
+    def test_unchanged_output_failure_does_not_retain_a_claim_or_health_error(self):
+        verified = {
+            **self.release,
+            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            "revisions": {"relay": {"name": "old"}},
+        }
+        self.store.acquire.return_value = {
+            "verified": verified,
+            "last_error": "earlier mutation requires recovery",
+        }
+        self.apps.return_value = self.relay_app("old")
+        with (
+            patch("builtins.print", side_effect=BrokenPipeError("closed output")),
+            self.assertRaises(BrokenPipeError),
+        ):
+            deploy.deploy(self.config, self.release, "relay")
+        committed = self.saved[-1][0]
+        self.assertEqual(committed["verified"], verified)
+        self.assertEqual(committed["desired"]["outcome"], "unchanged")
+        self.assertNotIn("last_error", committed)
+        self.assertTrue(self.saved[-1][1]["finish"])
+        self.store.close.assert_called_once()
+        self.template.assert_not_called()
+        self.database.assert_not_called()
+
     def test_failed_public_smoke_preserves_verified_release_and_rollback_restages_it(
         self,
     ):

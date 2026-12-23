@@ -7,6 +7,42 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Retry concurrent pruning and finish unchanged reports safely
+
+The [next review overview](https://github.com/jplane/aw-test/pull/99#pullrequestreview-6487735873)
+raised two failure paths that were reproduced during merge-readiness assessment.
+Concurrent relay intakes could plan to prune the same completed delivery.
+The losing transaction attempted the missing delete before its metadata ETag
+check, producing a non-retried 404, unpersisted intake and HTTP 503. It was not
+falsely acknowledged, but required GitHub redelivery.
+
+The queue now checks the conditional metadata update first within the same
+atomic transaction. A competing writer causes the existing bounded 412 retry
+before pruning. No broader 404 retry or storage-error suppression was added.
+The [queue regression](../src/factory/relay/test_table_queue.py) interleaves two
+real queue instances over a transactional in-memory table and verifies both
+incoming deliveries and their deduplication rows persist with correct bounded
+counts. The double now reports a missing-delete 404 rather than a Python
+dictionary error.
+
+The earlier reporting fix covered full rollouts but not the unchanged shortcut.
+Its success message now also follows state persistence and claim release,
+outside mutation error handling. The
+[broken-output regression](../scripts/test_azure_deploy.py) verifies the
+unchanged path keeps its verified receipt, clears an earlier health error and
+releases the claim without deploying or migrating. Both new regressions failed
+before these fixes.
+
+The [relay guide](../src/factory/relay/README.md) and
+[runbook](AZURE.md#rollback-and-interrupted-deployment-recovery) document the
+behavior. No live resources, webhook, activation flags, worker authority or
+merge policy changed. Live cloud acceptance remains pending.
+
+Validation passed: Ruff/format, 77 script tests and 21 relay tests (one optional
+frontend-image test and one opt-in real Azure Table test skipped), plus relay
+image build and `--help` startup. The temporary image tag was removed. Both new
+regressions failed before the production fixes and pass afterward.
+
 ## 2026-12-23: Commit rollback receipts before adopting promoted history
 
 The [latest review](https://github.com/jplane/aw-test/pull/99#discussion_r5039132763)

@@ -164,10 +164,10 @@ class TableQueue:
                             "id": delivery,
                         },
                     ),
-                    self._update(meta),
                 ]
             )
-            if self._commit(operations):
+            # Check the ETag before pruning rows another writer may have removed.
+            if self._commit([self._update(meta), *operations]):
                 return "queued"
         raise StorageError("Delivery store contention")
 

@@ -20,6 +20,11 @@ Table heartbeat gives the dashboard sanitized read-only status. No public
 status/history/retry endpoint is started. Delivery acceptance is durable intake,
 not review approval; dispatch remains at least once.
 
+Intake checks the shared metadata ETag before pruning completed rows in the
+same atomic transaction. Overlapping intakes therefore retry stale pruning
+plans instead of failing on rows another replica just removed. Genuine storage
+failures and exhausted contention still return 503 without acknowledging intake.
+
 Keep the SQLite relay and existing tunnel until live cloud validation and
 signed GitHub delivery succeed. Do not copy its SQLite database into Table
 Storage or run destructive queue tests against the live partition. Drain and

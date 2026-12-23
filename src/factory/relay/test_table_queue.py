@@ -43,6 +43,10 @@ class MemoryTable:
                 if action == "create":
                     self.create_entity(entity)
                 elif action == "delete":
+                    if key not in self.rows:
+                        error = ResourceNotFoundError()
+                        error.status_code = 404
+                        raise error
                     del self.rows[key]
                 else:
                     if self.rows[key].metadata["etag"] != options[0]["etag"]:
@@ -144,6 +148,37 @@ class TableQueueTests(unittest.TestCase):
         self.assertEqual(
             len([key for key in self.client.rows if key.startswith("digest:")]), 1
         )
+
+    def test_concurrent_pruning_retries_without_losing_either_new_delivery(self):
+        for name in ("first", "second", "third"):
+            self.enqueue(name)
+            row = self.queue.claim()
+            self.queue.finish(name, "accepted", claim=row["claim"])
+        other = TableQueue(self.client, self.status, capacity=2, history=2)
+        submit = self.client.submit_transaction
+        raced = False
+
+        def concurrent_prune(operations):
+            nonlocal raced
+            if not raced:
+                raced = True
+                self.assertEqual(
+                    other.enqueue("winner", "winner", 12, "submitted", "a" * 40),
+                    "queued",
+                )
+            return submit(operations)
+
+        self.client.submit_transaction = concurrent_prune
+        self.assertEqual(self.enqueue("incoming"), "queued")
+        for name in ("winner", "incoming"):
+            row = self.queue._get("delivery:" + name)
+            self.assertEqual(row["status"], "queued")
+            self.assertEqual(self.queue._get("digest:" + name)["id"], name)
+        counts = self.queue.status(True)["counts"]
+        self.assertEqual(counts["queued"], 2)
+        self.assertEqual(counts["accepted"], 2)
+        self.assertIsNone(self.queue._get("delivery:first"))
+        self.assertIsNone(self.queue._get("digest:first"))
 
     def test_status_projection_excludes_dispatch_payload_and_claim_data(self):
         self.enqueue()
