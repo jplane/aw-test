@@ -1,6 +1,8 @@
 import importlib.util
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -199,6 +201,31 @@ class LauncherTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("docker"), "Docker Compose is required")
 class ComposeConfigurationTest(unittest.TestCase):
+    def test_documented_factory_stop_selects_dashboard_and_relay(self):
+        guide = (ROOT / "docs/DEVELOPMENT.md").read_text()
+        commands = re.findall(r"`(docker compose [^`]*\bstop)`", guide)
+        factory_commands = [
+            shlex.split(command)
+            for command in commands
+            if "--profile factory" in command
+        ]
+        self.assertEqual(len(factory_commands), 1)
+
+        with tempfile.TemporaryDirectory() as directory:
+            empty_env = Path(directory) / "empty.env"
+            empty_env.write_text("")
+            command = (
+                factory_commands[0][:2]
+                + ["--env-file", str(empty_env), "-f", str(ROOT / "compose.yaml")]
+                + factory_commands[0][2:-1]
+                + ["config", "--services"]
+            )
+            env = os.environ.copy()
+            env.pop("COMPOSE_PROFILES", None)
+            services = subprocess.check_output(command, cwd=ROOT, env=env, text=True)
+
+        self.assertTrue({"factory-dashboard", "factory-relay"} <= set(services.split()))
+
     def test_relay_port_is_only_published_with_relay_overlay(self):
         def config(*files):
             command = ["docker", "compose"]

@@ -141,9 +141,9 @@ docker compose --profile app exec -T db pg_dump -U enterprise -d enterprise > /p
 Treat backups as sensitive. Test restoration into a separate disposable
 database before relying on it; never restore over a shared database. Roll back
 the release only after confirming schema compatibility, or restore a matching
-backup under an explicit recovery plan. `docker compose --profile app stop` and
-`docker compose --profile factory stop` stop the respective services without
-deleting volumes.
+backup under an explicit recovery plan. `docker compose --profile app stop`
+stops the app and database. To stop the dashboard and optional relay, use
+`docker compose --profile factory --profile relay stop`. Neither deletes volumes.
 
 To include the optional relay, first configure the private local state as
 described in the [relay guide](../src/factory/relay/README.md), then run
