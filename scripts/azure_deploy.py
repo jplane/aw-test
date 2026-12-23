@@ -434,7 +434,16 @@ def deploy(
             authentication(
                 (old or {}).get("configuration", config), current["dashboard"]
             )
-        if old and old["fingerprint"] == desired and not rollback:
+        if (
+            old
+            and old["fingerprint"] == desired
+            and not rollback
+            and all(
+                name in previous
+                and previous[name] == old.get("revisions", {}).get(name, {}).get("name")
+                for name in COMPONENTS[component]
+            )
+        ):
             for name, image_name in COMPONENTS[component].items():
                 revision(
                     config,

@@ -402,6 +402,7 @@ class RolloutTests(unittest.TestCase):
             "verified": {
                 "source_sha": old_source,
                 "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+                "revisions": {"relay": {"name": "old"}},
             }
         }
         self.apps.return_value = {
@@ -428,6 +429,96 @@ class RolloutTests(unittest.TestCase):
         )
         self.assertTrue(self.saved[-1][1]["finish"])
         self.assertEqual(self.saved[-1][0]["watermark"], self.release["source_sha"])
+
+    def test_recovery_restages_verified_configuration_instead_of_accepting_same_image(
+        self,
+    ):
+        original = {
+            **self.release,
+            "configuration": self.config,
+            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            "revisions": {"relay": {"name": "original"}},
+        }
+        changed = copy.deepcopy(self.config)
+        changed["identities"]["relay"]["clientId"] = "rotated"
+        self.store.acquire.return_value = {
+            "verified": copy.deepcopy(original),
+            "watermark": self.release["source_sha"],
+        }
+        self.apps.side_effect = [
+            self.relay_app("original"),
+            self.relay_app("candidate"),
+        ]
+        self.revision.return_value = {"name": "candidate", "fqdn": "relay.example"}
+        with (
+            patch.object(
+                deploy, "public_smoke", side_effect=RuntimeError("public smoke failed")
+            ) as smoke,
+            patch.object(deploy, "deactivate_unrouted") as cleanup,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "public smoke failed"):
+                deploy.deploy(changed, self.release, "relay")
+            failed = self.saved[-1][0]
+            self.assertEqual(failed["verified"], original)
+            self.assertEqual(
+                failed["applied"]["revisions"]["relay"]["name"], "candidate"
+            )
+            self.assertIn("last_error", failed)
+            self.assertFalse(self.saved[-1][1]["finish"])
+            cleanup.assert_not_called()
+
+            failed["operation"] = {"claim": "failed-configuration"}
+            self.store.read.return_value = (Mock(), failed)
+            self.apps.side_effect = None
+            self.apps.return_value = self.relay_app("candidate")
+            deploy.recover(self.config, "relay", "failed-configuration")
+            recovered = self.store.write.call_args.args[1]
+            self.assertNotIn("operation", recovered)
+            self.assertIn("last_error", recovered)
+            self.store.acquire.return_value = copy.deepcopy(recovered)
+            self.apps.side_effect = [
+                self.relay_app("candidate"),
+                self.relay_app("restored"),
+                self.relay_app("restored"),
+            ]
+            ready = {"name": "restored", "fqdn": "relay.example"}
+            self.revision.return_value = ready
+            self.template.reset_mock()
+
+            def public_smoke(*args):
+                self.assertIn("last_error", self.saved[-1][0])
+                self.assertEqual(self.saved[-1][0]["verified"], original)
+
+            smoke.side_effect = public_smoke
+            deploy.deploy(self.config, self.release, "relay")
+            completed = self.saved[-1][0]
+            self.assertEqual(completed["verified"]["revisions"]["relay"], ready)
+            self.assertEqual(completed["verified"]["configuration"], self.config)
+            self.assertNotIn("last_error", completed)
+            self.assertTrue(self.saved[-1][1]["finish"])
+            self.template.assert_called_once()
+            parameters = self.template.call_args.args[-1]
+            self.assertEqual(parameters["configuration"], self.config)
+            self.assertEqual(parameters["previousRevision"], "candidate")
+            cleanup.assert_called_once_with(self.config, "relay", {"relay": ready})
+
+    def test_missing_verified_revision_receipt_does_not_skip_redeployment(self):
+        self.store.acquire.return_value = {
+            "verified": {
+                **self.release,
+                "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            }
+        }
+        self.apps.side_effect = [
+            self.relay_app("serving"),
+            self.relay_app("restored"),
+            self.relay_app("restored"),
+        ]
+        ready = {"name": "restored", "fqdn": "relay.example"}
+        self.revision.return_value = ready
+        deploy.deploy(self.config, self.release, "relay")
+        self.template.assert_called_once()
+        self.assertEqual(self.saved[-1][0]["verified"]["revisions"]["relay"], ready)
 
     def test_failed_public_smoke_preserves_verified_release_and_rollback_restages_it(
         self,

@@ -189,7 +189,12 @@ path; dashboard assets/APIs require authentication.
 Each component's Table record separates `desired`, `applied`, `verified`,
 `previous` and the publication watermark. ETags and an operation claim serialize
 mutations. Behind/diverged releases cannot overwrite newer accepted work.
-Unchanged inputs verify the existing serving revision without restarting it.
+Unchanged inputs verify the existing serving revision without restarting it
+only when every traffic-selected revision name matches the stored verified
+receipt. A missing receipt or different serving revision requires full staging
+and verification, even when image digests and source SHA match. This restores
+the requested configuration after an inspected recovery from a failed
+configuration-only rollout instead of accepting the failed candidate as unchanged.
 Requests rejected before mutation do not create a recovery-blocking error or
 erase one left by an earlier mutation.
 If the initial desired-state save fails before Azure mutation, releasing the

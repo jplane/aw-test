@@ -7,6 +7,35 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Restore verified configuration after inspected recovery
+
+The [next PR review](https://github.com/jplane/aw-test/pull/99#discussion_r5039007111)
+found a second configuration-only recovery edge case. After traffic switched
+to a differently configured revision and public smoke failed, inspected claim
+recovery followed by a request for the old configuration could take the
+unchanged-image/source shortcut. That cleared the health error and could
+deactivate the original revision without restoring its configuration, while
+the verified receipt still named that original revision.
+
+The shortcut now requires every traffic-selected revision name to match its
+stored verified receipt, in addition to the existing fingerprint and live
+provenance checks. Different or missing revision receipts take the full
+staging path. The [regressions](../scripts/test_azure_deploy.py) reproduce the
+failed configuration-only rollout, exact-claim recovery and restoration of the
+requested configuration with matching ready/routed/verified revision names.
+They retain the error until smoke succeeds, verify cleanup selects the restored
+revision, cover missing receipt metadata and preserve the true unchanged fast
+path. Both new regressions failed before the fix.
+
+The [runbook](AZURE.md) documents this recovery behavior. No live resources,
+webhook, activation flags, worker authority or merge policy changed. Live
+configuration-only recovery and the previously recorded scale-to-zero rollout
+acceptance remain pending trusted-main publication and manual deployment.
+
+Validation passed: Ruff/format and 75 script tests (one unrelated optional
+frontend-image test skipped), including the unchanged-release, inspected
+recovery, rollback-retry and failed-initial-save regressions.
+
 ## 2026-12-23: Correct metrics query access and preserve failed-save history
 
 The [latest PR review](https://github.com/jplane/aw-test/pull/99#discussion_r5038751207)
