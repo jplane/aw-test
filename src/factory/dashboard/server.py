@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
+from observe_status import ObserveConfig, read_observe
 from relay_status import read_relay_status
 
 ROOT = Path(__file__).resolve().parent
@@ -322,10 +323,11 @@ def snapshot(github, relay_port=None):
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, github, relay_port=None):
+    def __init__(self, address, github, relay_port=None, observe_config=None):
         super().__init__(address, Handler)
         self.github = github
         self.relay_port = relay_port
+        self.observe_config = observe_config or ObserveConfig()
         self.snapshot_lock = threading.Lock()
 
 
@@ -347,7 +349,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403, "Cross-site request denied")
             return
         request = urlsplit(self.path)
-        if request.path == "/api/snapshot" and not request.query:
+        if request.path == "/api/observe":
+            query = parse_qs(request.query, keep_blank_values=True)
+            if (
+                set(query) - {"window", "trace_id"}
+                or any(len(values) != 1 for values in query.values())
+            ):
+                self.send_error(400, "Invalid Observe query")
+                return
+            try:
+                content = json.dumps(read_observe(
+                    self.server.observe_config,
+                    window=query.get("window", ["15m"])[0],
+                    trace_id=query.get("trace_id", [None])[0],
+                ), allow_nan=False).encode()
+            except ValueError:
+                self.send_error(400, "Invalid Observe query")
+                return
+            self.respond(content, "application/json; charset=utf-8")
+        elif request.path == "/api/snapshot" and not request.query:
             with self.server.snapshot_lock:
                 content = json.dumps(
                     snapshot(self.server.github, self.server.relay_port)
@@ -394,10 +414,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--relay-port", type=int, help="Optional local relay status port")
+    parser.add_argument("--observe-jaeger-port", type=int, help="Local Jaeger query port")
+    parser.add_argument("--observe-prometheus-port", type=int, help="Local Prometheus port")
+    parser.add_argument("--observe-loki-port", type=int, help="Local Loki query port")
+    parser.add_argument("--observe-service", default="enterprise-api")
+    parser.add_argument("--observe-environment", default="development")
     args = parser.parse_args()
+    try:
+        observe_config = ObserveConfig(
+            args.observe_jaeger_port, args.observe_prometheus_port,
+            args.observe_loki_port, args.observe_service, args.observe_environment,
+        )
+    except ValueError as error:
+        parser.error(str(error))
     server = DashboardServer(
         ("127.0.0.1", args.port), GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN")),
         args.relay_port,
+        observe_config,
     )
     print(f"Factory dashboard: http://127.0.0.1:{server.server_port}", flush=True)
     try:

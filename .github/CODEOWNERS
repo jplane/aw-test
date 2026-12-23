@@ -18,6 +18,10 @@
 /src/factory/relay/           @jplane
 /.dockerignore           @jplane
 
+# Local observability infrastructure
+/compose.yaml                 @jplane
+/src/factory/observability/    @jplane
+
 # Database migrations
 /src/app/backend/app/             @jplane
 /src/app/backend/migrations/      @jplane

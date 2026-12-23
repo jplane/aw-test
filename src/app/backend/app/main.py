@@ -12,6 +12,7 @@ from .auth import CurrentIdentity, Identity, TokenVerifier
 from .config import Settings
 from .db import DbSession
 from .project_routes import router
+from .telemetry import Telemetry
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            if app.state.telemetry is not None:
+                app.state.telemetry.shutdown()
             engine.dispose()
 
     app = FastAPI(title="Enterprise API", lifespan=lifespan)
@@ -48,6 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session.execute(text("SELECT 1"))
         except SQLAlchemyError as exc:
             logger.warning("Database readiness probe failed", exc_info=True)
+            if app.state.telemetry is not None:
+                app.state.telemetry.readiness_failed()
             raise HTTPException(503, "Database unavailable") from exc
         return {"status": "ok"}
 
@@ -55,4 +60,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def me(identity: CurrentIdentity) -> Identity:
         return identity
 
+    app.state.telemetry = Telemetry(app, settings) if settings.otel_enabled else None
     return app

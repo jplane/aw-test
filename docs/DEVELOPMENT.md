@@ -68,6 +68,93 @@ while `/api/v1/me` and `/api/v1/projects` require an API access token.
 The Compose credentials are for local development only. `docker compose down`
 stops the database and keeps its data.
 
+## Backend observability
+
+Telemetry is optional and disabled by default. The frontend is not
+instrumented. The backend uses standard OpenTelemetry traces, HTTP request
+metrics, and trace-correlated application logs, exported over OTLP/HTTP
+protobuf to a local Collector.
+
+Start the optional container profile:
+
+```sh
+docker compose --profile observability up -d
+```
+
+Enable telemetry in the backend's `.env`, then restart the backend:
+
+```dotenv
+OTEL_ENABLED=true
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+OTEL_SERVICE_NAME=enterprise-api
+OTEL_DEPLOYMENT_ENVIRONMENT=development
+```
+
+The [example settings](../src/app/backend/.env.example) also cover service
+version, export timeout, and sampling. The supported protocol is
+`http/protobuf`; local sampling defaults to
+`OTEL_TRACES_SAMPLER=parentbased_traceidratio` with
+`OTEL_TRACES_SAMPLER_ARG=1.0`. Sampling affects traces, not request metrics or
+application logs. Outbound export timeouts default to two seconds, with bounded
+batch queues rather than synchronous per-request network export.
+The default Collector intake is `http://127.0.0.1:4318`. This is a base URL;
+the exporters add `/v1/traces`, `/v1/metrics`, and `/v1/logs`.
+The app must remain usable when the Collector or a telemetry store is offline.
+
+Open the factory dashboard with its local store ports:
+
+```sh
+python3 src/factory/dashboard/server.py \
+  --observe-jaeger-port 16686 \
+  --observe-prometheus-port 9090 \
+  --observe-loki-port 3100
+```
+
+Select **Observe** and use the app to generate requests. It displays request
+rate, 5xx error rate, p50/p95 latency, recent request traces, and correlated logs.
+Readiness/liveness probes are excluded from HTTP telemetry. An explicit
+readiness-failure warning is still exported without its exception details.
+Authentication, ownership checks, CORS,
+and database behavior do not change; the telemetry stack does not grant API
+access. Health and telemetry availability are separate signals.
+
+The Collector sends traces to persistent Jaeger/Badger, exposes metrics for
+Prometheus to scrape, and sends logs to Loki's native OTLP endpoint.
+Named Docker volumes preserve all three signals across normal restarts.
+Each store targets 24-hour retention; expiration/compaction is asynchronous,
+and retention does not impose a hard disk quota.
+See the [stack guide](../src/factory/observability/README.md) for ports,
+readiness checks, resource limits, persistence/reset commands and the isolated
+integration smoke check. Never reset the database volume to clear telemetry.
+
+Only sanitized application events and HTTP metadata are exported. No
+authorization headers, cookies, user/tenant identifiers, project contents,
+concrete resource paths, query values, SQL, raw exception messages or stacks
+are intended for export. Do not add them in custom spans, labels, or logs.
+Local console logging remains separate. These loopback services are
+development tooling, not tenant-isolated telemetry access for end users.
+Application log export is explicit and allowlisted: request completion and
+readiness-failure events. Ordinary Python logger calls are not automatically
+exported. Add future safe event templates to the telemetry helper rather than
+attaching an exporter to the root logger.
+
+### Later Azure Monitor / Application Insights integration
+
+Keep application instrumentation and OTLP export independent of the destination.
+Azure supports [native OTLP ingestion through a Collector](https://learn.microsoft.com/en-us/azure/azure-monitor/containers/opentelemetry-protocol-ingestion).
+A later integration must provision the appropriate Azure resources/data
+collection rules, server-side workload identity and role assignments, and
+per-signal ingestion endpoints. Validate supported regions and current
+ingestion capabilities, metric temporality/aggregation, semantic conventions,
+sampling, retention and costs before enabling it. An Application Insights
+connection string is not a generic OTLP endpoint.
+
+Change or fan out the Collector's export pipelines rather than embedding Azure
+credentials or vendor SDKs into the app. Ingestion portability does not imply
+query portability: reading cloud signals into Observe also needs a separate
+server-side Azure query adapter and authorization. None of that Azure
+provisioning or query implementation is enabled by the local setup.
+
 ## Troubleshooting
 
 - **Sign-in fails:** Check that the SPA redirect URI exactly matches
@@ -126,6 +213,18 @@ node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
 ```
+
+The `observability` job in Dashboard CI also runs the isolated container smoke
+test. Locally, after `uv sync --locked` in `src/app/backend/`, run there:
+
+```sh
+uv run --locked python ../../factory/observability/smoke.py
+```
+
+It uses a unique Compose project and dynamically allocated loopback ports, with
+no application database or Entra credentials. It verifies all three signals,
+the live dashboard API, empty-store handling, store restart persistence and
+outage recovery, then removes only its own containers and volumes.
 
 The [worker scope guide](factory/worker-scope.md) defines standard and elevated
 worker-scope draft proposals, maintainer-only responsibilities, and the

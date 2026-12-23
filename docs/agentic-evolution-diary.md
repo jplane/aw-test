@@ -7,6 +7,50 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-22: Add local backend observation without delivery authority
+
+Replace the dashboard's disabled Observe placeholder with an opt-in,
+read-only view of backend traces, HTTP metrics, and correlated application logs.
+The placeholder provided no runtime evidence. Keep instrumentation portable:
+the backend sends standard OTLP to a Collector, which routes to containerized
+Jaeger, Prometheus, and Loki. Jaeger uses persistent embedded Badger rather
+than losing trace history on restart; all three stores target 24-hour retention.
+This is local development observation, not production deployment or an
+automated feedback-to-issue loop.
+
+The [Observe adapter](../src/factory/dashboard/observe_status.py) queries fixed
+local read APIs and returns bounded display fields, independently of GitHub.
+It does not accept OTLP or forward the dashboard's GitHub credential.
+[Focused adapter tests](../src/factory/dashboard/test_observe_status.py) and
+[UI regressions](../src/factory/dashboard/test_feature_observe.cjs) cover
+source failures, stale evidence, filtering and text-only rendering. Existing
+dashboard request-security regressions remain unchanged.
+
+The [isolated container smoke test](../src/factory/observability/smoke.py)
+verified actual backend signal correlation, the live dashboard API, persistence
+across store restarts and outage recovery. It also exposed Jaeger's legacy HTTP
+status attribute and empty-search 404 response; the adapter now normalizes both,
+rather than losing status or treating an empty store as offline.
+[Dashboard CI](../.github/workflows/dashboard-ci.yml) gains an isolated
+observability job; it needs no application/cloud credentials and has no
+deployment or write authority.
+Hosted execution of that new job remains to be verified after push.
+
+Rubber-duck review identified missing infrastructure ownership coverage and an
+exact-limit truncation warning. Add `@jplane` coverage in
+[CODEOWNERS](../.github/CODEOWNERS) for Compose and the observability directory,
+and add 49/50/51-entry regressions for traces and logs so exactly 50 entries no
+longer imply truncation. These ownership rules route review; they do not
+change branch protection or expand coding-worker scope.
+
+Keep frontend instrumentation, Azure provisioning/query adapters, incident
+routing, and automated learning deferred. The
+[development guide](DEVELOPMENT.md#backend-observability) distinguishes Azure
+OTLP ingestion from the separate authorization and query integration needed
+to display cloud data here. No worker scope, workflow
+write authority, or merge policy is expanded by enabling Observe. Production
+and Azure behavior remain unverified.
+
 ## 2026-12-22: Relocate application and factory code
 
 Move application code under `src/app/` and the dashboard and relay under
