@@ -7,12 +7,31 @@ repository root unless a different directory is shown.
 
 - Docker with Compose, [uv](https://docs.astral.sh/uv/) (CI uses 0.11.21), Python
   3.13 (uv can install it), and Node.js 22.12 or newer within Node 22.
-- Access to a Microsoft Entra tenant where you can register applications, for
-  interactive sign-in only. Automated tests use locally generated signing keys.
+- Access to a Microsoft Entra tenant where you can register applications, when
+  using Entra sign-in. Automated tests use locally generated signing keys.
 - Access to `packagefeedproxy.microsoft.io` and its artifact endpoints for
   Python and npm dependencies. In particular, npm's lockfile records tarball
   URLs at `ms-feed-25.pkgs.visualstudio.com`. If hosted runners cannot reach
   the feeds, use an approved runner with access.
+
+## Choose an authentication mode
+
+Entra is the default. For an isolated local environment without Entra, set
+`AUTH_MODE=local` in the root `.env` for container deployment. For separately
+run development servers, set `AUTH_MODE=local` in `src/app/backend/.env` and
+`VITE_AUTH_MODE=local` in `src/app/frontend/.env`. Start with the corresponding
+`.env.example` files if those files do not exist.
+
+Local mode **disables authentication**: every caller uses the same fixed
+development identity and no Entra tokens are requested or verified. Anyone
+able to reach the API can read and modify that identity's data. Use it only on
+an isolated local machine with disposable or non-sensitive data; never expose
+it to a shared network or use it for production. The supplied Compose ports
+bind to loopback, but other local processes can still access them. Use a
+separate database or Compose project from Entra-backed deployments.
+
+Use the same mode for frontend and backend. Any other mode is rejected. In
+Entra mode, configure the registrations below; local mode needs no Entra IDs.
 
 ## Configure Microsoft Entra ID
 
@@ -60,11 +79,12 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173`, sign in, and create, edit, and delete a project.
-If you have a second tenant user with access to the SPA, sign in as that user
-to confirm the first user's projects aren't visible. The API docs are at
-`http://localhost:8000/docs`; `/health/live` and `/health/ready` are public,
-while `/api/v1/me` and `/api/v1/projects` require an API access token.
+Open `http://localhost:5173` and create, edit, and delete a project. In Entra
+mode, sign in first. If you have a second tenant user with access to the SPA,
+sign in as that user to confirm the first user's projects aren't visible. The
+API docs are at `http://localhost:8000/docs`; `/health/live` and `/health/ready` are public,
+while `/api/v1/me` and `/api/v1/projects` require an API access token in Entra
+mode and are unauthenticated in local mode.
 The Compose credentials are for local development only. `docker compose down`
 stops the database and keeps its data.
 
@@ -93,13 +113,15 @@ artifact is reported as unavailable. Until the image packages are public,
 Docker must be authenticated to pull them. The GitHub Actions runner also
 needs access to the package feeds described above.
 
-Copy the root `.env.example` to `.env` if needed and set the four `ENTRA_`
-values using the registrations above. `ENTRA_SPA_CLIENT_ID` is the SPA client ID;
-`ENTRA_API_SCOPE` is `api://<api-client-id>/access_as_user`. These values are
+Copy the root `.env.example` to `.env` if needed. Set `AUTH_MODE=local` for
+isolated development without Entra, or leave `AUTH_MODE=entra` and set the four
+`ENTRA_` values using the registrations above. `ENTRA_SPA_CLIENT_ID` is the SPA
+client ID; `ENTRA_API_SCOPE` is `api://<api-client-id>/access_as_user`. These values are
 public identifiers, not credentials. The frontend receives them at container
 startup; do not put secrets in frontend settings. The existing popup redirect
-URI remains `http://localhost:5173/auth-popup.html`. Entra authentication is
-still required; there is no authentication bypass.
+URI remains `http://localhost:5173/auth-popup.html`. The same `AUTH_MODE`
+configures both containers. Local mode requires images built from a revision
+that includes it; earlier releases still require Entra.
 
 From a checkout whose HEAD has been published:
 

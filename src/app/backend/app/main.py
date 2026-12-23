@@ -29,7 +29,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Enterprise API", lifespan=lifespan)
     app.state.session_factory = sessionmaker(engine, expire_on_commit=False)
-    app.state.verifier = TokenVerifier(settings)
+    app.state.auth_mode = settings.auth_mode
+    app.state.verifier = (
+        TokenVerifier(settings) if settings.auth_mode == "entra" else None
+    )
+    if settings.auth_mode == "local":
+        logger.warning(
+            "Local authentication mode is enabled; API requests are unauthenticated."
+        )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

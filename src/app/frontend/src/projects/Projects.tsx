@@ -6,6 +6,7 @@ const pageSize = 25;
 
 function message(cause: unknown) {
   if (cause instanceof ApiError) {
+    if (cause.status === 401) return 'The API rejected the request. Check the authentication configuration.';
     if (cause.status === 403) return 'Your account does not have permission to access projects.';
     if (cause.status === 404) return 'This project no longer exists.';
     if (cause.status === 422) return 'Check the project name and description and try again.';
@@ -13,12 +14,13 @@ function message(cause: unknown) {
   return 'The request failed. Please try again.';
 }
 
-export function Projects({ api, reconnect, authBusy, interactionRequired, sessionRevision }: {
+export function Projects({ api, reconnect, authBusy, interactionRequired, sessionRevision, allowReconnect = true }: {
   api: ReturnType<typeof projectsApi>;
   reconnect: () => Promise<void>;
   authBusy: boolean;
   interactionRequired: (cause: unknown) => boolean;
   sessionRevision: number;
+  allowReconnect?: boolean;
 }) {
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
@@ -93,7 +95,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
   const currentWriteError = writeError?.sessionRevision === sessionRevision ? writeError : undefined;
   const visibleCount = Math.min(projects.length, pageSize);
   const error = currentWriteError ?? loadError;
-  const expired = error && (
+  const expired = allowReconnect && error && (
     (error.cause instanceof ApiError && error.cause.status === 401)
     || interactionRequired(error.cause)
   );

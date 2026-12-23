@@ -3,6 +3,8 @@
 Sign in with Microsoft Entra ID to create, view, edit, and delete your own
 projects. The React frontend calls a FastAPI API backed by PostgreSQL. The app
 uses a single Entra tenant, but users cannot see one another's projects.
+For isolated development, an explicit local mode disables authentication and
+uses one fixed development identity.
 
 [Development guide](docs/DEVELOPMENT.md) · [Local container deployment](docs/DEVELOPMENT.md#local-container-deployment) · [Software factory roadmap](docs/factory/ROADMAP.md)
 · [Local factory dashboard](src/factory/dashboard/README.md)

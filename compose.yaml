@@ -33,6 +33,7 @@ services:
     image: ${APP_BACKEND_IMAGE:-ghcr.io/jplane/aw-test-app-backend:unconfigured}
     environment:
       DATABASE_URL: postgresql+psycopg://enterprise:local-dev-only@db:5432/enterprise
+      AUTH_MODE: ${AUTH_MODE:-entra}
       ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
       ENTRA_API_CLIENT_ID: ${ENTRA_API_CLIENT_ID:-}
       CORS_ORIGINS: '["http://localhost:5173"]'
@@ -52,6 +53,7 @@ services:
     image: ${APP_FRONTEND_IMAGE:-ghcr.io/jplane/aw-test-app-frontend:unconfigured}
     environment:
       VITE_API_URL: http://localhost:8000
+      VITE_AUTH_MODE: ${AUTH_MODE:-entra}
       VITE_ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
       VITE_ENTRA_SPA_CLIENT_ID: ${ENTRA_SPA_CLIENT_ID:-}
       VITE_ENTRA_API_SCOPE: ${ENTRA_API_SCOPE:-}
