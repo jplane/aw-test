@@ -58,12 +58,7 @@ jobs:
           RELEASE_GATE_TIMEOUT: "0"
         run: python3 scripts/ci_release_gate.py
       - name: Publish release manifest
+        timeout-minutes: 7
         env:
           RELEASE_SHA: ${{ github.sha }}
-        run: |
-          oras push "ghcr.io/jplane/aw-test-release:$RELEASE_SHA" \
-            --artifact-type application/vnd.aw-test.release.v1+json \
-            release.json:application/vnd.aw-test.release.v1+json
-          digest="$(oras resolve "ghcr.io/jplane/aw-test-release:$RELEASE_SHA")"
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'Release manifest: ghcr.io/jplane/aw-test-release@%s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 scripts/publish_release.py
