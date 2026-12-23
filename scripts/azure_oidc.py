@@ -12,7 +12,13 @@ REPOSITORY = "jplane/aw-test"
 
 
 def github(method, path, body=None, allow_missing=False):
-    command = ["gh", "api", "--method", method, f"repos/{REPOSITORY}/{path}"]
+    command = [
+        "gh",
+        "api",
+        "--method",
+        method,
+        f"repos/{REPOSITORY}/{path}".rstrip("/"),
+    ]
     if body is not None:
         command.extend(["--input", "-"])
     result = subprocess.run(
@@ -80,10 +86,31 @@ def variable(environment, name, value):
         github("PATCH", path + "/" + name, {"name": name, "value": value})
 
 
+def subject_prefix():
+    settings = github("GET", "actions/oidc/customization/sub")
+    immutable = settings.get("use_immutable_subject", False)
+    if settings.get("use_default") is not True or type(immutable) is not bool:
+        raise ValueError("Deployment federation requires the default GitHub subject")
+    prefix = f"repo:{REPOSITORY}"
+    if immutable:
+        repository = github("GET", "")
+        owner_id = repository.get("owner", {}).get("id")
+        repository_id = repository.get("id")
+        if repository.get("full_name") != REPOSITORY or any(
+            type(value) is not int or value <= 0 for value in (owner_id, repository_id)
+        ):
+            raise ValueError("Unexpected repository identity for OIDC federation")
+        owner, name = REPOSITORY.split("/")
+        prefix = f"repo:{owner}@{owner_id}/{name}@{repository_id}"
+    if settings.get("sub_claim_prefix", prefix) != prefix:
+        raise ValueError("GitHub subject prefix differs from the fixed repository")
+    return prefix
+
+
 def federate(config, environment, identity):
     federation = {
         "issuer": "https://token.actions.githubusercontent.com",
-        "subject": f"repo:{REPOSITORY}:environment:{environment}",
+        "subject": f"{subject_prefix()}:environment:{environment}",
         "audiences": ["api://AzureADTokenExchange"],
     }
     existing = az(

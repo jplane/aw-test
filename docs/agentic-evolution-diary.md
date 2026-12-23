@@ -7,6 +7,52 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Correct live database trust and immutable OIDC subjects
+
+After [the Azure implementation merged](https://github.com/jplane/aw-test/pull/99),
+strict release inspection verified the first receipt-bearing main publication
+`51457648903`, attempt 1. Scoped platform validation/application succeeded,
+including the corrected metrics data-reader roles. Live acceptance then
+identified two failures that deterministic database and inactive workflow runs
+had not exercised.
+
+The database bootstrap Job failed certificate verification. The published
+backend's bundled libpq/OpenSSL used a different default CA directory than
+Python/Debian and loaded zero trusted roots. The backend image now points
+`SSL_CERT_FILE` at Debian's system bundle, retaining `verify-full` hostname and
+certificate checks and `sslrootcert=system`. A real-image regression fails on
+the published image and passes on the corrected build. The backend image CI
+job now runs that trust-loading contract rather than relying on Python's SSL
+configuration or mocked database credentials.
+
+The first [dashboard](https://github.com/jplane/aw-test/actions/runs/51465545040/attempts/1)
+and [relay](https://github.com/jplane/aw-test/actions/runs/51465550033/attempts/1)
+deployments passed publication checks but failed Azure login. GitHub emitted
+immutable, owner/repository-ID-bound subjects while the provisioned credentials
+used the older name-only format. Setup now verifies the repository's default
+subject mode and IDs and constructs the matching exact environment subject.
+Custom/inconsistent settings fail closed; existing credential drift still
+requires explicit operator migration. New regressions cover both default
+formats, invalid identity/subject metadata and refusal to rewrite legacy trust.
+
+The four existing Azure federation records were explicitly migrated to the
+verified ID-bound subjects after checking their issuer, audience and main-only
+environment policies. No alternate trust subjects, PR federation, grants or
+activation flags were added. Dashboard/relay deployment retries succeeded,
+with running ready revisions, anonymous dashboard rejection and relay health
+HTTP 200. This is separate from interactive and application acceptance.
+The [runbook](AZURE.md) documents the CA and
+federation requirements. The corrected backend still needs reviewed-main
+publication and successful bootstrap/application rollout; interactive sign-in,
+application telemetry, webhook cutover, subsequent changed frontend readiness
+and independent rollback remain unverified. Legacy paths remain available.
+
+Validation passed: Ruff/format, 84 script tests including the actual backend
+image trust contract (one unrelated optional frontend-image test skipped),
+and 59 backend tests at 95.77% coverage with disposable PostgreSQL, Alembic
+upgrade/check and backend lint/format, plus actionlint/ShellCheck. The new trust
+and subject regressions reproduced the failures before the fixes.
+
 ## 2026-12-23: Order same-source publication generations
 
 The [next review](https://github.com/jplane/aw-test/pull/99#discussion_r5039436691)

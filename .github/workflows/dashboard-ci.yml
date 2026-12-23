@@ -28,6 +28,11 @@ jobs:
         env:
           AW_TEST_FRONTEND_IMAGE: local-image-test
         run: python3 -m unittest discover -s scripts -p test_release.py
+      - name: Verify the backend libpq system trust store
+        if: matrix.dockerfile == 'src/app/backend/Dockerfile'
+        env:
+          AW_TEST_BACKEND_IMAGE: local-image-test
+        run: python3 -m unittest discover -s scripts -p test_release.py
       - run: docker compose --profile app --profile factory config --quiet
       - run: docker compose -f compose.relay.yaml config --quiet
   factory-policy:

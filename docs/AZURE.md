@@ -6,10 +6,12 @@ not part of this deployment.
 
 **Cutover status:** the shared foundation and internal Collector have been
 provisioned in `centralus`. Isolated native telemetry and Azure Table contracts
-have passed. The new application, dashboard and relay have **not** been deployed
-or accepted end to end. Automatic deployment and periodic validation remain
-disabled. The existing review webhook is unchanged. Retain the local factory
-and observability paths until the live acceptance gate below passes.
+have passed. Dashboard and relay passed their first manual deployment and
+revision/smoke checks. Application bootstrap is blocked pending publication of
+the backend CA-trust correction; interactive and end-to-end acceptance remain
+pending. Automatic deployment and periodic validation remain disabled. The
+existing review webhook is unchanged. Retain the local factory and
+observability paths until the live acceptance gate below passes.
 
 ## Boundaries and authority
 
@@ -33,6 +35,11 @@ access to Alembic metadata is revoked after each migration. The administrative
 bootstrap identity runs only in an explicit in-network Job; it is not assignable
 by the application deployer. Database access uses a fresh Entra token for each
 new physical SQLAlchemy connection and verifies the TLS server hostname.
+The backend image sets `SSL_CERT_FILE` to Debian's system CA bundle so the
+bundled libpq/OpenSSL can load trusted roots with `sslrootcert=system`.
+Python's own default trust paths do not configure libpq's separate OpenSSL
+build. The container contract checks that libpq actually loads certificate
+authorities; do not replace full verification with `require` or disable TLS.
 
 Dashboard and relay secrets are separate Key Vault references. Dashboard
 credentials have GitHub read access only; the relay token can dispatch the
@@ -135,6 +142,22 @@ their own deployment-state table. The validation identity has read-only rights,
 not Job, migration, bootstrap, delivery-write or deployment authority.
 Public configuration is stored in environment variables. Activation variables
 are initialized to `false` only if absent.
+
+The helper reads the repository's default OIDC subject settings. When immutable
+subjects are enabled, it verifies the repository/owner IDs and uses
+`repo:jplane@3279259/aw-test@1497104379:environment:<environment>`, rather than the
+legacy `repo:jplane/aw-test:environment:<environment>`. It rejects custom or
+inconsistent subject settings before creating federation. Existing credentials
+with different subjects are still rejected, not silently rewritten.
+
+For an existing legacy installation, inspect the default subject settings with
+`gh api repos/jplane/aw-test/actions/oidc/customization/sub` and confirm all four
+environment policies still allow only the `main` branch. Explicitly migrate
+each existing `github-main-environment` credential's subject to the verified
+ID-bound prefix and its own environment, keeping its issuer and audience
+unchanged. Do not add a second, broader credential or disable immutable GitHub
+subjects to make login succeed. Then rerun the identity setup check and manual
+deployment. The setup helper does not perform this trust migration implicitly.
 
 ## Publication and first deployment
 

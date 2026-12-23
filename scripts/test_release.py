@@ -27,6 +27,48 @@ publisher = load("publish_release", "scripts/publish_release.py")
 registry = load("release_registry_tests", "src/factory/dashboard/release_registry.py")
 
 
+class HostedBackendTests(unittest.TestCase):
+    @unittest.skipUnless(
+        os.getenv("AW_TEST_BACKEND_IMAGE"), "Requires a freshly built backend image"
+    )
+    def test_libpq_loads_system_certificate_authorities(self):
+        subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--entrypoint",
+                "python",
+                os.environ["AW_TEST_BACKEND_IMAGE"],
+                "-c",
+                """
+import ctypes
+import psycopg
+import psycopg_binary.pq
+
+# Test libpq's bundled OpenSSL, not Python's separately configured SSL library.
+crypto = ctypes.CDLL(psycopg_binary.pq.__file__)
+crypto.X509_STORE_new.restype = ctypes.c_void_p
+crypto.X509_STORE_set_default_paths.argtypes = [ctypes.c_void_p]
+crypto.X509_STORE_get0_objects.argtypes = [ctypes.c_void_p]
+crypto.X509_STORE_get0_objects.restype = ctypes.c_void_p
+crypto.OPENSSL_sk_num.argtypes = [ctypes.c_void_p]
+crypto.X509_STORE_free.argtypes = [ctypes.c_void_p]
+store = crypto.X509_STORE_new()
+assert store
+try:
+    assert crypto.X509_STORE_set_default_paths(store) == 1
+    certificates = crypto.OPENSSL_sk_num(crypto.X509_STORE_get0_objects(store))
+    assert certificates > 0, "libpq did not load any system certificate authorities"
+finally:
+    crypto.X509_STORE_free(store)
+""",
+            ],
+            check=True,
+            timeout=30,
+        )
+
+
 class HostedFrontendTests(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("AW_TEST_FRONTEND_IMAGE"), "Requires a freshly built frontend image"
