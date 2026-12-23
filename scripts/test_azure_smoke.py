@@ -5,7 +5,8 @@ from unittest.mock import patch
 import azure_common
 import azure_deploy
 import azure_smoke
-from test_azure_deploy import release
+import azure_validate
+from test_azure_deploy import configuration, release
 
 
 class LiveGateTests(unittest.TestCase):
@@ -81,6 +82,49 @@ class LiveGateTests(unittest.TestCase):
         self.assertEqual(len(deletes), 1)
         self.assertIn("temporary", deletes[0].args)
         self.assertNotIn("unrelated", deletes[0].args)
+
+    def test_partial_bootstrap_deployment_is_cleaned_up_but_migration_job_is_retained(
+        self,
+    ):
+        config = configuration() | {"platformGroup": "platform-group"}
+        for operation in ("bootstrap", "migration"):
+            with (
+                self.subTest(operation=operation),
+                patch.object(
+                    azure_deploy,
+                    "deploy_template",
+                    side_effect=RuntimeError("ARM failed"),
+                ),
+                patch.object(azure_deploy, "delete_job") as cleanup,
+                patch.object(azure_deploy, "az") as azure,
+                self.assertRaises(RuntimeError),
+            ):
+                azure_deploy.database_job(config, self.release, operation)
+            azure.assert_not_called()
+            if operation == "bootstrap":
+                cleanup.assert_called_once_with("platform-group", "prefix-bootstrap")
+            else:
+                cleanup.assert_not_called()
+
+    def test_partial_telemetry_deployment_is_cleaned_up_without_starting_job(self):
+        with (
+            patch.object(azure_validate, "publication", return_value=self.release),
+            patch.object(
+                azure_validate,
+                "deploy_template",
+                side_effect=RuntimeError("ARM failed"),
+            ),
+            patch.object(azure_validate, "delete_job") as cleanup,
+            patch.object(azure_validate, "az") as azure,
+            self.assertRaises(RuntimeError),
+        ):
+            azure_validate.telemetry(
+                {"platformGroup": "platform-group", "prefix": "isolated"}, 123
+            )
+        cleanup.assert_called_once_with(
+            "platform-group", "isolated-telemetry-validation"
+        )
+        azure.assert_not_called()
 
 
 if __name__ == "__main__":

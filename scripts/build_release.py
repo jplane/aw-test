@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 from release_evidence import github, publication, validate_producer
@@ -66,7 +67,17 @@ def reusable_images(sha):
         return {}
     previous = runs[0]
     source = validate_producer(previous, previous["id"])
-    release = publication(previous["id"])
+    try:
+        release = publication(previous["id"])
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+        subprocess.SubprocessError,
+        zipfile.BadZipFile,
+    ):
+        print("Previous release reuse unavailable; rebuilding all images", flush=True)
+        return {}
     if source == sha:
         return release["images"]
     changes = github(f"compare/{source}...{sha}")

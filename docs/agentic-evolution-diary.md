@@ -7,6 +7,49 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Harden Azure handoff after PR review
+
+All six Copilot findings on [PR #99](https://github.com/jplane/aw-test/pull/99)
+were warranted. A failed public smoke could leave traffic on an unverified
+candidate without preserving the last verified release as an eligible rollback
+target. The controller now saves that target before mutation, and explicit
+rollback re-stages it instead of mistaking stale `verified` metadata for
+unchanged running inputs. The
+[recovery regression](https://github.com/jplane/aw-test/pull/99#discussion_r5038041554)
+exercises failed smoke, exact-claim recovery and restoration while retaining the
+publication watermark and automatic rollback hold.
+
+The [reuse finding](https://github.com/jplane/aw-test/pull/99#discussion_r5038041630)
+exposed a first-publication/expired-artifact dead end. Missing or ineligible
+prior receipts now disable optional image reuse and rebuild all four images;
+deployment receipt validation remains strict. The
+[bootstrap](https://github.com/jplane/aw-test/pull/99#discussion_r5038041672)
+and [telemetry](https://github.com/jplane/aw-test/pull/99#discussion_r5038041726)
+temporary Job cleanup scopes now include ARM deployment failures, not just
+execution failures. Persistent migration Jobs retain their existing lifecycle.
+
+The [database finding](https://github.com/jplane/aw-test/pull/99#discussion_r5038041787)
+identified observable intermediate runtime access to migration metadata during
+bootstrap reruns. Application-database grants and revokes now run in one
+transaction. A real disposable PostgreSQL regression reads privileges through
+a separate connection during an injected failure and after rollback; neither
+read sees the temporary grant. The
+[dashboard finding](https://github.com/jplane/aw-test/pull/99#discussion_r5038041841)
+identified lost local relay settings in the ASGI transition. Compose now opts
+into the existing bounded read-only reader, and snapshot/Observe refreshes read
+fresh status independently of the GitHub cache. Plain preview stays disabled
+by default; Azure status remains authoritative without local fallback.
+
+Validation passed: 59 backend tests with 95.77% coverage, backend Ruff/format and
+Alembic checks, 67 script tests (one optional frontend-image test skipped),
+70 dashboard Python tests, 60 dashboard Node tests, cloud Ruff/format and Compose
+configuration. The rebuilt dashboard image reached the allowlisted local relay
+endpoint on an isolated network; an absent tunnel stayed unknown rather than
+healthy, and Host/no-store protections passed. These are deterministic and
+isolated container/database checks, not new live Azure acceptance. Trusted-main
+publication, actual workload rollout, webhook cutover and legacy retirement
+remain pending; no deployment activation or review/merge authority changed.
+
 ## 2026-12-23: Stage Azure deployment and native Observe before Learn
 
 The Learn discussion exposed an operational dependency: exporting local

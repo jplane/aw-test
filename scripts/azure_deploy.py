@@ -306,18 +306,18 @@ def database_job(config, release, operation):
         if operation == "bootstrap"
         else config["componentGroups"]["app"]
     )
-    deploy_template(
-        group,
-        operation,
-        ROOT / "infra/azure/database-job.bicep",
-        {
-            "configuration": config,
-            "image": release["images"]["app-backend"],
-            "operation": operation,
-        },
-    )
     name = config["prefix"] + "-" + operation
     try:
+        deploy_template(
+            group,
+            operation,
+            ROOT / "infra/azure/database-job.bicep",
+            {
+                "configuration": config,
+                "image": release["images"]["app-backend"],
+                "operation": operation,
+            },
+        )
         execution = az("containerapp", "job", "start", "-g", group, "-n", name)
         wait_execution(group, name, execution["name"], timeout=660)
     finally:
@@ -434,7 +434,7 @@ def deploy(
             authentication(
                 (old or {}).get("configuration", config), current["dashboard"]
             )
-        if old and old["fingerprint"] == desired:
+        if old and old["fingerprint"] == desired and not rollback:
             for name, image_name in COMPONENTS[component].items():
                 revision(
                     config,
@@ -477,6 +477,8 @@ def deploy(
             state.pop("rollback_hold", None)
         else:
             state["rollback_hold"] = state.get("watermark")
+        if old and old["fingerprint"] != desired:
+            state["previous"] = old
         store.save(state)
         mutation_started = True
         if component == "app" and not rollback:
@@ -578,8 +580,6 @@ def deploy(
                 release["images"][image_name],
                 release["source_sha"],
             )
-        if old and old["fingerprint"] != desired:
-            state["previous"] = old
         state["verified"] = {
             "source_sha": release["source_sha"],
             "manifest_digest": release["manifest_digest"],

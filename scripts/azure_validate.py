@@ -102,17 +102,17 @@ def telemetry(config, run_id, evidence_file=None):
     validation_id = str(uuid.uuid4())
     group = config["platformGroup"]
     job = config["prefix"] + "-telemetry-validation"
-    deploy_template(
-        group,
-        "telemetry-contract",
-        ROOT / "infra/azure/validation-job.bicep",
-        {
-            "configuration": config,
-            "image": release["images"]["app-backend"],
-            "runId": validation_id,
-        },
-    )
     try:
+        deploy_template(
+            group,
+            "telemetry-contract",
+            ROOT / "infra/azure/validation-job.bicep",
+            {
+                "configuration": config,
+                "image": release["images"]["app-backend"],
+                "runId": validation_id,
+            },
+        )
         result = az("containerapp", "job", "start", "-g", group, "-n", job)
         wait_execution(group, job, result["name"])
         counts = verify_ingestion(config, validation_id)

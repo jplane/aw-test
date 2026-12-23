@@ -138,7 +138,9 @@ registry readback, then uploads `release-receipt-<attempt>` containing the exact
 manifest digest. Deployment validates the fixed repository/workflow/main event,
 successful run **and attempt**, receipt and embedded source SHA before Azure
 login. It pulls manifests/images by digest, never deploying from mutable image
-tags. Receipts expire after 90 days; missing/expired receipts fail closed.
+tags. Receipts expire after 90 days; missing/expired receipts fail closed for
+deployment. Optional publisher image reuse instead falls back to rebuilding
+all four images when the prior release receipt is unavailable or ineligible.
 Older publisher runs without receipts are not eligible for this deployment
 path. Archive accepted deployment receipts for longer-term reviewed recovery.
 
@@ -233,6 +235,8 @@ not cancel an in-flight deployment or stop existing workloads.
 ## Rollback and interrupted deployment recovery
 
 Read the selected component's `previous` receipt in its deployment-state table.
+The controller preserves the last verified release there before a changed
+rollout mutates Azure, including when that rollout later fails public smoke.
 Use its publication run and attempt, not the current source-SHA tag:
 
 ```sh
@@ -266,8 +270,11 @@ uv run --project src/factory --locked python scripts/azure_deploy.py recover \
 
 Recovery refuses a different claim or in-flight Azure deployment, app update or
 database execution. It clears only the operation marker, not traffic, deployment
-history or application state. Then rerun the chosen reviewed deployment and
-verify it. Failed migrations require schema inspection before retry.
+history or application state. Then rerun the chosen reviewed deployment or
+explicitly roll back to the preserved last verified release and verify it.
+Rollback re-stages that release even if it still appears in `verified`: the
+failed rollout may already have changed traffic. Failed migrations require
+schema inspection before retry.
 
 ## Relay recovery and credential rotation
 

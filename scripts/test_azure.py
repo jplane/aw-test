@@ -1,11 +1,13 @@
 import copy
 import io
 import json
+import os
 import unittest
 import zipfile
 from unittest.mock import Mock, patch
 
 import azure_validate
+import build_release
 import release_evidence
 from build_release import unaffected_images
 
@@ -209,6 +211,41 @@ class ImageSelectionTests(unittest.TestCase):
 
     def selected(self, *paths):
         return unaffected_images(self.images, [{"filename": path} for path in paths])
+
+    def test_missing_or_expired_reuse_receipts_rebuild_all_four_images(self):
+        for reason in (
+            "Publication needs exactly one immutable release receipt",
+            "Invalid or expired publication receipt",
+        ):
+            with (
+                self.subTest(reason=reason),
+                patch.dict(
+                    os.environ,
+                    {"RELEASE_REUSE_UNCHANGED": "true", "GITHUB_SHA": "a" * 40},
+                ),
+                patch.object(
+                    build_release,
+                    "github",
+                    return_value={"workflow_runs": [{"id": 123}]},
+                ),
+                patch.object(build_release, "validate_producer", return_value="b" * 40),
+                patch.object(
+                    build_release, "publication", side_effect=ValueError(reason)
+                ),
+                patch.object(build_release.subprocess, "run") as build,
+                patch.object(build_release, "Path") as path,
+            ):
+                path.return_value.__truediv__.return_value.read_text.return_value = (
+                    json.dumps({"containerimage.digest": "sha256:" + "1" * 64})
+                )
+                build_release.main()
+                self.assertEqual(build.call_count, 4)
+                self.assertEqual(
+                    {call.args[0][7] for call in build.call_args_list},
+                    set(build_release.DOCKERFILES.values()),
+                )
+                built = json.loads(path.return_value.write_text.call_args.args[0])
+                self.assertEqual(set(built["images"]), set(self.images))
 
     def test_docs_do_not_rebuild_images_and_app_changes_do_not_rebuild_factory(self):
         self.assertEqual(self.selected("README.md"), self.images)

@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 import pytest
@@ -84,6 +84,73 @@ def test_bootstrap_rejects_shared_runtime_and_migration_authority(
         with pytest.raises(ValueError, match="must be distinct"):
             bootstrap()
         engine.assert_not_called()
+
+
+def test_bootstrap_grants_are_invisible_until_commit_and_roll_back_on_failure(
+    settings, monkeypatch
+):
+    engine = create_database_engine(settings)
+    suffix = uuid4().hex[:12]
+    runtime, migration = "test-runtime-" + suffix, "test-migration-" + suffix
+    quote = engine.dialect.identifier_preparer.quote
+    for kind, name in (("RUNTIME", runtime), ("MIGRATION", migration)):
+        monkeypatch.setenv(f"DATABASE_{kind}_NAME", name)
+        monkeypatch.setenv(f"DATABASE_{kind}_OID", str(uuid4()))
+    with engine.begin() as connection:
+        owner = connection.exec_driver_sql(
+            "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='public'"
+        ).scalar_one()
+        for role in (runtime, migration):
+            connection.exec_driver_sql(f"CREATE ROLE {quote(role)} NOLOGIN")
+        connection.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS public.alembic_version (version_num varchar(32) PRIMARY KEY)"
+        )
+
+    administrator = MagicMock(dialect=engine.dialect, url=engine.url)
+    administrator.connect.return_value.__enter__.return_value.execute.return_value.scalar.return_value = 1
+    observed = []
+
+    def engines(database_settings, **options):
+        if database_settings is settings:
+            return administrator
+        return create_database_engine(settings, **options)
+
+    def metadata_access():
+        with engine.connect() as connection:
+            connection.exec_driver_sql("SET statement_timeout = '5s'")
+            return connection.execute(
+                text(
+                    "SELECT has_table_privilege(:role, 'public.alembic_version', 'SELECT,INSERT,UPDATE,DELETE')"
+                ),
+                {"role": runtime},
+            ).scalar()
+
+    def fail_before_metadata_revoke(connection, runtime_name):
+        observed.append(metadata_access())
+        raise RuntimeError("Injected bootstrap failure")
+
+    try:
+        with (
+            patch("app.bootstrap_database.DatabaseSettings", return_value=settings),
+            patch("app.bootstrap_database.create_database_engine", side_effect=engines),
+            patch(
+                "app.bootstrap_database.revoke_migration_metadata",
+                side_effect=fail_before_metadata_revoke,
+            ),
+            pytest.raises(RuntimeError, match="Injected bootstrap failure"),
+        ):
+            bootstrap()
+        assert observed == [False]
+        assert not metadata_access()
+    finally:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(f"ALTER SCHEMA public OWNER TO {quote(owner)}")
+            connection.exec_driver_sql(
+                f"DROP OWNED BY {quote(runtime)}, {quote(migration)}"
+            )
+            for role in (runtime, migration):
+                connection.exec_driver_sql(f"DROP ROLE {quote(role)}")
+        engine.dispose()
 
 
 def test_runtime_has_application_dml_but_no_schema_or_migration_metadata_access(

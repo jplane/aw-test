@@ -27,7 +27,12 @@ an authentication boundary; bind only to loopback.
 
 The older `python3 src/factory/dashboard/server.py` path, its configurable
 ports, legacy Observe flags and local launcher remain only during cutover.
-The local relay/tunnel instructions below refer to that transitional path.
+Local relay/tunnel reads also remain available to ASGI during this transition:
+set `DASHBOARD_RELAY_PORT=8768` and `RELAY_TUNNEL_URL` for a separately running
+relay. The retained Compose profile sets the port and allowlisted
+`DASHBOARD_RELAY_HOST=factory-relay` automatically. With these settings unset,
+plain preview keeps relay reads disabled. Hosted Azure status takes precedence
+and never falls back to local relay reads.
 
 For the published container and Compose profile, see
 [local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment).

@@ -15,6 +15,7 @@ from azure_observe import AzureObserve
 from cloud_deployments import CloudDeployments
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from relay_status import read_relay_status
 from starlette.concurrency import run_in_threadpool
 
 
@@ -44,6 +45,14 @@ def create_app():
     github = server.GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN"))
     observe = AzureObserve.from_environment()
     deployments = CloudDeployments.from_environment()
+    relay_port = os.getenv("DASHBOARD_RELAY_PORT") if not origin else None
+    relay_port = int(relay_port) if relay_port else None
+    relay_host = os.getenv("DASHBOARD_RELAY_HOST", "127.0.0.1")
+    if relay_port is not None and (
+        not 0 < relay_port <= 65535 or relay_host not in ("127.0.0.1", "factory-relay")
+    ):
+        raise ValueError("Invalid local relay status configuration")
+    relay_tunnel = os.getenv("RELAY_TUNNEL_URL")
     lock = threading.Lock()
     cached = None
     expires = 0.0
@@ -104,6 +113,13 @@ def create_app():
         )
         return response
 
+    def relay():
+        return (
+            status.relay()
+            if status
+            else read_relay_status(relay_port, relay_host, relay_tunnel)
+        )
+
     def snapshot():
         nonlocal cached, expires
         with lock:
@@ -111,8 +127,7 @@ def create_app():
                 cached = server.snapshot(github)
                 expires = time.monotonic() + 60
             value = copy.deepcopy(cached)
-            if status:
-                value["relay"] = status.relay()
+            value["relay"] = relay()
             value["deployments"] = deployments.read()
             return value
 
@@ -137,7 +152,7 @@ def create_app():
                         window=query.get("window", "15m"),
                         trace_id=query.get("trace_id"),
                     )
-                    result["relay"] = status.relay() if status else {"enabled": False}
+                    result["relay"] = relay()
                     return result
 
                 return await run_in_threadpool(evidence)

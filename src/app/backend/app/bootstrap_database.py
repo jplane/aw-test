@@ -92,9 +92,9 @@ def bootstrap():
                 )
             }
         )
-        app_engine = create_database_engine(app_settings, isolation_level="AUTOCOMMIT")
+        app_engine = create_database_engine(app_settings)
         try:
-            with app_engine.connect() as connection:
+            with app_engine.begin() as connection:
                 grant_runtime_access(connection, runtime.name, migration.name)
         finally:
             app_engine.dispose()
