@@ -800,6 +800,10 @@ async function refresh() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     render(await response.json());
   } catch (error) {
+    $("relay-state").textContent = "Relay: Unknown";
+    $("relay-state").setAttribute("title", "Dashboard refresh failed; relay status may be stale.");
+    $("relay-state").setAttribute("aria-label", "Relay: Unknown. Dashboard refresh failed; status may be stale.");
+    $("relay-state").setAttribute("data-state", "unknown");
     $("notice").hidden = false;
     $("notice").classList.add("warning");
     $("notice").textContent = `Refresh failed (${error.message}). ${current ? `Displayed data is stale; last loaded ${when(current.generated_at)}.` : "No data is available."}`;
@@ -817,43 +821,13 @@ function setIntervalChoice() {
 }
 
 function renderRelay(relay) {
-  const section = $("relay-section");
-  section.hidden = !relay?.enabled;
-  if (section.hidden) return;
-  const container = $("relay-events");
-  container.replaceChildren();
-  const states = ["queued", "dispatching", "retrying", "failed", "accepted"];
-  if (relay.error || typeof relay.running !== "boolean" || !Array.isArray(relay.events)
-    || !states.every((state) => Number.isSafeInteger(relay.counts?.[state])
-      && relay.counts[state] >= 0)) {
-    $("relay-state").textContent = "Unknown";
-    $("relay-summary").textContent = "Relay status unavailable. Check the local service; GitHub remains authoritative.";
-    return;
-  }
-  $("relay-state").textContent = relay.running ? "Running" : "Stopped";
-  $("relay-summary").textContent = states
-    .map((state) => `${relay.counts[state]} ${state === "accepted" ? "accepted requests" : state}`)
-    .join(" · ");
-  const labels = { queued: "Queued", dispatching: "Dispatching", retrying: "Retrying",
-    failed: "Failed", accepted: "Requested" };
-  for (const event of relay.events) {
-    if (!Number.isSafeInteger(event.pull_number) || event.pull_number < 1
-      || !states.includes(event.status)) {
-      container.append(element("p", "Invalid relay delivery metadata.", "empty"));
-      continue;
-    }
-    const error = /^github_[1-5][0-9]{2}$/.test(event.error_code || "")
-      ? ` · GitHub HTTP ${event.error_code.slice(7)}`
-      : ["network_error", "invalid_response"].includes(event.error_code)
-        ? ` · ${event.error_code.replaceAll("_", " ")}` : "";
-    const url = Number.isSafeInteger(event.run_id) && event.run_id > 0
-      ? `https://github.com/jplane/aw-test/actions/runs/${event.run_id}`
-      : `https://github.com/jplane/aw-test/pull/${event.pull_number}`;
-    addItem(container, `PR #${event.pull_number}`,
-      `${event.status === "accepted" ? "Refresh accepted by GitHub" : "Refresh delivery"}${error}`,
-      labels[event.status], event.status === "failed" ? "bad" : event.status === "accepted" ? "good" : "warn", url);
-  }
-  if (!relay.events.length) container.append(element("p", "No review deliveries recorded.", "empty"));
+  const states = { up: "Up", down: "Down", error: "Error", unknown: "Unknown" };
+  const label = relay?.enabled && states[relay.state] ? states[relay.state] : "Unknown";
+  const reason = relay?.reason || "Relay status is not configured.";
+  $("relay-state").textContent = `Relay: ${label}`;
+  $("relay-state").setAttribute("title", reason);
+  $("relay-state").setAttribute("aria-label", `Relay: ${label}. ${reason}`);
+  $("relay-state").setAttribute("data-state", label.toLowerCase());
 }
 
 $("refresh").addEventListener("click", refresh);

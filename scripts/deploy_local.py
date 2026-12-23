@@ -49,13 +49,9 @@ def main(argv=None):
     parser.add_argument("target", choices=("app", "factory", "all"))
     parser.add_argument("--relay", action="store_true")
     args = parser.parse_args(argv)
-    if args.relay and args.target == "app":
-        parser.error("--relay requires factory or all")
+    if args.relay:
+        parser.error("--relay has moved; use sh scripts/relay-local.sh start")
     os.chdir(ROOT)
-    if args.relay and not (ROOT / ".factory-relay/config.json").is_file():
-        raise ValueError(
-            "Initialize .factory-relay/config.json as described in the relay guide."
-        )
     reference = os.getenv("RELEASE_REF")
     if not reference:
         reference = subprocess.check_output(
@@ -82,10 +78,17 @@ def main(argv=None):
     env = os.environ.copy()
     for variable in IMAGE_VARS.values():
         env.pop(variable, None)
-    env["DASHBOARD_RELAY_ENABLED"] = "true" if args.relay else "false"
-    if args.relay:
-        env["LOCAL_UID"] = str(os.getuid())
-        env["LOCAL_GID"] = str(os.getgid())
+    if args.target in ("factory", "all"):
+        result = subprocess.run(
+            ["docker", "network", "inspect", "aw-test-relay-status"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if result.returncode:
+            subprocess.run(
+                ["docker", "network", "create", "aw-test-relay-status"], check=True
+            )
     with tempfile.TemporaryDirectory(prefix="aw-release-") as directory:
         env_file = Path(directory) / "images.env"
         env_file.write_text(
@@ -98,14 +101,10 @@ def main(argv=None):
         if (ROOT / ".env").is_file():
             command.extend(["--env-file", str(ROOT / ".env")])
         command.extend(["--env-file", str(env_file), "-f", "compose.yaml"])
-        if args.relay:
-            command.extend(["-f", "compose.relay.yaml"])
         if args.target in ("app", "all"):
             command.extend(["--profile", "app"])
         if args.target in ("factory", "all"):
             command.extend(["--profile", "factory"])
-        if args.relay:
-            command.extend(["--profile", "relay"])
         if args.target in ("app", "all"):
             config = json.loads(
                 subprocess.check_output(
@@ -119,12 +118,6 @@ def main(argv=None):
             raise RuntimeError(
                 "Image pull failed. Check that the release images are public or Docker is logged in to GHCR."
             ) from error
-        if not args.relay and args.target != "app":
-            subprocess.run(
-                command + ["--profile", "relay", "stop", "factory-relay"],
-                check=True,
-                env=env,
-            )
         subprocess.run(command + ["up", "-d", "--wait"], check=True, env=env)
 
 

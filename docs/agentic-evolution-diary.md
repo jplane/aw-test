@@ -7,6 +7,19 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Separate local relay lifecycle
+
+The dashboard and review relay previously shared a network namespace, so
+stopping or redeploying the dashboard could interrupt owner-review refreshes.
+The [independent relay launcher](../scripts/relay_local.py) now reuses an
+existing tunnel and webhook, while the dashboard shows only an operational
+indicator. The relay retains its private queue and dispatch credential, and
+the [review policy](factory/worker-scope.md) is unchanged. The local machine
+and tunnel are still availability dependencies, with manual recovery for missed
+deliveries. Focused [launcher tests](../scripts/test_relay_local.py) and
+[status tests](../src/factory/dashboard/test_relay_status.py) cover the new
+boundaries; a live approval refresh with the new deployment remains unverified.
+
 ## 2026-12-22: Retry GHCR release readback
 
 The [first publication run](https://github.com/jplane/aw-test/actions/runs/51230666417)

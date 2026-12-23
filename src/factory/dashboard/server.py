@@ -214,7 +214,7 @@ def run_page(github, page, publication=False):
     return sanitize_runs(result)
 
 
-def snapshot(github, relay_port=None):
+def snapshot(github, relay_port=None, relay_host="127.0.0.1"):
     paths = {
         "workflows": "/actions/workflows?per_page=100",
         "runs": "/actions/runs?per_page=100",
@@ -377,7 +377,7 @@ def snapshot(github, relay_port=None):
     results["authenticated"] = bool(github.token)
     results["repo_url"] = WEB
     results["generated_at"] = now()
-    results["relay"] = read_relay_status(relay_port)
+    results["relay"] = read_relay_status(relay_port, relay_host, os.getenv("RELAY_TUNNEL_URL"))
     enrich_snapshot(results, workflow_trigger)
     return results
 
@@ -385,10 +385,11 @@ def snapshot(github, relay_port=None):
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, github, relay_port=None):
+    def __init__(self, address, github, relay_port=None, relay_host="127.0.0.1"):
         super().__init__(address, Handler)
         self.github = github
         self.relay_port = relay_port
+        self.relay_host = relay_host
         self.snapshot_lock = threading.Lock()
 
 
@@ -413,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
         if request.path == "/api/snapshot" and not request.query:
             with self.server.snapshot_lock:
                 content = json.dumps(
-                    snapshot(self.server.github, self.server.relay_port)
+                    snapshot(self.server.github, self.server.relay_port, self.server.relay_host)
                 ).encode()
             self.respond(content, "application/json; charset=utf-8")
         elif request.path in ("/api/runs", "/api/publication-runs"):
@@ -463,10 +464,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--relay-port", type=int, help="Optional local relay status port")
+    parser.add_argument("--relay-host", choices=("127.0.0.1", "factory-relay"), default="127.0.0.1")
     args = parser.parse_args()
     server = DashboardServer(
         ("127.0.0.1", args.port), GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN")),
-        args.relay_port,
+        args.relay_port, args.relay_host,
     )
     print(f"Factory dashboard: http://127.0.0.1:{server.server_port}", flush=True)
     try:

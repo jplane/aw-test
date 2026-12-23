@@ -69,11 +69,11 @@ services:
       retries: 12
   factory-dashboard:
     profiles: ["factory"]
-    networks: ["factory"]
+    networks: ["factory", "relay-status"]
     image: ${FACTORY_DASHBOARD_IMAGE:-ghcr.io/jplane/aw-test-factory-dashboard:unconfigured}
     environment:
       FACTORY_DASHBOARD_GITHUB_TOKEN: ${FACTORY_DASHBOARD_GITHUB_TOKEN:-}
-      DASHBOARD_RELAY_ENABLED: ${DASHBOARD_RELAY_ENABLED:-false}
+      RELAY_TUNNEL_URL: ${RELAY_TUNNEL_URL:-}
     ports:
       - "127.0.0.1:8765:8766"
     healthcheck:
@@ -81,23 +81,12 @@ services:
       interval: 5s
       timeout: 4s
       retries: 12
-  factory-relay:
-    profiles: ["relay"]
-    image: ${FACTORY_RELAY_IMAGE:-ghcr.io/jplane/aw-test-factory-relay:unconfigured}
-    network_mode: service:factory-dashboard
-    user: "${LOCAL_UID:-10001}:${LOCAL_GID:-10001}"
-    environment:
-      FACTORY_RELAY_DISPATCH_TOKEN: ${FACTORY_RELAY_DISPATCH_TOKEN:-}
-    command: ["serve", "--bind", "0.0.0.0", "--status-bind", "127.0.0.1"]
-    volumes:
-      - ./.factory-relay:/data
-    depends_on:
-      factory-dashboard:
-        condition: service_healthy
-
 volumes:
   postgres-data:
 
 networks:
   app:
   factory:
+  relay-status:
+    name: aw-test-relay-status
+    external: true

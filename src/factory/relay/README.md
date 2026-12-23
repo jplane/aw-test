@@ -38,9 +38,10 @@ or operator commands. A separate loopback-only status server listens on
 `http://127.0.0.1:8768/status`. Stop with Ctrl+C. One process may own a data
 directory; a file lock prevents competing workers.
 
-Optionally start the dashboard with `--relay-port 8768`. Its small transport
-status view uses only sanitized metadata and never receives relay credentials.
-An accepted dispatch is **not** an approval or a passing review check.
+Optionally start the standalone dashboard with `--relay-port 8768` and set
+`RELAY_TUNNEL_URL` to the existing tunnel base URL. Its compact indicator uses
+sanitized status and never receives relay credentials. An accepted dispatch is
+**not** an approval or a passing review check.
 
 ## Live development using devtunnel
 
@@ -99,7 +100,7 @@ GitHub's signed ping must succeed. Verify an actual bot review is ignored, then
 a human current-head approval causes a main gate run and the App's successful
 check on that exact head. A COMMENT review tests transport, not elevated-scope approval.
 
-When finished, remove the specific repository hook through GitHub settings or
+When retiring the relay, remove the specific repository hook through GitHub settings or
 `gh api --method DELETE repos/jplane/aw-test/hooks/HOOK_ID` and stop devtunnel.
 Stop both services when they are no longer needed. Do not leave a hook pointing
 at an expired temporary tunnel.
@@ -125,6 +126,13 @@ extra refresh. Main gate concurrency and fresh authoritative reads prevent a
 duplicate notification from granting approval. Completed history is bounded;
 up to 1,000 unfinished/failed deliveries are retained before intake returns 503.
 Operator retry requires local access; it is not a public HTTP endpoint.
+To inspect sanitized queue status and find delivery UUIDs for a containerized
+relay, run:
+
+```sh
+docker compose -p aw-test-relay -f compose.relay.yaml exec -T factory-relay \
+  python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8768/status').read().decode())"
+```
 
 GitHub does not automatically redeliver every failed webhook. If the laptop or
 tunnel was unavailable, inspect and redeliver failed deliveries in GitHub.
@@ -142,10 +150,31 @@ polling delay or second workflow-approval step.
 
 ## Container and eventual Azure hosting
 
-The published image can also be started with the optional relay profile; see
-[local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment).
-The dashboard and relay share a network namespace so relay status stays on
-loopback, while the signed intake alone is published on host loopback.
+After the one-time setup above, the published image and existing tunnel can be
+started and stopped independently of the dashboard and app:
+
+```sh
+sh scripts/relay-local.sh start --tunnel-id YOUR_EXISTING_TUNNEL_ID
+sh scripts/relay-local.sh stop
+```
+
+The commands use the checkout's published release by default (`RELEASE_REF`
+selects another published SHA or digest). They require `devtunnel` and `gh`
+to be authenticated, and check that exactly one active review webhook points
+to the existing tunnel's port 8767. They never create a tunnel or webhook.
+Stop any manually hosted instance of that tunnel first; the manager only stops
+a tunnel process it started. Repeated starts and stops are safe. Tunnel logs
+and process identity are stored in the private `.factory-relay` directory.
+The manager does not auto-restart or redeliver missed webhooks.
+The host uses one `aw-test-relay` Compose project; manage it from the checkout
+that started it rather than running a second instance from another worktree.
+
+The relay and dashboard join a shared Docker network for sanitized status; only
+signed intake is published on host loopback. Local Docker users who can join the
+network can access relay status. Set `RELAY_TUNNEL_URL` to the tunnel's HTTPS
+base URL in the root `.env` and deploy the dashboard separately to enable the
+indicator's tunnel check. See [local container deployment](../../../docs/DEVELOPMENT.md#local-container-deployment)
+for migration from the old `--relay` flag.
 
 Build from the repository root:
 

@@ -2,66 +2,70 @@ import io
 import json
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import URLError
 
-from relay_status import read_relay_status
+from relay_status import read_relay_status, tunnel_health
 
 
 class RelayStatusTests(unittest.TestCase):
-    def status(self):
-        return {
+    def status(self, **changes):
+        data = {
             "running": True,
-            "counts": {
-                "queued": 0,
-                "dispatching": 0,
-                "retrying": 0,
-                "failed": 1,
-                "accepted": 0,
-            },
-            "events": [
-                {
-                    "pull_number": 77,
-                    "attempts": 1,
-                    "status": "failed",
-                    "error_code": "github_403",
-                    "run_id": None,
-                    "private": "private token or payload",
-                }
-            ],
-            "private": "private token or payload",
+            "counts": dict.fromkeys(
+                ("queued", "dispatching", "retrying", "failed", "accepted"), 0
+            ),
+            "events": [{"private": "must not appear"}],
         }
+        data.update(changes)
+        return data
 
-    def read(self, data):
-        with patch("relay_status.build_opener") as opener:
+    def read(self, data, tunnel=True):
+        with (
+            patch("relay_status.build_opener") as opener,
+            patch("relay_status.tunnel_health", return_value=tunnel),
+        ):
             opener.return_value.open.return_value = io.BytesIO(
                 json.dumps(data).encode()
             )
-            result = read_relay_status(8768)
+            result = read_relay_status(8768, "factory-relay", "https://x.devtunnels.ms")
             request = opener.return_value.open.call_args.args[0]
-            self.assertEqual(request.full_url, "http://127.0.0.1:8768/status")
+            self.assertEqual(request.full_url, "http://factory-relay:8768/status")
+            self.assertEqual(request.get_header("Host"), "127.0.0.1:8768")
             self.assertIsNone(request.get_header("Authorization"))
             return result
 
-    def test_bridge_is_read_only_opt_in_and_sanitized(self):
+    def test_operational_states_and_sanitization(self):
         self.assertEqual(read_relay_status(None), {"enabled": False})
-        result = self.read(self.status())
-        self.assertEqual(result["events"][0]["error_code"], "github_403")
-        self.assertNotIn("private", json.dumps(result))
+        self.assertEqual(self.read(self.status())["state"], "up")
+        self.assertEqual(self.read(self.status(), tunnel=False)["state"], "error")
+        self.assertEqual(self.read(self.status(), tunnel=None)["state"], "unknown")
+        self.assertEqual(self.read(self.status(running=False))["state"], "error")
+        for field in ("failed", "retrying"):
+            data = self.status()
+            data["counts"][field] = 1
+            result = self.read(data)
+            self.assertEqual(result["state"], "error")
+            self.assertNotIn("private", json.dumps(result))
 
-    def test_invalid_or_unavailable_data_is_explicitly_unknown(self):
-        for key, value in (("running", "true"), ("events", "bad"), ("counts", {})):
-            data = self.status()
-            data[key] = value
-            self.assertIn("error", self.read(data))
-        for value in (False, -1, "77"):
-            data = self.status()
-            data["events"][0]["pull_number"] = value
-            self.assertIn("error", self.read(data))
-        data = self.status()
-        data["events"][0]["error_code"] = "secret text"
-        self.assertIn("error", self.read(data))
+    def test_invalid_and_unreachable_status(self):
+        for data in (self.status(running="true"), self.status(counts={})):
+            self.assertEqual(self.read(data)["state"], "error")
         with patch("relay_status.build_opener") as opener:
-            opener.return_value.open.side_effect = HTTPError(
-                "url", 302, "redirect", {}, None
+            opener.return_value.open.side_effect = URLError("unreachable")
+            self.assertEqual(read_relay_status(8768)["state"], "down")
+
+    def test_tunnel_url_is_restricted_and_does_not_redirect(self):
+        for url in (
+            "http://x.devtunnels.ms",
+            "https://x.devtunnels.ms.evil.test",
+            "https://user@x.devtunnels.ms",
+            "https://x.devtunnels.ms/path",
+        ):
+            self.assertFalse(tunnel_health(url))
+        with patch("relay_status.build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(b'{"running":true}')
+            self.assertTrue(tunnel_health("https://x.devtunnels.ms/"))
+            self.assertEqual(
+                opener.return_value.open.call_args.args[0].full_url,
+                "https://x.devtunnels.ms/healthz",
             )
-            self.assertIn("error", read_relay_status(8768))

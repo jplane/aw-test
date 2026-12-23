@@ -172,18 +172,35 @@ Treat backups as sensitive. Test restoration into a separate disposable
 database before relying on it; never restore over a shared database. Roll back
 the release only after confirming schema compatibility, or restore a matching
 backup under an explicit recovery plan. `docker compose --profile app stop`
-stops the app and database. To stop the dashboard and optional relay, use
-`docker compose --profile factory --profile relay stop`. Neither deletes volumes.
+stops the app and database. To stop the dashboard, use
+`docker compose --profile factory stop`. Neither deletes volumes or stops the
+independent relay.
 
-To include the optional relay, first configure the private local state as
-described in the [relay guide](../src/factory/relay/README.md), then run
-`sh scripts/deploy-local.sh factory --relay` (or `all --relay`). The launcher
-runs it as the current UID to retain the state directory's ownership checks.
-Only signed intake is published on loopback port 8767; status remains private
-to the shared dashboard/relay network namespace. The dashboard can read that
-status but cannot dispatch. Starting `factory` or `all` without `--relay`
-stops a previously launched relay and releases its intake port. Tunnel only
-port 8767.
+The relay has a separate lifecycle. Configure its private state, existing
+devtunnel and webhook as described in the [relay guide](../src/factory/relay/README.md),
+then run:
+
+```sh
+sh scripts/relay-local.sh start --tunnel-id YOUR_EXISTING_TUNNEL_ID
+sh scripts/relay-local.sh stop
+```
+
+The relay launcher uses the current UID and the same validated release artifact
+as the app launcher. It starts only the relay and existing tunnel; it does not
+create a tunnel or webhook. The dashboard and relay join a shared Docker status
+network; any local Docker user able to join it can read sanitized relay status.
+Only signed intake is published on host loopback port 8767; never tunnel the
+status or dashboard ports. Set the public `RELAY_TUNNEL_URL` in the root `.env`
+to the existing tunnel's HTTPS base URL for the dashboard's indicator. The
+dashboard and app can start or stop independently of the relay. The old
+`--relay` flag now exits with a migration message instead of changing the relay.
+
+If upgrading from the previous shared-network deployment, stop its relay
+container first (identify it with `docker ps`), then start the independent
+relay. Reuse the same private `.factory-relay` directory, webhook and tunnel;
+do not create a second relay against the same queue. If an independently
+started tunnel is still hosting the same tunnel ID, stop that host process
+before using the new manager. See the relay guide for missed deliveries.
 
 The dashboard image contains workflow files from its image build, not the
 operator's working tree; checkout revision can therefore be unknown. Its
