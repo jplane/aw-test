@@ -14,12 +14,22 @@ from app.main import create_app
 @pytest.fixture(scope="session")
 def settings():
     return Settings(
+        _env_file=None,
         database_url=os.environ.get(
             "TEST_DATABASE_URL", "postgresql+psycopg://localhost/unused"
         ),
         auth_mode="entra",
         entra_tenant_id=UUID("11111111-1111-4111-8111-111111111111"),
         entra_api_client_id=UUID("22222222-2222-4222-8222-222222222222"),
+        otel_enabled=False,
+        otel_service_name="enterprise-api",
+        otel_service_version="0.1.0",
+        otel_deployment_environment="development",
+        otel_exporter_otlp_endpoint="http://127.0.0.1:4318",
+        otel_exporter_otlp_protocol="http/protobuf",
+        otel_exporter_otlp_timeout=2,
+        otel_traces_sampler="parentbased_traceidratio",
+        otel_traces_sampler_arg=1,
     )
 
 

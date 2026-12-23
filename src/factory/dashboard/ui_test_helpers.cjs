@@ -85,7 +85,7 @@ async function setup(snapshot = fixture()) {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
-  const stages = ["find", "triage", "build", "verify", "review", "deploy"].map((stage) => {
+  const stages = ["find", "triage", "build", "verify", "review", "deploy", "observe"].map((stage) => {
     const node = new Element("button");
     node.dataset.stage = stage;
     return node;

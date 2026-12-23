@@ -11,6 +11,13 @@ const expandedWorkflows = new Set();
 const stagePageSize = 10;
 const stagePages = new Map();
 let paginationControls = new Map();
+let observeData = null;
+let observeWindow = "15m";
+let observeTraceId = null;
+let observeLoading = false;
+let observeError = false;
+let observeRequest = 0;
+let observeQuery = null;
 // Allowlist: runs from workflows without a stage entry are intentionally hidden.
 const workflowStages = Object.freeze({
   ".github/workflows/research-issue.lock.yml": "find",
@@ -589,6 +596,7 @@ function stageFocusTarget(container) {
     const label = active.getAttribute("aria-label");
     if (label) return { type: "button", label };
   }
+  if (active.tagName === "SELECT") return { type: "select", label: active.getAttribute("aria-label") };
   return { type: "fallback" };
 }
 
@@ -600,12 +608,22 @@ function restoreStageFocus(container, target) {
   } else if (target.type === "button") {
     replacement = [...container.querySelectorAll("button")]
       .find((item) => item.getAttribute("aria-label") === target.label && !item.disabled);
+  } else if (target.type === "select") {
+    replacement = [...container.querySelectorAll("select")]
+      .find((item) => item.getAttribute("aria-label") === target.label);
   }
   (replacement || $("issue-flows-title")).focus();
 }
 
 function renderStage(snapshot) {
   paginationControls = new Map();
+  if (selectedStage === "observe") {
+    renderObserve();
+    document.querySelectorAll(".stage").forEach((button) =>
+      button.classList.toggle("selected", button.dataset.stage === selectedStage));
+    return;
+  }
+  if (!snapshot) return;
   $("factory-delivery").hidden = selectedStage === null;
   const workflows = data(snapshot.workflows, "workflows");
   const issues = data(snapshot.issues);
@@ -790,11 +808,17 @@ function render(snapshot) {
   $("provenance").textContent = `GitHub checked ${when(snapshot.generated_at)} · Triggers: local checkout ${snapshot.checkout_revision || "unknown"} (may differ from main) · Recent runs: ${runs === null ? "unknown" : `${runs.length} loaded`}`;
 }
 
+function renderRefreshButton() {
+  const loading = selectedStage === "observe" ? observeLoading : busy;
+  $("refresh").disabled = loading;
+  $("refresh").textContent = loading ? "Refreshing..." : "Refresh now";
+}
+
 async function refresh() {
+  if (selectedStage === "observe") return loadObserve();
   if (busy || loadingRunPage) return;
   busy = true;
-  $("refresh").disabled = true;
-  $("refresh").textContent = "Refreshing...";
+  renderRefreshButton();
   try {
     const response = await fetch("/api/snapshot", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -805,8 +829,7 @@ async function refresh() {
     $("notice").textContent = `Refresh failed (${error.message}). ${current ? `Displayed data is stale; last loaded ${when(current.generated_at)}.` : "No data is available."}`;
   } finally {
     busy = false;
-    $("refresh").disabled = false;
-    $("refresh").textContent = "Refresh now";
+    renderRefreshButton();
   }
 }
 
@@ -814,6 +837,172 @@ function setIntervalChoice() {
   clearInterval(timer);
   const seconds = Number($("interval").value);
   if (seconds) timer = setInterval(refresh, seconds * 1000);
+}
+
+function observeButton(text, label, action) {
+  const button = element("button", text, "load-more");
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", action);
+  return button;
+}
+
+function renderObserve() {
+  const container = $("issue-flows");
+  const focusTarget = stageFocusTarget(container);
+  $("factory-delivery").hidden = false;
+  $("factory-delivery-heading").classList.add("visually-hidden");
+  $("issue-flows-hint").classList.add("visually-hidden");
+  $("issue-flows-title").textContent = "Observe backend telemetry";
+  $("issue-flows-count").textContent = observeLoading ? "Loading" : "Runtime telemetry";
+  container.replaceChildren();
+  const controls = element("div", undefined, "observe-controls");
+  const label = element("label", "Window ");
+  const select = element("select");
+  select.setAttribute("aria-label", "Telemetry time window");
+  for (const [value, text] of [["5m", "5 minutes"], ["15m", "15 minutes"], ["1h", "1 hour"]]) {
+    const option = element("option", text);
+    option.value = value;
+    select.append(option);
+  }
+  select.value = observeWindow;
+  select.addEventListener("change", () => {
+    observeWindow = select.value;
+    return loadObserve();
+  });
+  label.append(select);
+  controls.append(label);
+  if (observeTraceId) {
+    controls.append(element("span", `Trace ${observeTraceId}`, "observe-id"),
+      observeButton("All traces", "Clear trace filter", () => {
+        observeTraceId = null;
+        return loadObserve();
+      }));
+  }
+  container.append(controls);
+  if (observeLoading) {
+    container.append(element("p", "Loading backend telemetry...", "empty"));
+  }
+  if (observeError) {
+    container.append(element("p", observeData
+      ? `Telemetry refresh failed. Displayed data is stale; last loaded ${when(observeData.checked_at)}.`
+      : "Telemetry unavailable. Check the dashboard and local stores.", "notice warning"));
+    $("map-observe").textContent = "Unavailable / stale";
+  }
+  if (!observeData) {
+    if (!observeLoading && !observeError) container.append(element("p", "Select Refresh now to load telemetry.", "empty"));
+    restoreStageFocus(container, focusTarget);
+    return;
+  }
+  if (!observeData.enabled) {
+    $("map-observe").textContent = "Not configured";
+    container.append(element("p",
+      "Observe is not configured. Start the observability Compose profile, enable backend telemetry, and start this dashboard with --observe-jaeger-port, --observe-prometheus-port and --observe-loki-port. See src/factory/dashboard/README.md.",
+      "empty"));
+    restoreStageFocus(container, focusTarget);
+    return;
+  }
+  const sources = observeData.sources || {};
+  const failed = Object.values(sources).some((source) => !source.available || source.stale);
+  if (!observeError) $("map-observe").textContent = failed ? "Partial / unavailable" : "Connected";
+  container.append(element("p",
+    `${observeData.service} · ${observeData.environment} · Checked ${when(observeData.checked_at)}. Runtime evidence only; not a deployment or merge approval.`,
+    "hint"));
+  const columns = element("div", undefined, "observe-signals");
+  for (const [name, title] of [["metrics", "HTTP metrics"], ["traces", "Recent traces"], ["logs", "Application logs"]]) {
+    const section = element("div", undefined, "stage-column");
+    section.append(element("h3", title, "stage-column-title"));
+    const source = sources[name];
+    if (!source?.available) {
+      section.append(element("p", source?.error === "not_configured"
+        ? "Source not configured." : "Source unavailable or invalid.", "empty"));
+    }
+    if (source?.stale) {
+      section.append(element("p", `Stale data from ${when(source.checked_at)}. Latest read failed.`, "notice warning"));
+    }
+    if (source?.data && name === "metrics") {
+      for (const [key, title, scale, unit] of [
+        ["request_rate", "Request rate", 1, "requests/s"],
+        ["error_rate", "5xx error rate", 100, "%"],
+        ["p50_ms", "p50 latency", 1, "ms"],
+        ["p95_ms", "p95 latency", 1, "ms"],
+      ]) {
+        const value = source.data[key];
+        section.append(element("p", `${title}: ${typeof value === "number" && Number.isFinite(value)
+          ? `${(value * scale).toFixed(2)} ${unit}` : "No data"}`, "observe-metric"));
+      }
+    } else if (Array.isArray(source?.data)) {
+      for (const item of source.data) {
+        const row = element("div", undefined, "item observe-entry");
+        if (name === "traces") {
+          row.append(element("p",
+            `${item.operation} · ${Number(item.duration_ms).toFixed(2)} ms · ${item.status}${item.http_status ? ` · HTTP ${item.http_status}` : ""}`),
+          element("p", when(item.started_at)));
+        } else {
+          row.append(badge(item.severity, ["ERROR", "FATAL", "CRITICAL"].includes(item.severity) ? "bad" : ""),
+            element("p", item.message), element("p", when(item.timestamp)));
+          if (item.operation) row.append(element("p",
+            `${item.operation}${item.http_status ? ` · HTTP ${item.http_status}` : ""}`));
+        }
+        if (item.trace_id) {
+          row.append(observeButton(item.trace_id, `Show logs for trace ${item.trace_id}`, () => {
+            observeTraceId = item.trace_id;
+            return loadObserve();
+          }));
+        }
+        section.append(row);
+      }
+      if (!source.data.length) section.append(element("p", "No data in this window.", "empty"));
+    }
+    if (source?.truncated) section.append(element("p", "Showing up to 50 entries; results may be incomplete.", "hint"));
+    columns.append(section);
+  }
+  container.append(columns);
+  restoreStageFocus(container, focusTarget);
+}
+
+async function loadObserve() {
+  const query = `window=${observeWindow}${observeTraceId ? `&trace_id=${observeTraceId}` : ""}`;
+  if (observeLoading && observeQuery === query) return;
+  if (observeQuery !== query) observeData = null;
+  observeQuery = query;
+  const request = ++observeRequest;
+  observeLoading = true;
+  renderRefreshButton();
+  observeError = false;
+  renderObserve();
+  try {
+    const response = await fetch(`/api/observe?${query}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("Telemetry read failed");
+    const next = await response.json();
+    if (request !== observeRequest || selectedStage !== "observe") return;
+    if (typeof next.enabled !== "boolean" || next.window !== observeWindow
+      || (next.enabled && (!next.sources || ["metrics", "traces", "logs"]
+        .some((name) => typeof next.sources[name]?.available !== "boolean")))) {
+      throw new Error("Invalid telemetry response");
+    }
+    const sameSelection = observeData?.service === next.service
+      && observeData?.environment === next.environment
+      && observeData?.trace_id === next.trace_id;
+    for (const [name, source] of Object.entries(next.sources || {})) {
+      const previous = observeData?.sources?.[name];
+      if (sameSelection && !source.available && previous?.data) {
+        source.data = previous.data;
+        source.checked_at = previous.checked_at;
+        source.stale = true;
+      }
+    }
+    observeData = next;
+  } catch {
+    if (request !== observeRequest || selectedStage !== "observe") return;
+    observeError = true;
+  } finally {
+    if (request === observeRequest && selectedStage === "observe") {
+      observeLoading = false;
+      renderRefreshButton();
+      renderObserve();
+    }
+  }
 }
 
 function renderRelay(relay) {
@@ -860,8 +1049,19 @@ $("refresh").addEventListener("click", refresh);
 $("interval").addEventListener("change", setIntervalChoice);
 document.querySelectorAll(".stage").forEach((button) => button.addEventListener("click", () => {
   selectedStage = button.dataset.stage;
+  renderRefreshButton();
+  if (selectedStage === "observe") {
+    renderStage(current);
+    return loadObserve();
+  }
+  observeRequest++;
+  observeLoading = false;
   if (current) renderStage(current);
-  else document.querySelectorAll(".stage").forEach((stage) =>
-    stage.classList.toggle("selected", stage.dataset.stage === selectedStage));
+  else {
+    $("factory-delivery").hidden = true;
+    $("issue-flows").replaceChildren();
+    document.querySelectorAll(".stage").forEach((stage) =>
+      stage.classList.toggle("selected", stage.dataset.stage === selectedStage));
+  }
 }));
 refresh();

@@ -7,6 +7,138 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Exclude only exact health probe paths from tracing
+
+The latest [PR review](https://github.com/jplane/aw-test/pull/95#pullrequestreview-6482106145)
+identified a trace-correlation gap: the health exclusion matched non-probe URLs
+ending in a health path, suppressing spans while retaining completion logs and
+metrics. Anchor the exclusion to the full HTTP(S) URL and exact probe path.
+The installed ASGI instrumentation omits query strings from its match URL,
+so remove the optional query suffix too; otherwise encoded question marks in
+non-probe paths could still suppress spans.
+
+[Wire regressions](../src/app/backend/tests/test_telemetry.py) cover successful
+nested routes, unmatched paths and encoded question marks for both probe names,
+including HTTPS with a port. They verify matching trace/span IDs in completion
+logs and metric counts, while exact probes remain excluded with or without
+query strings. Production/Azure observation remains unverified; worker scope,
+authentication and merge policy are unchanged.
+
+## 2026-12-23: Enforce Observe deadlines across all HTTP reads
+
+The latest [PR review](https://github.com/jplane/aw-test/pull/95#pullrequestreview-6481664411)
+identified two reproducible gaps. Socket inactivity timeouts allowed slow
+headers and bodies to consume the shared read budget before healthy Loki was
+queried. Apply each source's absolute deadline at every socket receive,
+including header and chunk-framing reads, while retaining proxy bypass,
+redirect rejection, bounded bodies and per-source failure handling.
+[Real HTTP regressions](../src/factory/dashboard/test_observe_status.py) cover
+split headers/body, error bodies, trickled headers and chunk-size framing.
+
+The backend's [test settings](../src/app/backend/tests/conftest.py) now explicitly
+pin all application telemetry options and ignore developer `.env` files.
+Developer service names and zero sampling previously invalidated the wire
+test's assertions; those assertions remain unchanged. The telemetry suite
+passes with conflicting ambient resource, exporter and sampler settings.
+The isolated container smoke verifies compatibility with the pinned stores,
+persistence and outage recovery. Production/Azure observation and frontend
+instrumentation remain unverified or deferred; worker authority and merge
+policy are unchanged.
+
+## 2026-12-23: Isolate malformed trace resources and test configuration
+
+[PR review](https://github.com/jplane/aw-test/pull/95#discussion_r5033952805)
+identified a null Jaeger resource entry bypassing per-source failure handling.
+Validate each resource object before accessing it instead of catching unrelated
+programming errors. [Adapter regressions](../src/factory/dashboard/test_observe_status.py)
+cover malformed entries alone and mixed with valid resources while metrics and
+logs remain available.
+
+The same assessment reproduced an earlier review warning: the disabled-mode
+[telemetry test](../src/app/backend/tests/test_telemetry.py) inherited
+`OTEL_ENABLED=true` and failed during configuration validation. Explicitly
+disable telemetry for that opt-out case; enabled-path tests keep their own
+settings. Application defaults, worker authority and merge policy are unchanged.
+
+## 2026-12-23: Keep Observe refresh independent of GitHub loading
+
+The latest [PR #95 review](https://github.com/jplane/aw-test/pull/95) identified
+that a pending GitHub snapshot left manual Observe refresh disabled. Derive
+the shared button's label and disabled state from the selected stage's request,
+so background completions cannot override the active view's loading state.
+[UI regressions](../src/factory/dashboard/test_feature_observe.cjs) cover both
+completion orders, failed reads, and switching back to GitHub while telemetry
+is pending. No worker authority or merge policy changes.
+
+## 2026-12-22: Add local backend observation without delivery authority
+
+Replace the dashboard's disabled Observe placeholder with an opt-in,
+read-only view of backend traces, HTTP metrics, and correlated application logs.
+The placeholder provided no runtime evidence. Keep instrumentation portable:
+the backend sends standard OTLP to a Collector, which routes to containerized
+Jaeger, Prometheus, and Loki. Jaeger uses persistent embedded Badger rather
+than losing trace history on restart; all three stores target 24-hour retention.
+This is local development observation, not production deployment or an
+automated feedback-to-issue loop.
+
+The [Observe adapter](../src/factory/dashboard/observe_status.py) queries fixed
+local read APIs and returns bounded display fields, independently of GitHub.
+It does not accept OTLP or forward the dashboard's GitHub credential.
+[Focused adapter tests](../src/factory/dashboard/test_observe_status.py) and
+[UI regressions](../src/factory/dashboard/test_feature_observe.cjs) cover
+source failures, stale evidence, filtering and text-only rendering. Existing
+dashboard request-security regressions remain unchanged.
+
+The [isolated container smoke test](../src/factory/observability/smoke.py)
+verified actual backend signal correlation, the live dashboard API, persistence
+across store restarts and outage recovery. It also exposed Jaeger's legacy HTTP
+status attribute and empty-search 404 response; the adapter now normalizes both,
+rather than losing status or treating an empty store as offline.
+[Dashboard CI](../.github/workflows/dashboard-ci.yml) gains an isolated
+observability job; it needs no application/cloud credentials and has no
+deployment or write authority.
+The [initial hosted observability run](https://github.com/jplane/aw-test/actions/runs/51226379140/job/158228689658)
+passed on [PR #95](https://github.com/jplane/aw-test/pull/95).
+
+Rubber-duck review identified missing infrastructure ownership coverage and an
+exact-limit truncation warning. Add `@jplane` coverage in
+[CODEOWNERS](../.github/CODEOWNERS) for Compose and the observability directory,
+and add 49/50/51-entry regressions for traces and logs so exactly 50 entries no
+longer imply truncation. These ownership rules route review; they do not
+change branch protection or expand coding-worker scope.
+
+PR review found three gaps: leaving Observe before any GitHub snapshot left its
+panel visible, Jaeger empty-search error bodies bypassed the read deadline, and
+environment filtering after Jaeger's search limit could hide valid traces.
+Clear the old panel on that stage transition, share bounded body reads across
+successful and error responses, and send the environment attribute in the
+Jaeger search itself while retaining client-side checks. Focused UI and adapter
+regressions cover these cases, including slow error-body EOF and preserving
+metrics/log reads after a trace timeout. The isolated smoke test also generates
+more than 50 newer traces in another environment to exercise pre-limit filtering
+against the pinned Jaeger image. See the review evidence for
+[stage switching](https://github.com/jplane/aw-test/pull/95#discussion_r5026787545),
+[deadlines](https://github.com/jplane/aw-test/pull/95#discussion_r5026787585), and
+[environment selection](https://github.com/jplane/aw-test/pull/95#discussion_r5026787612).
+
+Further [review](https://github.com/jplane/aw-test/pull/95#discussion_r5026994195)
+identified truncated chunked responses bypassing per-source isolation. Treat
+HTTP protocol errors as upstream failures too; regressions cover truncated
+successful and 404 bodies while metrics and logs remain available.
+
+Concurrent [local deployment work](https://github.com/jplane/aw-test/pull/94)
+caused merge conflicts and prevented pull-request CI from starting. Integrate
+both sets of Compose profiles and documentation, keep Deploy and Observe
+selectable, and cover switching between their separate detail views.
+
+Keep frontend instrumentation, Azure provisioning/query adapters, incident
+routing, and automated learning deferred. The
+[development guide](DEVELOPMENT.md#backend-observability) distinguishes Azure
+OTLP ingestion from the separate authorization and query integration needed
+to display cloud data here. No worker scope, workflow
+write authority, or merge policy is expanded by enabling Observe. Production
+and Azure behavior remain unverified.
+
 ## 2026-12-22: Retry GHCR release readback
 
 The [first publication run](https://github.com/jplane/aw-test/actions/runs/51230666417)
