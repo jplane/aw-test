@@ -58,6 +58,11 @@ against the pinned Jaeger image. See the review evidence for
 [deadlines](https://github.com/jplane/aw-test/pull/95#discussion_r5026787585), and
 [environment selection](https://github.com/jplane/aw-test/pull/95#discussion_r5026787612).
 
+Further [review](https://github.com/jplane/aw-test/pull/95#discussion_r5026994195)
+identified truncated chunked responses bypassing per-source isolation. Treat
+HTTP protocol errors as upstream failures too; regressions cover truncated
+successful and 404 bodies while metrics and logs remain available.
+
 Concurrent [local deployment work](https://github.com/jplane/aw-test/pull/94)
 caused merge conflicts and prevented pull-request CI from starting. Integrate
 both sets of Compose profiles and documentation, keep Deploy and Observe

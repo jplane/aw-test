@@ -248,6 +248,33 @@ class ObserveTests(unittest.TestCase):
                 observe._read(3100, "/fixed", {}, observe.time.monotonic() + 6)
         self.assertIsNone(observe.NoRedirect().redirect_request(None, None, 302, "", {}, "http://other"))
 
+    def test_truncated_chunked_responses_are_isolated_per_source(self):
+        class TruncatedBody(BytesIO):
+            def read1(self, size):
+                raise http.client.IncompleteRead(b"partial", 100)
+
+        for error_response in (False, True):
+            with self.subTest(error_response=error_response):
+                body = TruncatedBody()
+                response = (
+                    HTTPError(
+                        "http://127.0.0.1:16686/api/v3/traces", 404,
+                        "Not Found", {}, body,
+                    )
+                    if error_response else body
+                )
+                with patch.object(observe, "build_opener") as build:
+                    build.return_value.open.side_effect = [
+                        response,
+                        BytesIO(json.dumps(metrics()).encode()),
+                        BytesIO(json.dumps(logs()).encode()),
+                    ]
+                    result = observe.read_observe(self.config)
+                self.assertFalse(result["sources"]["traces"]["available"])
+                self.assertTrue(result["sources"]["metrics"]["available"])
+                self.assertTrue(result["sources"]["logs"]["available"])
+                self.assertTrue(body.closed)
+
     def test_error_response_body_respects_deadline_during_reads_and_at_eof(self):
         for mode in ("trickle", "slow_eof"):
             with self.subTest(mode=mode):

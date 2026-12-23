@@ -7,6 +7,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -334,6 +335,6 @@ def read_observe(config=None, window="15m", trace_id=None):
             else:
                 source.update(data=_metrics(content), truncated=False)
             source["available"] = True
-        except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        except (HTTPException, OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
             source["error"] = "unavailable_or_invalid"
     return result
