@@ -17,6 +17,7 @@ def settings():
         database_url=os.environ.get(
             "TEST_DATABASE_URL", "postgresql+psycopg://localhost/unused"
         ),
+        auth_mode="entra",
         entra_tenant_id=UUID("11111111-1111-4111-8111-111111111111"),
         entra_api_client_id=UUID("22222222-2222-4222-8222-222222222222"),
     )

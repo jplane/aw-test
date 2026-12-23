@@ -31,6 +31,7 @@ class RuntimeConfigurationTest(unittest.TestCase):
             os.environ,
             {
                 "VITE_ENTRA_TENANT_ID": 'tenant"\\value',
+                "VITE_AUTH_MODE": "local",
                 "FACTORY_DASHBOARD_GITHUB_TOKEN": "not-public",
             },
             clear=True,
@@ -50,6 +51,7 @@ class RuntimeConfigurationTest(unittest.TestCase):
                     .removesuffix(";")
                 )
                 self.assertEqual(config["VITE_ENTRA_TENANT_ID"], 'tenant"\\value')
+                self.assertEqual(config["VITE_AUTH_MODE"], "local")
                 self.assertNotIn("not-public", body)
             finally:
                 server.shutdown()
@@ -198,9 +200,67 @@ class LauncherTest(unittest.TestCase):
                 deploy.main(["app"])
             run.assert_not_called()
 
+    def test_local_preflight_needs_no_entra_and_rejects_mode_mismatches(self):
+        config = {
+            "services": {
+                "app-backend": {"environment": {"AUTH_MODE": "local"}},
+                "app-frontend": {"environment": {"VITE_AUTH_MODE": "local"}},
+            }
+        }
+        deploy.validate_app_config(config)
+        config["services"]["app-frontend"]["environment"]["VITE_AUTH_MODE"] = "entra"
+        with self.assertRaisesRegex(ValueError, "modes must match"):
+            deploy.validate_app_config(config)
+        config["services"]["app-backend"]["environment"]["AUTH_MODE"] = "invalid"
+        config["services"]["app-frontend"]["environment"]["VITE_AUTH_MODE"] = "invalid"
+        with self.assertRaisesRegex(ValueError, "modes must match"):
+            deploy.validate_app_config(config)
+
 
 @unittest.skipUnless(shutil.which("docker"), "Docker Compose is required")
 class ComposeConfigurationTest(unittest.TestCase):
+    def test_local_mode_reaches_both_app_containers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            empty_env = Path(directory) / "empty.env"
+            empty_env.write_text("")
+            env = os.environ.copy()
+            env.update(
+                {
+                    "AUTH_MODE": "local",
+                    "ENTRA_TENANT_ID": "",
+                    "ENTRA_API_CLIENT_ID": "",
+                    "ENTRA_SPA_CLIENT_ID": "",
+                    "ENTRA_API_SCOPE": "",
+                }
+            )
+            config = json.loads(
+                subprocess.check_output(
+                    [
+                        "docker",
+                        "compose",
+                        "--env-file",
+                        str(empty_env),
+                        "-f",
+                        str(ROOT / "compose.yaml"),
+                        "--profile",
+                        "app",
+                        "config",
+                        "--format",
+                        "json",
+                    ],
+                    cwd=ROOT,
+                    env=env,
+                    text=True,
+                )
+            )
+        self.assertEqual(
+            config["services"]["app-backend"]["environment"]["AUTH_MODE"], "local"
+        )
+        self.assertEqual(
+            config["services"]["app-frontend"]["environment"]["VITE_AUTH_MODE"], "local"
+        )
+        deploy.validate_app_config(config)
+
     def test_documented_factory_stop_selects_dashboard_and_relay(self):
         guide = (ROOT / "docs/DEVELOPMENT.md").read_text()
         commands = re.findall(r"`(docker compose [^`]*\bstop)`", guide)

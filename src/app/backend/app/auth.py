@@ -27,6 +27,12 @@ class Identity:
     object_id: UUID
 
 
+LOCAL_IDENTITY = Identity(
+    tenant_id=UUID("00000000-0000-0000-0000-000000000001"),
+    object_id=UUID("00000000-0000-0000-0000-000000000002"),
+)
+
+
 def unauthorized() -> HTTPException:
     return HTTPException(
         401, "A valid API access token is required", {"WWW-Authenticate": "Bearer"}
@@ -35,6 +41,8 @@ def unauthorized() -> HTTPException:
 
 class TokenVerifier:
     def __init__(self, settings: Settings):
+        if settings.entra_tenant_id is None or settings.entra_api_client_id is None:
+            raise ValueError("Entra tenant and API client IDs are required.")
         self.tenant_id = settings.entra_tenant_id
         self.audience = str(settings.entra_api_client_id)
         self.scope = settings.entra_scope
@@ -100,6 +108,10 @@ def current_identity(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> Identity:
+    if request.app.state.auth_mode == "local":
+        if "authorization" in request.headers:
+            raise HTTPException(409, "Local mode does not accept authorization.")
+        return LOCAL_IDENTITY
     if credentials is None:
         raise unauthorized()
     verifier: TokenVerifier = request.app.state.verifier
