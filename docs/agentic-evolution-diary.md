@@ -7,6 +7,29 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-22: Publish local deployment images
+
+Add an [image publication workflow](../.github/workflows/publish-images.yml)
+for the app, dashboard and relay. Following architecture review, wait for
+the latest Backend CI, Frontend CI and Dashboard CI push runs on the exact
+`main` commit before building and recheck them before publishing a GHCR OCI
+release artifact containing all four image digests. A manual Compose launcher
+validates that artifact and pulls by digest. This prevents a mutable tag or a
+partial image push from being mistaken for a complete tested release. The
+read-only dashboard reports workflow-specific publication history and the
+public release artifact; it does not claim local deployment. This does not
+change merge policy or enable cloud
+hosting. Entra remains required, and the dashboard and relay retain separate
+credentials and private status. CODEOWNERS routes release scripts, container
+definitions and Compose configuration to the maintainer; the existing worker
+allowlist does not grant access to release gates, and CODEOWNERS alone does not
+enforce approval. The [release gate tests](../scripts/test_release.py),
+[launcher tests](../scripts/test_deploy.py) and
+[registry tests](../src/factory/dashboard/test_feature_release_registry.py)
+cover the release contract; an isolated Compose smoke test passed locally.
+Initial GHCR publication, package visibility, real Entra sign-in and
+relay webhook delivery remain to be verified after merge.
+
 ## 2026-12-22: Relocate application and factory code
 
 Move application code under `src/app/` and the dashboard and relay under

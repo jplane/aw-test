@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
 from relay_status import read_relay_status
+from release_registry import SHA, fetch_release
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parents[2]
@@ -186,6 +187,7 @@ def sanitize_runs(result):
                         "status",
                         "conclusion",
                         "created_at",
+                        "run_started_at",
                         "html_url",
                         "head_branch",
                         "head_sha",
@@ -198,9 +200,15 @@ def sanitize_runs(result):
     return result
 
 
-def run_page(github, page):
+def run_page(github, page, publication=False):
+    base = (
+        "/actions/workflows/publish-images.yml/runs?branch=main"
+        if publication
+        else "/actions/runs?"
+    )
+    separator = "&" if publication else ""
     result = copy.deepcopy(
-        github.get(f"/actions/runs?per_page=100&page={page}")
+        github.get(f"{base}{separator}per_page=100&page={page}")
     )
     result["page"] = page
     return sanitize_runs(result)
@@ -250,6 +258,61 @@ def snapshot(github, relay_port=None):
         }
     results["runs"] = sanitize_runs(results["runs"])
     results["runs"]["page"] = 1
+    results["publication_runs"] = {
+        "data": None,
+        "error": "Publication workflow not observed.",
+    }
+    results["release"] = {"data": None, "error": "No successful publication observed."}
+    if workflows is not None and any(
+        workflow.get("path") == ".github/workflows/publish-images.yml"
+        for workflow in workflows.get("workflows", [])
+    ):
+        results["publication_runs"] = run_page(github, 1, publication=True)
+        successes = sanitize_runs(
+            copy.deepcopy(
+                github.get(
+                    "/actions/workflows/publish-images.yml/runs?branch=main&status=success&per_page=100"
+                )
+            )
+        )
+        success_data = successes.get("data")
+        observed = [
+            run
+            for run in (success_data or {}).get("workflow_runs", [])
+            if run.get("head_branch") == "main"
+            and run.get("status") == "completed"
+            and run.get("conclusion") == "success"
+        ]
+        observed.sort(
+            key=lambda run: run.get("run_started_at") or run.get("created_at") or "",
+            reverse=True,
+        )
+        if successes.get("error") or success_data is None:
+            results["release"] = {
+                "data": None,
+                "error": "Successful publication history unavailable.",
+            }
+        elif observed:
+            sha = observed[0].get("head_sha")
+            if isinstance(sha, str) and SHA.fullmatch(sha):
+                try:
+                    results["release"] = {
+                        "data": fetch_release(sha),
+                        "checked_at": now(),
+                        "truncated": bool(successes.get("truncated")),
+                        "run_started_at": observed[0].get("run_started_at")
+                        or observed[0].get("created_at"),
+                    }
+                except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                    results["release"] = {
+                        "data": None,
+                        "error": "Release manifest unavailable or invalid.",
+                    }
+            else:
+                results["release"] = {
+                    "data": None,
+                    "error": "Successful publication has an invalid commit SHA.",
+                }
     issues = results["issues"].get("data")
     if issues is not None:
         results["issues"]["data"] = [
@@ -353,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
                     snapshot(self.server.github, self.server.relay_port)
                 ).encode()
             self.respond(content, "application/json; charset=utf-8")
-        elif request.path == "/api/runs":
+        elif request.path in ("/api/runs", "/api/publication-runs"):
             query = parse_qs(request.query)
             pages = query.get("page", [])
             if (
@@ -368,7 +431,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(400, "Invalid page")
                 return
             with self.server.snapshot_lock:
-                content = json.dumps(run_page(self.server.github, page)).encode()
+                content = json.dumps(
+                    run_page(
+                        self.server.github,
+                        page,
+                        publication=request.path == "/api/publication-runs",
+                    )
+                ).encode()
             self.respond(content, "application/json; charset=utf-8")
         elif request.path in STATIC and not request.query:
             filename, content_type = STATIC[request.path]

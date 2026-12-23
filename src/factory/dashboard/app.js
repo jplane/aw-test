@@ -19,7 +19,11 @@ const workflowStages = Object.freeze({
   ".github/workflows/frontend-ci.yml": "verify",
   ".github/workflows/dashboard-ci.yml": "verify",
   ".github/workflows/factory-review-gate.yml": "review",
+  ".github/workflows/publish-images.yml": "deploy",
 });
+const publicationImages = Object.freeze([
+  "app-frontend", "app-backend", "factory-dashboard", "factory-relay",
+]);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -70,6 +74,45 @@ function stateText(run) {
 
 function isSkippedRun(run) {
   return run.conclusion === "skipped";
+}
+
+function publicationRuns(snapshot) {
+  const runs = data(snapshot.publication_runs, "workflow_runs");
+  if (!runs) return null;
+  return runs.filter((run) => run.head_branch === "main")
+    .sort((a, b) => (Date.parse(b.run_started_at || b.created_at) || 0)
+      - (Date.parse(a.run_started_at || a.created_at) || 0));
+}
+
+function publicationTime(run) {
+  return run.run_started_at || run.created_at;
+}
+
+function publicationStatus(run) {
+  return run.status === "completed" && !run.conclusion ? "unknown" : stateText(run);
+}
+
+function renderPublicationImages(container, snapshot) {
+  const release = data(snapshot.release);
+  if (!release || typeof release.source_sha !== "string"
+    || !/^[a-f0-9]{40}$/.test(release.source_sha)
+    || !/^sha256:[a-f0-9]{64}$/.test(release.manifest_digest || "")
+    || !release.images || !publicationImages.every((name) =>
+      new RegExp(`^ghcr\\.io/jplane/aw-test-${name}@sha256:[a-f0-9]{64}$`).test(release.images[name] || ""))) {
+    container.append(element("div", snapshot.release?.error || "Release manifest unavailable.", "empty"));
+    return;
+  }
+  container.append(element("p",
+    `Latest observed successful publication: ${release.source_sha} · ${when(snapshot.release.run_started_at)}. Release manifest: ${release.manifest_digest}. Local deployment is separate.`,
+    "hint"));
+  if (snapshot.release.truncated || snapshot.publication_runs?.truncated || snapshot.publication_runs?.error) {
+    container.append(element("p", "Run history is incomplete; older reruns may be missing.", "hint"));
+  }
+  for (const name of publicationImages) {
+    const item = element("div", undefined, "item");
+    item.append(element("code", release.images[name]));
+    container.append(item);
+  }
 }
 
 function renderPagedItems(container, stage, column, items, renderItem, emptyMessage, errorMessage) {
@@ -139,45 +182,50 @@ function appendStageRuns(container, snapshot, stage, excludedRunIds = new Set())
       "No mapped workflows available for this stage.", "");
     return;
   }
-  const runs = data(snapshot.runs, "workflow_runs");
+  const source = stage === "deploy" ? snapshot.publication_runs : snapshot.runs;
+  const runs = data(source, "workflow_runs");
   if (runs === null) {
     renderPagedItems(container, stage, "workflow runs", null, () => {},
-      "", `Workflow runs unknown: ${snapshot.runs.error || "GitHub data unavailable."}`);
+      "", `Workflow runs unknown: ${source?.error || "GitHub data unavailable."}`);
     return;
   }
-  const stageRuns = runs.filter((run) =>
-    workflowIds.has(run.workflow_id) && !isSkippedRun(run) && !excludedRunIds.has(run.id));
+  const stageRuns = stage === "deploy"
+    ? (publicationRuns(snapshot) || []).filter((run) => !excludedRunIds.has(run.id))
+    : runs.filter((run) =>
+      workflowIds.has(run.workflow_id) && !excludedRunIds.has(run.id) && !isSkippedRun(run));
   renderPagedItems(container, stage, "workflow runs", stageRuns, (run) => {
     addItem(container, run.display_title || run.name || "Workflow run",
-      `${when(run.created_at)}${run.run_attempt ? ` · attempt ${run.run_attempt}` : ""}`,
-      stateText(run), statusKind(stateText(run)),
+      `${when(stage === "deploy" ? publicationTime(run) : run.created_at)}${run.run_attempt ? ` · attempt ${run.run_attempt}` : ""}`,
+      stage === "deploy" ? publicationStatus(run) : stateText(run),
+      statusKind(stage === "deploy" ? publicationStatus(run) : stateText(run)),
       run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
   }, "No workflow runs found in the fetched page.", "");
-  if (snapshot.runs.error && runs !== null) {
-    container.append(element("div", snapshot.runs.error, "empty"));
+  if (source.error && runs !== null) {
+    container.append(element("div", source.error, "empty"));
   }
-  if (snapshot.runs.truncated) {
+  if (source.truncated) {
     const more = element("button", "Load more runs", "load-more");
     more.type = "button";
     more.setAttribute("aria-label", "Load more workflow runs");
-    more.addEventListener("click", () => loadMoreRuns(more));
+    more.addEventListener("click", () => loadMoreRuns(more, stage === "deploy" ? "publication_runs" : "runs"));
     container.append(more);
   }
 }
 
-async function loadMoreRuns(button) {
-  if (busy || loadingRunPage || !current?.runs?.truncated) return;
+async function loadMoreRuns(button, key = "runs") {
+  if (busy || loadingRunPage || !current?.[key]?.truncated) return;
   loadingRunPage = true;
   button.disabled = true;
   button.textContent = "Loading…";
   try {
-    const page = (current.runs.page || 1) + 1;
-    const response = await fetch(`/api/runs?page=${page}`, { cache: "no-store" });
+    const page = (current[key].page || 1) + 1;
+    const endpoint = key === "publication_runs" ? "publication-runs" : "runs";
+    const response = await fetch(`/api/${endpoint}?page=${page}`, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
     if (result.error) throw new Error(result.error);
     const newRuns = result.data?.workflow_runs;
-    const existingRuns = current.runs.data?.workflow_runs;
+    const existingRuns = current[key].data?.workflow_runs;
     if (!Array.isArray(newRuns) || !Array.isArray(existingRuns)) {
       throw new Error("Invalid workflow run data");
     }
@@ -187,11 +235,11 @@ async function loadMoreRuns(button) {
       existingRuns.push(run);
       seen.add(run.id);
     }
-    current.runs.page = result.page || page;
-    current.runs.truncated = result.truncated === true;
-    delete current.runs.error;
+    current[key].page = result.page || page;
+    current[key].truncated = result.truncated === true;
+    delete current[key].error;
   } catch (error) {
-    current.runs.error = `Could not load more runs (${error.message}).`;
+    current[key].error = `Could not load more runs (${error.message}).`;
   } finally {
     loadingRunPage = false;
     render(current);
@@ -572,6 +620,7 @@ function renderStage(snapshot) {
     ? runs.filter((run) => run.workflow_id === worker?.id
       && ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status))
     : null;
+  const publishRuns = publicationRuns(snapshot);
   const verifyPulls = pulls === null ? null : pulls.filter((pr) => !readyForHumanReview(pr, snapshot));
   const reviewPulls = pulls === null ? null : pulls.filter((pr) => readyForHumanReview(pr, snapshot));
   const isDetailView = selectedStage !== null;
@@ -583,6 +632,7 @@ function renderStage(snapshot) {
     build: "Active Factory Coding Worker runs",
     verify: "Pull requests awaiting verification",
     review: "Open PRs ready for human approval",
+    deploy: "Image publication",
   };
   const stageHints = {
     find: "All open issues in the fetched page, alongside runs from mapped discovery workflows.",
@@ -590,6 +640,7 @@ function renderStage(snapshot) {
     build: "Currently active Factory Coding Worker runs alongside its other recent runs.",
     verify: "Draft PRs and open PRs with failed, pending, missing, or incomplete check-run evidence, alongside mapped verification runs.",
     review: "Non-draft open PRs with available check-run evidence and no reported failures or pending checks, alongside factory review-gate runs. These still need human approval; this does not imply merge readiness.",
+    deploy: "Publication history and image digests from the latest observed release manifest. Local deployment is separate.",
   };
   const container = $("issue-flows");
   const focusTarget = stageFocusTarget(container);
@@ -602,6 +653,7 @@ function renderStage(snapshot) {
       build: activeRuns?.length,
       verify: verifyPulls?.length,
       review: reviewPulls?.length,
+      deploy: publishRuns?.length,
     };
     $("issue-flows-title").textContent = stageNames[selectedStage];
     $("issue-flows-hint").textContent = stageHints[selectedStage];
@@ -613,6 +665,7 @@ function renderStage(snapshot) {
       build: ["Active Factory Coding Worker runs", "Other Factory Coding Worker runs"],
       verify: ["PRs awaiting verification", "Verification workflow runs"],
       review: ["PRs ready for approval", "Review gate runs"],
+      deploy: ["Publication runs", "Images from the latest observed successful publication"],
     }[selectedStage];
     if (columnTitles) {
       const columns = element("div", undefined, "columns stage-columns");
@@ -648,6 +701,25 @@ function renderStage(snapshot) {
           stateText(run), statusKind(stateText(run)),
           run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
       }, "No active Factory Coding Worker runs found in the fetched page.", errorMessage);
+    } else if (selectedStage === "deploy") {
+      if (publishRuns === null) {
+        $("issue-flows-count").textContent = "Unknown";
+        resourceList.append(element("div", "Publication history is unknown or the workflow has not been observed.", "empty"));
+      } else {
+        const latest = publishRuns[0];
+        if (latest) {
+          const sha = typeof latest.head_sha === "string" && /^[a-f0-9]{40}$/i.test(latest.head_sha)
+            ? ` · ${latest.head_sha}` : "";
+          const url = Number.isSafeInteger(latest.id) && latest.id > 0
+            ? `https://github.com/jplane/aw-test/actions/runs/${latest.id}` : null;
+          addItem(resourceList, "Latest observed run", `${when(publicationTime(latest))}${sha}`,
+            publicationStatus(latest), statusKind(publicationStatus(latest)), url);
+        } else {
+          resourceList.append(element("div", "No publication runs in loaded history.", "stage-detail"));
+        }
+        appendStageRuns(resourceList, snapshot, selectedStage);
+      }
+      renderPublicationImages(workflowList, snapshot);
     } else {
       const selectedPulls = selectedStage === "verify" ? verifyPulls : reviewPulls;
       const errorMessage = `Pull request list unknown: ${snapshot.pulls.error || "GitHub data unavailable."}`;
@@ -660,9 +732,9 @@ function renderStage(snapshot) {
           selectedStage === "review" ? "good" : "warn");
       }, "No matching open pull requests found in the fetched page.", errorMessage);
     }
-    if (workflowList && selectedStage !== "build") {
+    if (workflowList && selectedStage !== "deploy" && selectedStage !== "build") {
       appendStageRuns(workflowList, snapshot, selectedStage);
-    } else if (workflowList) {
+    } else if (workflowList && selectedStage === "build") {
       appendStageRuns(workflowList, snapshot, selectedStage,
         new Set((activeRuns || []).map((run) => run.id)));
     }
@@ -693,11 +765,19 @@ function render(snapshot) {
     ? `${pulls.filter((pr) => !readyForHumanReview(pr, snapshot)).length} need verification` : "Unknown";
   $("map-review").textContent = pulls
     ? `${pulls.filter((pr) => readyForHumanReview(pr, snapshot)).length} ready for review` : "Unknown";
+  const publishRuns = publicationRuns(snapshot);
+  $("map-deploy").textContent = publishRuns === null ? "Unknown"
+    : publishRuns.length ? publicationStatus(publishRuns[0])
+      : snapshot.publication_runs?.truncated ? "Not in loaded history" : "No runs observed";
   renderStage(snapshot);
   renderRelay(snapshot.relay);
 
   const failedSources = ["workflows", "runs", "issues", "pulls"]
     .filter((key) => snapshot[key].error);
+  if (snapshot.publication_runs?.error && workflows?.some((workflow) =>
+    workflow.path === ".github/workflows/publish-images.yml")) {
+    failedSources.push("publication runs");
+  }
   if (Object.values(snapshot.checks || {}).some((result) => result.error)) {
     failedSources.push("PR checks");
   }

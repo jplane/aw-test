@@ -1,5 +1,7 @@
 services:
   db:
+    profiles: ["app"]
+    networks: ["app"]
     image: postgres:17
     environment:
       POSTGRES_DB: enterprise
@@ -14,6 +16,86 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+  app-migrate:
+    profiles: ["app"]
+    networks: ["app"]
+    image: ${APP_BACKEND_IMAGE:-ghcr.io/jplane/aw-test-app-backend:unconfigured}
+    environment:
+      DATABASE_URL: postgresql+psycopg://enterprise:local-dev-only@db:5432/enterprise
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+  app-backend:
+    profiles: ["app"]
+    networks: ["app"]
+    image: ${APP_BACKEND_IMAGE:-ghcr.io/jplane/aw-test-app-backend:unconfigured}
+    environment:
+      DATABASE_URL: postgresql+psycopg://enterprise:local-dev-only@db:5432/enterprise
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_API_CLIENT_ID: ${ENTRA_API_CLIENT_ID:-}
+      CORS_ORIGINS: '["http://localhost:5173"]'
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      app-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  app-frontend:
+    profiles: ["app"]
+    networks: ["app"]
+    image: ${APP_FRONTEND_IMAGE:-ghcr.io/jplane/aw-test-app-frontend:unconfigured}
+    environment:
+      VITE_API_URL: http://localhost:8000
+      VITE_ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      VITE_ENTRA_SPA_CLIENT_ID: ${ENTRA_SPA_CLIENT_ID:-}
+      VITE_ENTRA_API_SCOPE: ${ENTRA_API_SCOPE:-}
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on:
+      app-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  factory-dashboard:
+    profiles: ["factory"]
+    networks: ["factory"]
+    image: ${FACTORY_DASHBOARD_IMAGE:-ghcr.io/jplane/aw-test-factory-dashboard:unconfigured}
+    environment:
+      FACTORY_DASHBOARD_GITHUB_TOKEN: ${FACTORY_DASHBOARD_GITHUB_TOKEN:-}
+      DASHBOARD_RELAY_ENABLED: ${DASHBOARD_RELAY_ENABLED:-false}
+    ports:
+      - "127.0.0.1:8765:8766"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8766/', headers={'Host': '127.0.0.1:8765'}), timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  factory-relay:
+    profiles: ["relay"]
+    image: ${FACTORY_RELAY_IMAGE:-ghcr.io/jplane/aw-test-factory-relay:unconfigured}
+    network_mode: service:factory-dashboard
+    user: "${LOCAL_UID:-10001}:${LOCAL_GID:-10001}"
+    environment:
+      FACTORY_RELAY_DISPATCH_TOKEN: ${FACTORY_RELAY_DISPATCH_TOKEN:-}
+    command: ["serve", "--bind", "0.0.0.0", "--status-bind", "127.0.0.1"]
+    volumes:
+      - ./.factory-relay:/data
+    depends_on:
+      factory-dashboard:
+        condition: service_healthy
 
 volumes:
   postgres-data:
+
+networks:
+  app:
+  factory:
