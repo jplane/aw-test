@@ -108,9 +108,14 @@ def tunnel_info(tunnel_id):
     if not re.fullmatch(r"[a-zA-Z0-9.-]+", tunnel_id):
         raise ValueError("Invalid tunnel ID.")
     data = json.loads(output("devtunnel", "show", tunnel_id, "--json"))["tunnel"]
-    ports = [p for p in data.get("ports", []) if p.get("portNumber") == 8767]
-    if len(ports) != 1:
-        raise ValueError("Existing tunnel must have exactly one port 8767.")
+    ports = data.get("ports")
+    if (
+        not isinstance(ports, list)
+        or len(ports) != 1
+        or not isinstance(ports[0], dict)
+        or ports[0].get("portNumber") != 8767
+    ):
+        raise ValueError("Existing tunnel must expose only port 8767.")
     url = ports[0]["portUri"].rstrip("/")
     if not re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.devtunnels\.ms", url):
         raise ValueError("Invalid existing tunnel URL.")

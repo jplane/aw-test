@@ -19,6 +19,12 @@ and tunnel are still availability dependencies, with manual recovery for missed
 deliveries. Focused [launcher tests](../scripts/test_relay_local.py) and
 [status tests](../src/factory/dashboard/test_relay_status.py) cover the new
 boundaries; a live approval refresh with the new deployment remains unverified.
+Review identified that extra tunnel ports could accidentally expose local
+services, and that stale cached health could reappear after pagination. The
+launcher now rejects multi-port tunnels and the dashboard invalidates cached
+health on refresh failure; migration guidance also distinguishes persistent
+tunnels and the old dashboard-owned port. See the
+[review](https://github.com/jplane/aw-test/pull/98#discussion_r5034557343).
 
 ## 2026-12-22: Retry GHCR release readback
 

@@ -73,21 +73,32 @@ chmod 755 ~/.local/bin/devtunnel
 
 Ensure `~/.local/bin` is on your `PATH` (or use `~/.local/bin/devtunnel` directly).
 Sign in once with your GitHub account; `-g` selects GitHub and `-d` gives a
-browser/device-code sign-in. The CLI caches the login locally. Then expose
-**only port 8767**, never the dashboard or status port:
+browser/device-code sign-in. The CLI caches the login locally. Create a
+**persistent** tunnel with only port 8767 and anonymous access scoped to that
+port; never add the dashboard or status port:
 
 ```sh
 devtunnel user login -g -d
-devtunnel host -p 8767 --allow-anonymous
+devtunnel create --expiration 30d
+# Use the tunnel ID printed by create in the following commands.
+devtunnel port create YOUR_TUNNEL_ID -p 8767
+devtunnel access create YOUR_TUNNEL_ID --port-number 8767 --anonymous
+devtunnel show YOUR_TUNNEL_ID
 ```
 
 Anonymous tunnel access is necessary for GitHub delivery, but intake still
 requires the valid webhook signature. Anyone who knows the URL can connect;
 request size, read time and concurrent connections are bounded. Devtunnel is
-development infrastructure, not a production availability guarantee.
+development infrastructure, not a production availability guarantee. A
+persistent tunnel still expires: monitor its expiration and authentication,
+and renew it as allowed by the CLI. `devtunnel host -p 8767 --allow-anonymous`
+without a tunnel ID creates a temporary tunnel that is deleted when its host
+stops; it cannot be reused by the manager.
 
-Using the HTTPS URL ending in `.devtunnels.ms` (without a port), create a
-repository webhook through the operator's separately authenticated `gh` CLI:
+Record the port's HTTPS URL ending in `.devtunnels.ms` from `devtunnel show`
+and set `RELAY_TUNNEL_URL` to that base URL in the root `.env`. If there is no
+repository review webhook yet, create one through the operator's separately
+authenticated `gh` CLI:
 
 ```sh
 python3 src/factory/relay/relay.py hook --url https://YOUR-TUNNEL.devtunnels.ms/
@@ -96,7 +107,25 @@ python3 src/factory/relay/relay.py hook --url https://YOUR-TUNNEL.devtunnels.ms/
 The command sends the generated secret directly to GitHub through stdin, without
 printing it or putting it in command arguments. It subscribes only to
 `pull_request_review`; do not create duplicate hooks. Record the returned hook ID.
-GitHub's signed ping must succeed. Verify an actual bot review is ignored, then
+If replacing an existing tunnel, update the **existing** hook's URL instead:
+
+```sh
+gh api --method PATCH repos/jplane/aw-test/hooks/HOOK_ID/config \
+  -f url=https://YOUR-TUNNEL.devtunnels.ms/webhooks/github --silent
+```
+
+The [webhook configuration endpoint](https://docs.github.com/rest/webhooks/repo-config#update-a-webhook-configuration-for-a-repository)
+updates the URL without replacing the existing secret. Reuse the matching
+private relay configuration; if the secret no longer matches, securely
+configure the same secret at both ends before proceeding. After starting the
+relay and tunnel with the manager below, request a ping:
+
+```sh
+gh api --method POST repos/jplane/aw-test/hooks/HOOK_ID/pings --silent
+```
+
+Confirm the signed ping succeeds in the hook's GitHub delivery history. Verify
+an actual bot review is ignored, then
 a human current-head approval causes a main gate run and the App's successful
 check on that exact head. A COMMENT review tests transport, not elevated-scope approval.
 

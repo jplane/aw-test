@@ -20,3 +20,33 @@ test("unconfigured relay does not appear healthy", async () => {
   const { elements } = await setup();
   assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
 });
+
+test("failed refresh stays unknown through pagination until a new snapshot succeeds", async () => {
+  for (const pageSucceeds of [true, false]) {
+    const snapshot = fixture();
+    snapshot.runs.truncated = true;
+    snapshot.relay = { enabled: true, state: "up", reason: "Relay is healthy." };
+    const { elements, stages, setFetch } = await setup(snapshot);
+    stages[0].click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Up");
+    setFetch(async () => ({ ok: false, status: 503 }));
+    await elements.refresh.click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
+
+    setFetch(async () => pageSucceeds
+      ? { ok: true, json: async () => ({ data: { workflow_runs: [] }, page: 2, truncated: false }) }
+      : { ok: false, status: 503 });
+    const more = [...elements["issue-flows"].querySelectorAll("button")]
+      .find((button) => button.className === "load-more");
+    assert.ok(more);
+    await more.click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
+    assert.match(elements["relay-state"].getAttribute("title"), /refresh failed/);
+
+    const next = fixture();
+    next.relay = { enabled: true, state: "up", reason: "Relay is healthy." };
+    setFetch(async () => ({ ok: true, json: async () => next }));
+    await elements.refresh.click();
+    assert.equal(elements["relay-state"].textContent, "Relay: Up");
+  }
+});

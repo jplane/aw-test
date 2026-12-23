@@ -195,12 +195,21 @@ to the existing tunnel's HTTPS base URL for the dashboard's indicator. The
 dashboard and app can start or stop independently of the relay. The old
 `--relay` flag now exits with a migration message instead of changing the relay.
 
-If upgrading from the previous shared-network deployment, stop its relay
-container first (identify it with `docker ps`), then start the independent
-relay. Reuse the same private `.factory-relay` directory, webhook and tunnel;
-do not create a second relay against the same queue. If an independently
-started tunnel is still hosting the same tunnel ID, stop that host process
-before using the new manager. See the relay guide for missed deliveries.
+If upgrading from the previous shared-network deployment, identify the old
+relay and dashboard containers with `docker ps`. Stop the old relay first, then
+stop the old dashboard: the dashboard container, not the relay, owns host port
+8767 in that deployment. Redeploy the dashboard without the old overlay with
+`sh scripts/deploy-local.sh factory` before starting the independent relay.
+Reuse the private `.factory-relay` directory and existing webhook; do not run
+two relays against the same queue.
+
+Reuse a persistent tunnel only after stopping its existing host process.
+The former `devtunnel host -p 8767 --allow-anonymous` command creates a
+temporary tunnel that disappears when stopped. For that case, create a
+persistent single-port tunnel, update the existing webhook and indicator URL,
+then redeploy the dashboard to pick up the changed `.env` and verify a signed
+ping as described in the relay guide. Check missed deliveries and use the
+manual gate fallback if needed.
 
 The dashboard image contains workflow files from its image build, not the
 operator's working tree; checkout revision can therefore be unknown. Its

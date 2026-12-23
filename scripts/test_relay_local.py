@@ -58,6 +58,24 @@ class RelayManagerTests(unittest.TestCase):
         ):
             relay.tunnel_info("existing.use2")
 
+    def test_tunnel_rejects_extra_or_missing_ports_before_webhook_lookup(self):
+        for ports in (
+            [],
+            [{"portNumber": 8765}],
+            [{"portNumber": 8767}, {"portNumber": 8765}],
+            [{"portNumber": 8767}, {"portNumber": 8767}],
+            [None],
+            None,
+        ):
+            with self.subTest(ports=ports):
+                data = json.dumps({"tunnel": {"ports": ports}})
+                with (
+                    patch.object(relay, "output", return_value=data) as output,
+                    self.assertRaisesRegex(ValueError, "only port 8767"),
+                ):
+                    relay.tunnel_info("existing.use2")
+                output.assert_called_once()
+
     def test_stale_process_record_does_not_kill_unrelated_process(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)

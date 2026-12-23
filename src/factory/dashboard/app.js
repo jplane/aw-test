@@ -800,6 +800,9 @@ async function refresh() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     render(await response.json());
   } catch (error) {
+    if (current) current.relay = {
+      enabled: true, state: "unknown", reason: "Dashboard refresh failed; relay status may be stale.",
+    };
     $("relay-state").textContent = "Relay: Unknown";
     $("relay-state").setAttribute("title", "Dashboard refresh failed; relay status may be stale.");
     $("relay-state").setAttribute("aria-label", "Relay: Unknown. Dashboard refresh failed; status may be stale.");
