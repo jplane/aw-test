@@ -67,7 +67,9 @@ def decode(received, path, cls):
 
 
 def test_disabled_and_settings_validation(settings):
-    app = create_app(configured(settings, otel_exporter_otlp_protocol="bad"))
+    app = create_app(
+        configured(settings, otel_enabled=False, otel_exporter_otlp_protocol="bad")
+    )
     assert app.state.telemetry is None
     with TestClient(app) as client:
         assert client.get("/health/live").status_code == 200

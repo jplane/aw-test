@@ -7,6 +7,21 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-23: Isolate malformed trace resources and test configuration
+
+[PR review](https://github.com/jplane/aw-test/pull/95#discussion_r5033952805)
+identified a null Jaeger resource entry bypassing per-source failure handling.
+Validate each resource object before accessing it instead of catching unrelated
+programming errors. [Adapter regressions](../src/factory/dashboard/test_observe_status.py)
+cover malformed entries alone and mixed with valid resources while metrics and
+logs remain available.
+
+The same assessment reproduced an earlier review warning: the disabled-mode
+[telemetry test](../src/app/backend/tests/test_telemetry.py) inherited
+`OTEL_ENABLED=true` and failed during configuration validation. Explicitly
+disable telemetry for that opt-out case; enabled-path tests keep their own
+settings. Application defaults, worker authority and merge policy are unchanged.
+
 ## 2026-12-23: Keep Observe refresh independent of GitHub loading
 
 The latest [PR #95 review](https://github.com/jplane/aw-test/pull/95) identified

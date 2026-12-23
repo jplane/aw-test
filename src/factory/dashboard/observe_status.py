@@ -149,6 +149,7 @@ def _traces(content, config, start, end):
             raise ValueError("Trace query failed.")
         result = _object(chunk.get("result"))
         for resource in _array(result.get("resourceSpans", [])):
+            resource = _object(resource)
             for scope in _array(resource.get("scopeSpans", [])):
                 for span in _array(_object(scope).get("spans", [])):
                     candidates.add(_trace_id(_object(span)["traceId"]))

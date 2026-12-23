@@ -99,6 +99,36 @@ class ObserveTests(unittest.TestCase):
         self.assertEqual(observe.read_observe(observe.ObserveConfig(loki_port=1))
                          ["sources"]["metrics"]["error"], "not_configured")
 
+    def test_malformed_trace_resources_do_not_hide_other_sources(self):
+        for malformed in (None, "invalid", []):
+            for include_valid in (False, True):
+                with self.subTest(malformed=malformed, include_valid=include_valid):
+                    payload = traces()
+                    resources = payload["result"]["resourceSpans"]
+                    resources[:] = (resources if include_valid else []) + [malformed]
+                    payloads = {16686: payload, 9090: metrics(), 3100: logs()}
+                    with patch.object(
+                        observe, "_read",
+                        side_effect=lambda port, *_: json.dumps(payloads[port]),
+                    ) as read:
+                        result = observe.read_observe(self.config)
+                    self.assertFalse(result["sources"]["traces"]["available"])
+                    self.assertEqual(
+                        result["sources"]["traces"]["error"], "unavailable_or_invalid"
+                    )
+                    self.assertNotIn("data", result["sources"]["traces"])
+                    self.assertTrue(result["sources"]["metrics"]["available"])
+                    self.assertTrue(result["sources"]["logs"]["available"])
+                    self.assertEqual(
+                        result["sources"]["metrics"]["data"]["request_rate"], 2
+                    )
+                    self.assertEqual(
+                        result["sources"]["logs"]["data"][0]["trace_id"], TRACE_ID
+                    )
+                    self.assertEqual(
+                        [call.args[0] for call in read.call_args_list], [16686, 9090, 3100]
+                    )
+
     def test_query_is_bounded_and_not_affected_by_browser_input(self):
         calls = []
         def read(port, path, params, deadline):
