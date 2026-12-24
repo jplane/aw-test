@@ -7,6 +7,25 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-24: Make tiered worker scope the default
+
+The tiered-scope activation switch was a temporary guard while review gates
+were being installed. Remove it from worker activation and admission: standard
+and elevated scope are now the worker's default, while
+`FACTORY_CODING_WORKER_ENABLED` remains the pause switch and is rechecked
+before publication. File restrictions, designated-owner review, CI and
+maintainer-only boundaries are unchanged. The existing
+[Code Improvement gallery pattern](https://github.github.com/gh-aw/gallery/code-improvement/)
+still applies; no new workflow is needed.
+
+The Azure runbook previously described automation as disabled after its
+activation. The [automatic deployment](https://github.com/jplane/aw-test/actions/runs/51595836332)
+and [live smoke](https://github.com/jplane/aw-test/actions/runs/51596251046)
+steps succeeded; current flag values can change independently. The changed
+worker workflow still needs a reviewed merge and a separate live issue trial.
+Remove the obsolete repository variable only after the updated workflow reaches
+`main`; deleting it earlier would stop the current worker.
+
 ## 2026-12-24: Retire local factory infrastructure after accepted Azure cutover
 
 Following the accepted POC below, the operator requested one PR for the final
