@@ -89,9 +89,29 @@ it("accepts both paths for every rename in the largest complete inventory", () =
       env: { ...env, UX_MATCHED_PATH_COUNT: "5999" },
       encoding: "utf8",
     });
+
     assert.notEqual(rejected.status, 0);
     assert.match(rejected.stderr, /Missing or invalid UX_MATCHED_PATH_COUNT/);
   } finally {
     fs.rmSync(output, { recursive: true, force: true });
   }
+});
+
+it("reduces previews only as far as necessary for the attachment budget", async () => {
+  const { selectPreview } = await import("../../src/app/frontend/scripts/ux-preview.mjs");
+  const widths = [];
+  const preview = await selectPreview(async (width) => {
+    widths.push(width);
+    return Buffer.alloc(width === 320 ? 16385 : 16384);
+  });
+  assert.deepEqual(widths, [320, 256]);
+  assert.equal(preview.length, 16384);
+
+  const fallbackWidths = [];
+  const oversized = await selectPreview(async (width) => {
+    fallbackWidths.push(width);
+    return Buffer.alloc(16385);
+  });
+  assert.deepEqual(fallbackWidths, [320, 256, 192, 128]);
+  assert.equal(oversized.length, 16385);
 });
