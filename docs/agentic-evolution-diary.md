@@ -15,13 +15,22 @@ created a head-bound PR Artifact on [the trial](https://github.com/jplane/aw-tes
 but hosted screenshots exceeded the 32 KiB preview limit despite fitting in
 the local container. Previews now shrink progressively from 320 to 128 pixels
 wide to target 16 KiB per image; if they still exceed the combined limit the
-existing full-size Actions artifact fallback remains unchanged. This adjusts
-capture only and does not change the GH-AW Gallery-derived publisher, safe
-outputs, agent access, or review and merge policy.
+full-size files remain available in the Actions artifact. Capture changes do
+not alter the GH-AW Gallery-derived publisher, safe outputs, agent access, or
+review and merge policy.
 
-The `factory:ux` opt-in label is configured. End-to-end publication of the
-revised screenshots and account-level preview rendering remain unverified until
-the updated capture is exercised and reviewers enable the feature preview.
+The `factory:ux` opt-in label is configured. A [second hosted capture](https://github.com/jplane/aw-test/actions/runs/51638459578)
+passed with the adaptive previews, but its [publisher](https://github.com/jplane/aw-test/actions/runs/51638562277)
+failed to reserve an attachment upload. GitHub's
+[extension documentation](https://github.com/github/gh-pr-artifact#markdown-attachments)
+requires both `contents: write` and `pull-requests: write` for Actions
+attachments, whereas the GH-AW compiler grants the safe-output job only
+PR write. To avoid a failed publication, the validator now requests no image
+attachments and the PR Artifact links to the seven-day Actions artifact.
+The read-only agent and validation gates are unchanged. Restore attached
+previews only after the compiler supports the necessary safe-output permission
+and that broader job permission has been reviewed. The link-only change needs
+a separate post-merge trial; reviewer account preview rendering remains unverified.
 
 ## 2026-12-24: Publish synthetic UX evidence as PR Artifacts
 

@@ -77,22 +77,24 @@ function validate(root, pr = currentPullRequest()) {
   });
 }
 
-it("publishes current preview screenshots within the attachment budget", () => {
+it("links current screenshots instead of attempting unavailable attachments", () => {
   const { root } = makeCapture();
   const result = validate(root);
   assert.equal(result.context.status, "publish");
-  assert.deepEqual(result.context.attachments, ["projects-preview.png", "dashboard-preview.png"]);
-  assert.match(result.report, /!\[Projects frontend at desktop size\]/);
-  assert.match(result.report, /!\[Factory dashboard at desktop size\]/);
+  assert.equal(result.context.reason, "actions_artifact_link");
+  assert.deepEqual(result.context.attachments, []);
+  assert.match(result.report, /download the screenshot evidence/i);
+  assert.match(result.report, /https:\/\/github\.com\/jplane\/aw-test\/actions\/runs\/123456/);
+  assert.match(result.report, /inline previews are temporarily unavailable/i);
 });
 
-it("uses the Actions artifact link when preview images exceed the budget", () => {
+it("links screenshot evidence even when previews exceed the attachment budget", () => {
   const { root } = makeCapture({ previewBytes: 17 * 1024 });
   const result = validate(root);
   assert.equal(result.context.status, "publish");
-  assert.equal(result.context.reason, "full_size_fallback");
+  assert.equal(result.context.reason, "actions_artifact_link");
   assert.deepEqual(result.context.attachments, []);
-  assert.match(result.report, /full-size screenshots are available in the linked Actions run artifact/i);
+  assert.match(result.report, /download the screenshot evidence/i);
 });
 
 it("does not publish screenshots captured from a superseded PR revision", () => {

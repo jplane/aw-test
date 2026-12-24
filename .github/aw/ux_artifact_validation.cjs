@@ -98,15 +98,13 @@ function validateCapture({ root, repository, captureRunId, pullRequestNumber, as
       || manifest.screenshots.length !== expectedScreenshots.size) {
       throw new Error("Relevant capture is incomplete.");
     }
-    let previewBytes = 0;
     const seen = new Set();
     for (const screenshot of manifest.screenshots) {
       if (seen.has(screenshot.file)) {
         throw new Error("Capture manifest contains a duplicate screenshot.");
       }
       seen.add(screenshot.file);
-      const size = readScreenshot(root, screenshot);
-      if (screenshot.file.endsWith("-preview.png")) previewBytes += size;
+      readScreenshot(root, screenshot);
     }
     if (seen.size !== expectedScreenshots.size) {
       throw new Error("Capture artifact is missing a required screenshot.");
@@ -116,10 +114,7 @@ function validateCapture({ root, repository, captureRunId, pullRequestNumber, as
       result.reason = "capture_revision_is_stale";
     } else {
       result.status = "publish";
-      result.reason = previewBytes <= 32 * 1024 ? "current_capture" : "full_size_fallback";
-      if (previewBytes <= 32 * 1024) {
-        result.attachments = ["projects-preview.png", "dashboard-preview.png"];
-      }
+      result.reason = "actions_artifact_link";
     }
   } else if (actualFiles.length !== 1 || manifest.capture_status !== "not_applicable"
     || !Array.isArray(manifest.screenshots) || manifest.screenshots.length !== 0) {
@@ -137,12 +132,8 @@ function validateCapture({ root, repository, captureRunId, pullRequestNumber, as
     `- Scope: ${manifest.relevance_reason}; ${manifest.matched_path_count} UI path(s) matched`,
     "",
   ];
-  if (result.status === "publish" && result.attachments.length) {
-    sections.push("## Projects frontend", "", "![Projects frontend at desktop size](projects-preview.png)", "");
-    sections.push("## Factory dashboard", "", "![Factory dashboard at desktop size](dashboard-preview.png)", "");
-    sections.push("Full-size screenshots are available in the linked Actions run artifact.");
-  } else if (result.status === "publish") {
-    sections.push("The full-size screenshots are available in the linked Actions run artifact. The preview images exceeded the GH-AW PR Artifact attachment budget.");
+  if (result.status === "publish") {
+    sections.push("Download the screenshot evidence from the linked Actions run artifact. Inline previews are temporarily unavailable.");
   } else {
     sections.push("No current screenshots are published. This capture is stale or no UI paths were selected.");
   }

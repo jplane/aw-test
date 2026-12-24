@@ -326,11 +326,12 @@ an agent run. Its GH-AW publisher validates the capture run, PR association,
 current head/base/merge revisions, screenshot names, sizes and hashes before
 publishing through the `create-pull-request-artifact` safe output. The PR
 Artifact appears in the PR's **Artifacts** tab, not inline in the conversation.
-Previews are color-reduced thumbnails of the full desktop captures, starting at
-320 pixels wide and shrinking as needed to fit the attachment budget. They
-are attached only when their combined size fits the 32 KiB limit; otherwise
-the report links to the full-size Actions artifact, retained
-for seven days. This evidence is not a check, review, approval or merge decision.
+The report links to screenshots in the Actions artifact, retained for seven
+days. Preview images are not attached: the current GH-AW compiler does not
+grant the safe-output job the `contents: write` permission required by GitHub's
+attachment upload. Capture still produces color-reduced thumbnails, starting
+at 320 pixels wide and shrinking toward the attachment budget, for a future
+restoration of previews. This evidence is not a check, review, approval or merge decision.
 The publisher uses the existing `COPILOT_GITHUB_TOKEN` Actions secret; GH-AW's
 compiled setup and safe-output jobs receive their required permissions while
 the agent job remains read-only.
@@ -338,8 +339,8 @@ the agent job remains read-only.
 Enable GitHub's [Pull Request Artifacts public preview](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts)
 for reviewer accounts. On public repositories, the Actions event policy must
 also allow `workflow_run` for the trusted
-`.github/workflows/ux-screenshot-publish.yml` consumer. Live publication
-remains unverified until the workflows are merged and exercised on a later PR.
+`.github/workflows/ux-screenshot-publish.yml` consumer. The linked-artifact
+fallback must be exercised on a separate PR after this change is merged.
 
 Separate GitHub Actions workflows run on pushes to `main` and on pull requests. The backend
 workflow provisions its own PostgreSQL service; neither workflow needs Entra
