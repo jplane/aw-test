@@ -19,6 +19,29 @@ test("journey disclosures and focus survive refresh", async () => {
   assert.equal(document.activeElement, replacement.children[0]);
 });
 
+test("refresh restores a shared PR link in the same expanded journey", async () => {
+  const snapshot = fixture();
+  snapshot.issues.data.push({ number: 47, title: "Another issue", labels: [], pull_request: false });
+  snapshot.pulls.data[0].issue_numbers = [46, 47];
+  const { elements, document } = await setup(snapshot);
+  let cards = [...elements["issue-flows"].querySelectorAll("article")];
+  const details = cards[1].querySelectorAll("details")[0];
+  details.open = true;
+  details.events.toggle();
+  const focused = [...details.querySelectorAll("a")].find((item) => item.href.endsWith("/pull/7"));
+  focused.focus();
+  await elements.refresh.click();
+  cards = [...elements["issue-flows"].querySelectorAll("article")];
+  assert.equal(cards[0].querySelectorAll("details")[0].open, false);
+  assert.equal(cards[1].querySelectorAll("details")[0].open, true);
+  assert.equal(cards[1].contains(document.activeElement), true);
+  assert.equal(document.activeElement.href, focused.href);
+
+  snapshot.issues.data.pop();
+  await elements.refresh.click();
+  assert.equal(document.activeElement, elements["issue-flows-title"]);
+});
+
 test("view switching remains usable before the first snapshot", async () => {
   const { elements, stages, setFetch } = await setup(null);
   stages[2].click();
@@ -198,4 +221,9 @@ test("timeline bars use observed timestamps and ongoing jobs end at job check ti
 test("running indicator respects reduced motion", () => {
   const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
   assert.match(css, /prefers-reduced-motion:reduce[\s\S]*animation:none/);
+});
+
+test("selected map stages retain a distinct keyboard focus indicator", () => {
+  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  assert.match(css, /\.map \.stage\.selected:focus-visible\{[^}]*outline:3px solid/);
 });

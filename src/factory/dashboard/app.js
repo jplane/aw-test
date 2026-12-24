@@ -438,6 +438,7 @@ function renderIssueFlows(snapshot) {
       state += " · associations incomplete";
     }
     const card = element("article", undefined, "issue-flow");
+    card.dataset.issueNumber = String(number);
     const head = element("div", undefined, "issue-flow-head");
     head.append(link(`#${number} ${issue.title}`, `https://github.com/jplane/aw-test/issues/${number}`), badge(state, kind));
     const journey = element("p",
@@ -643,7 +644,11 @@ function renderWorkflows(snapshot) {
 function stageFocusTarget(container) {
   const active = document.activeElement;
   if (!container.contains(active)) return null;
-  if (active.tagName === "A") return { type: "link", href: active.href };
+  if (active.tagName === "A") {
+    const journey = [...container.querySelectorAll("article")]
+      .find((card) => card.dataset.issueNumber && card.contains(active));
+    return { type: "link", href: active.href, journey: journey?.dataset.issueNumber };
+  }
   if (active.tagName === "BUTTON") {
     const label = active.getAttribute("aria-label");
     if (label) return { type: "button", label };
@@ -657,7 +662,14 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
   if (!target) return;
   let replacement;
   if (target.type === "link") {
-    replacement = [...container.querySelectorAll("a")].find((item) => item.href === target.href);
+    const scope = target.journey
+      ? [...container.querySelectorAll("article")].find((card) => card.dataset.issueNumber === target.journey)
+      : container;
+    if (scope) {
+      replacement = [...scope.querySelectorAll("a")].find((item) => item.href === target.href);
+      if (replacement && [...scope.querySelectorAll("details")]
+        .some((details) => !details.open && details.contains(replacement))) replacement = null;
+    }
   } else if (target.type === "button") {
     replacement = [...container.querySelectorAll("button")]
       .find((item) => item.getAttribute("aria-label") === target.label && !item.disabled);
