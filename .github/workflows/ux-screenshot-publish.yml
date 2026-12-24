@@ -80,6 +80,7 @@ jobs:
     needs: classify
     permissions:
       actions: read
+      checks: read
       contents: read
       id-token: write # Required by the compiled GH-AW activation job.
       issues: write # Required by GH-AW lifecycle reporting; the agent remains read-only.

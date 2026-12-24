@@ -77,6 +77,11 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CAPTURE_MERGE_SHA: ${{ github.sha }}
         run: npm run capture:ux
+      - name: Verify desktop previews
+        if: steps.scope.outputs.relevant == 'true'
+        env:
+          UX_CAPTURE_OUTPUT: ${{ runner.temp }}/ux-screenshots
+        run: node --test .github/aw/test_ux_capture.cjs
       - name: Upload screenshot evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

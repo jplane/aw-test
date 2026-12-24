@@ -44,6 +44,8 @@ steps:
   - name: Validate provenance and prepare the report
     id: evidence
     uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+    env:
+      CAPTURE_RUN_ID: ${{ inputs.capture_run_id }}
     with:
       github-token: ${{ github.token }}
       script: |
@@ -86,8 +88,6 @@ steps:
           JSON.stringify(validated),
           { mode: 0o600 },
         );
-      env:
-        CAPTURE_RUN_ID: ${{ inputs.capture_run_id }}
 ---
 
 # UX Screenshot Artifact Publisher

@@ -25,9 +25,13 @@ requires prerelease 1.5.6 and still reports the output as experimental. A direct
 GH-AW `workflow_run` trigger also failed branch-scope validation because PR
 source branch names are open-ended; a regular trusted dispatcher now performs
 that event handling and calls the reusable publisher. Full-page screenshots
-exceeded the 32 KiB combined preview attachment limit, so only 256x144 previews
-are attached when they fit; full-size images remain in the seven-day Actions
-artifact.
+exceeded the 32 KiB combined preview attachment limit. Initial 256x144 viewport
+captures cropped out important content, as
+[Copilot review](https://github.com/jplane/aw-test/pull/106#discussion_r5048092918)
+noted. Previews are now color-reduced, 320-pixel-wide thumbnails of the complete
+desktop captures and are attached only when they fit; full-size images remain
+in the seven-day Actions artifact. The review also caught a misplaced step
+environment and a missing reusable-workflow permission; both were corrected.
 
 Evidence: [capture workflow](../.github/workflows/ux-screenshot-capture.yml),
 [trusted publisher](../.github/workflows/ux-screenshot-publish.yml),

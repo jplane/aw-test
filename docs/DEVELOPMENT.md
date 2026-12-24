@@ -325,9 +325,10 @@ reclassifies the current PR before starting GH-AW, so unrelated PRs do not incur
 an agent run. Its GH-AW publisher validates the capture run, PR association,
 current head/base/merge revisions, screenshot names, sizes and hashes before
 publishing through the `create-pull-request-artifact` safe output. The PR
-Artifact appears in the PR's **Artifacts** tab, not inline in the conversation. Preview images are
-captured at 256x144 and attached only when their combined size fits the 32 KiB
-limit; otherwise the report links to the full-size Actions artifact, retained
+Artifact appears in the PR's **Artifacts** tab, not inline in the conversation.
+Previews are 320-pixel-wide, color-reduced thumbnails of the full desktop captures
+and are attached only when their combined size fits the 32 KiB limit; otherwise
+the report links to the full-size Actions artifact, retained
 for seven days. This evidence is not a check, review, approval or merge decision.
 The publisher uses the existing `COPILOT_GITHUB_TOKEN` Actions secret; GH-AW's
 compiled setup and safe-output jobs receive their required permissions while
