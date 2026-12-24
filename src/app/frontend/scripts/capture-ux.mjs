@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import process from 'node:process';
@@ -7,6 +6,7 @@ import { createServer } from 'node:http';
 import { lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createPreview } from './ux-preview.mjs';
 
 const frontendDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repositoryRoot = path.resolve(frontendDirectory, '../../..');
@@ -157,25 +157,8 @@ async function screenshot(browser, app, url, setupPage) {
   const previewName = `${app}-preview.png`;
   const fullBytes = await page.screenshot({ path: path.join(outputDirectory, fullName), fullPage: true });
   const thumbnailPage = await context.newPage();
-  const preview = await thumbnailPage.evaluate(async (source) => {
-    const image = new globalThis.Image();
-    image.src = `data:image/png;base64,${source}`;
-    await image.decode();
-    const canvas = globalThis.document.createElement('canvas');
-    canvas.width = 320;
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * canvas.width / image.naturalWidth));
-    const drawing = canvas.getContext('2d');
-    drawing.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const pixels = drawing.getImageData(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < pixels.data.length; i += 4) {
-      for (let channel = 0; channel < 3; channel++) {
-        pixels.data[i + channel] = Math.round(pixels.data[i + channel] / 17) * 17;
-      }
-    }
-    drawing.putImageData(pixels, 0, 0);
-    return canvas.toDataURL('image/png').split(',')[1];
-  }, fullBytes.toString('base64'));
-  await writeFile(path.join(outputDirectory, previewName), Buffer.from(preview, 'base64'));
+  const preview = await createPreview(thumbnailPage, fullBytes);
+  await writeFile(path.join(outputDirectory, previewName), preview);
   await context.close();
   return Promise.all([fullName, previewName].map(async (file) => ({
     app,

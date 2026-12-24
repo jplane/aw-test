@@ -7,6 +7,22 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-24: Fit UX previews to the live attachment budget
+
+The post-merge [capture](https://github.com/jplane/aw-test/actions/runs/51637088173)
+and [publisher](https://github.com/jplane/aw-test/actions/runs/51637194621)
+created a head-bound PR Artifact on [the trial](https://github.com/jplane/aw-test/pull/107),
+but hosted screenshots exceeded the 32 KiB preview limit despite fitting in
+the local container. Previews now shrink progressively from 320 to 128 pixels
+wide to target 16 KiB per image; if they still exceed the combined limit the
+existing full-size Actions artifact fallback remains unchanged. This adjusts
+capture only and does not change the GH-AW Gallery-derived publisher, safe
+outputs, agent access, or review and merge policy.
+
+The `factory:ux` opt-in label is configured. End-to-end publication of the
+revised screenshots and account-level preview rendering remain unverified until
+the updated capture is exercised and reviewers enable the feature preview.
+
 ## 2026-12-24: Publish synthetic UX evidence as PR Artifacts
 
 Same-repository PRs targeting `main` now receive synthetic Projects and factory
