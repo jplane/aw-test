@@ -18,6 +18,9 @@ class FixTests(unittest.TestCase):
             ],
         }
         github.is_ancestor.return_value = True
+        github.closed_by_pull_requests.return_value["nodes"].insert(
+            0, {"merged": False, "mergedAt": None, "mergeCommit": None}
+        )
         issue = {"number": 42, "closed_at": "2026-12-23T11:00:00Z"}
         candidate = {
             "detector": "app-errors",

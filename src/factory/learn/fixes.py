@@ -26,11 +26,14 @@ def verified_fix(issue, candidate, current_sha, github):
         if not isinstance(nodes, list) or not nodes:
             return False
         for node in nodes:
+            if node.get("merged") is False:
+                continue
+            if node.get("merged") is not True:
+                return False
             merged = datetime.fromisoformat(node["mergedAt"].replace("Z", "+00:00"))
             commit = node["mergeCommit"]["oid"]
             if (
-                node["merged"] is True
-                and merged.tzinfo is not None
+                merged.tzinfo is not None
                 and merged < start
                 and isinstance(commit, str)
                 and SHA.fullmatch(commit)

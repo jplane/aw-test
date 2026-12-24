@@ -35,7 +35,9 @@ reads, recurrence history mistakes, and a dashboard feature boundary violation.
 The revised design uses a 45-minute threshold, trusted workflow variables,
 fresh qualifying run windows, issue-bound rechecks, and maintainer-owned
 dashboard data plumbing. Scheduled publication and real recurrence are still
-unverified.
+unverified. A [follow-up review](https://github.com/jplane/aw-test/pull/104#pullrequestreview-6497243923)
+also tightened the recurrence history gate and fixed order-dependent handling
+of unmerged closing references.
 
 The workflow and identity have not been deployed or enabled. Friction and
 post-fix detectors use bounded subsequent attempts and report insufficient

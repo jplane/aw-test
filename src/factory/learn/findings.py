@@ -115,6 +115,7 @@ def decide(candidate, issues, history_complete):
         latest.get("state_reason") != "completed"
         or "learn:fixed" not in latest["labels"]
         or latest.get("fix_verified") is not True
+        or latest.get("history_complete") is not True
     ):
         return {"action": "incomplete"}
     try:

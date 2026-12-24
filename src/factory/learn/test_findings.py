@@ -60,6 +60,12 @@ class FindingTests(unittest.TestCase):
             "incomplete",
         )
         self.assertEqual(
+            decide(CANDIDATE, [{**previous, "history_complete": False}], True)[
+                "action"
+            ],
+            "incomplete",
+        )
+        self.assertEqual(
             decide(
                 CANDIDATE, [{**previous, "closed_at": "2026-12-25T12:00:00Z"}], True
             )["action"],
