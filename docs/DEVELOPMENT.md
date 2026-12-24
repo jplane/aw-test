@@ -311,12 +311,42 @@ npm run build
 (75% lines and statements, 65% branches, 55% functions; `src/main.tsx` is
 excluded). `npm test` runs the tests without coverage. CI enforces both floors.
 
+### Automated UX screenshot evidence
+
+The `UX Screenshot Capture` workflow captures synthetic Projects and factory
+dashboard views for same-repository pull requests targeting `main` when files
+under `src/app/frontend/`, `src/factory/dashboard/`, or
+`src/app/backend/app/projects/` change. Add the `factory:ux` label to opt in
+changes outside those paths. Playwright runs in a separate, read-only Actions
+workflow with local fixtures and no application or cloud credentials.
+
+The trusted `UX Screenshot Publish` workflow waits for capture to finish and
+reclassifies the current PR before starting GH-AW, so unrelated PRs do not incur
+an agent run. Its GH-AW publisher validates the capture run, PR association,
+current head/base/merge revisions, screenshot names, sizes and hashes before
+publishing through the `create-pull-request-artifact` safe output. The PR
+Artifact appears in the PR's **Artifacts** tab, not inline in the conversation.
+Previews are 320-pixel-wide, color-reduced thumbnails of the full desktop captures
+and are attached only when their combined size fits the 32 KiB limit; otherwise
+the report links to the full-size Actions artifact, retained
+for seven days. This evidence is not a check, review, approval or merge decision.
+The publisher uses the existing `COPILOT_GITHUB_TOKEN` Actions secret; GH-AW's
+compiled setup and safe-output jobs receive their required permissions while
+the agent job remains read-only.
+
+Enable GitHub's [Pull Request Artifacts public preview](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts)
+for reviewer accounts. On public repositories, the Actions event policy must
+also allow `workflow_run` for the trusted
+`.github/workflows/ux-screenshot-publish.yml` consumer. Live publication
+remains unverified until the workflows are merged and exercised on a later PR.
+
 Separate GitHub Actions workflows run on pushes to `main` and on pull requests. The backend
 workflow provisions its own PostgreSQL service; neither workflow needs Entra
 credentials or deploys anything.
 
 Dashboard and factory-policy CI additionally run the dashboard Python/Node
-suites and factory scope/review regressions. Locally:
+suites and factory scope, review, UX-screenshot selection and artifact-provenance
+regressions. Locally:
 
 ```sh
 uv sync --project src/factory --locked
@@ -326,6 +356,7 @@ uv run --project src/factory --locked python -m unittest discover -s scripts -p 
 node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
+node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
 ```
 
 Dashboard CI covers native Azure query schemas, safe projection, timeouts,

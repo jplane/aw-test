@@ -7,6 +7,47 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-24: Publish synthetic UX evidence as PR Artifacts
+
+Same-repository PRs targeting `main` now receive synthetic Projects and factory
+dashboard screenshots when relevant paths change, with `factory:ux` as an
+override. Playwright capture runs in a read-only Actions workflow; a trusted
+`workflow_run` dispatcher reclassifies the current PR before starting GH-AW,
+which validates the artifact and invokes GH-AW's
+`create-pull-request-artifact` safe output. The GH-AW Gallery's
+[Automated PR Review](https://github.github.com/gh-aw/gallery/automated-pr-review/)
+informed the read-only agent and safe-output pattern, but no Gallery workflow
+covered screenshot capture and PR Artifact publication end to end. Capture stays
+outside the agent job so PR-controlled app code is not executed by the publisher.
+
+The stable GH-AW 1.4.8 compiler did not support PR Artifacts, so compilation
+requires prerelease 1.5.6 and still reports the output as experimental. A direct
+GH-AW `workflow_run` trigger also failed branch-scope validation because PR
+source branch names are open-ended; a regular trusted dispatcher now performs
+that event handling and calls the reusable publisher. Full-page screenshots
+exceeded the 32 KiB combined preview attachment limit. Initial 256x144 viewport
+captures cropped out important content, as
+[Copilot review](https://github.com/jplane/aw-test/pull/106#discussion_r5048092918)
+noted. Previews are now color-reduced, 320-pixel-wide thumbnails of the complete
+desktop captures and are attached only when they fit; full-size images remain
+in the seven-day Actions artifact. The review also caught a misplaced step
+environment and a missing reusable-workflow permission; both were corrected.
+A [follow-up](https://github.com/jplane/aw-test/pull/106#discussion_r5048156091)
+aligned the matched-path limit with inventories containing both sides of renames.
+
+Evidence: [capture workflow](../.github/workflows/ux-screenshot-capture.yml),
+[trusted publisher](../.github/workflows/ux-screenshot-publish.yml),
+[GH-AW artifact source and lock](../.github/workflows/ux-pr-artifacts.md),
+[scope tests](../.github/aw/test_ux_screenshot_scope.cjs),
+[artifact validation tests](../.github/aw/test_ux_artifact_validation.cjs),
+and [GH-AW PR Artifact documentation](https://github.github.com/gh-aw/reference/safe-outputs-pull-requests/#pull-request-artifacts-create-pull-request-artifact).
+Ten focused Node tests passed, GH-AW strict compilation passed, and the local
+Playwright run produced both previews within the attachment budget. Live
+publication remains unverified until these workflows are merged, the Actions
+event policy permits the publisher, and GitHub's Pull Request Artifacts preview
+is enabled for reviewers. The artifact is review evidence only, not a check,
+approval, or merge decision.
+
 ## 2026-12-24: Prepare evidence and identity boundaries for Learn
 
 The Learn implementation starts with bounded Azure histogram evidence and

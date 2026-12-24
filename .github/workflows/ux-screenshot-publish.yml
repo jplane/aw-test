@@ -1,0 +1,96 @@
+name: UX Screenshot Publish
+
+on:
+  # Capture is limited to same-repository PRs targeting main; source branch names are intentionally open.
+  workflow_run:
+    workflows: ["UX Screenshot Capture"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  classify:
+    if: >-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.name == 'UX Screenshot Capture'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.repository.full_name == github.repository
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.pull_requests[0].number != null
+      && github.event.workflow_run.pull_requests[1].number == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.scope.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/aw/ux_screenshot_scope.cjs
+          sparse-checkout-cone-mode: false
+      - name: Reclassify the current PR before starting GH-AW
+        id: scope
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const path = require("node:path");
+            const { classifyUxScope, hasCompleteFileList } = require(path.join(
+              process.env.GITHUB_WORKSPACE,
+              ".github/aw/ux_screenshot_scope.cjs",
+            ));
+
+            const run = context.payload.workflow_run;
+            const associated = run?.pull_requests || [];
+            const repository = context.repo.owner + "/" + context.repo.repo;
+            if (run?.name !== "UX Screenshot Capture" || run.event !== "pull_request"
+              || run.repository?.full_name !== repository
+              || run.head_repository?.full_name !== repository
+              || associated.length !== 1 || !Number.isSafeInteger(associated[0].number)) {
+              throw new Error("Capture run does not have one trusted same-repository PR association.");
+            }
+
+            const pullNumber = associated[0].number;
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: pullNumber,
+            });
+            if (pr.state !== "open" || pr.base.ref !== "main"
+              || pr.head.repo?.full_name !== repository) {
+              throw new Error("Screenshot publication requires an open same-repository PR targeting main.");
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo, pull_number: pullNumber, per_page: 100,
+            });
+            if (!hasCompleteFileList(pr.changed_files, files)) {
+              throw new Error("Cannot classify an incomplete PR changed-file inventory.");
+            }
+            const scope = classifyUxScope(files, pr.labels);
+            core.setOutput("relevant", String(scope.relevant));
+
+  publish:
+    if: >-
+      needs.classify.outputs.relevant == 'true'
+    needs: classify
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write # Required by the compiled GH-AW activation job.
+      issues: write # Required by GH-AW lifecycle reporting; the agent remains read-only.
+      pull-requests: write
+    uses: ./.github/workflows/ux-pr-artifacts.lock.yml
+    with:
+      capture_run_id: ${{ github.event.workflow_run.id }}
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+      GH_AW_DEFAULT_OTLP_ENDPOINT: ${{ secrets.GH_AW_DEFAULT_OTLP_ENDPOINT }}
+      GH_AW_DEFAULT_OTLP_HEADERS: ${{ secrets.GH_AW_DEFAULT_OTLP_HEADERS }}
+      GH_AW_GITHUB_MCP_SERVER_TOKEN: ${{ secrets.GH_AW_GITHUB_MCP_SERVER_TOKEN }}
+      GH_AW_GITHUB_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN }}
