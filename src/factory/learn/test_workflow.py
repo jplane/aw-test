@@ -21,7 +21,7 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", collection)
         self.assertIn("vars.FACTORY_LEARN_ENABLED == 'true'", collection)
         self.assertIn("vars.FACTORY_CODING_WORKER_ENABLED", collection)
-        self.assertIn("vars.FACTORY_TIERED_SCOPE_ENABLED", collection)
+        self.assertNotIn("FACTORY_TIERED_SCOPE_ENABLED", collection)
         agent = job(text, "agent")
         permissions = agent.split("permissions:", 1)[1].split("cache-mode:", 1)[0]
         self.assertNotIn("id-token: write", permissions)

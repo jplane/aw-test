@@ -32,12 +32,15 @@ creation, so time spent waiting before the agent starts is not reported as
 active work. [PR review](https://github.com/jplane/aw-test/pull/104#pullrequestreview-6497126478)
 identified an unreachable dwell threshold, unavailable repository-variable
 reads, recurrence history mistakes, and a dashboard feature boundary violation.
-The revised design uses a 45-minute threshold, trusted workflow variables,
+The revised design uses a 45-minute threshold, a trusted worker-enabled input,
 fresh qualifying run windows, issue-bound rechecks, and maintainer-owned
 dashboard data plumbing. Scheduled publication and real recurrence are still
 unverified. A [follow-up review](https://github.com/jplane/aw-test/pull/104#pullrequestreview-6497243923)
 also tightened the recurrence history gate and fixed order-dependent handling
 of unmerged closing references.
+After the tiered-scope switch was removed on `main`, Learn's friction checks
+were aligned with the remaining worker pause switch so deleting the obsolete
+variable cannot silently disable detection.
 
 The workflow and identity have not been deployed or enabled. Friction and
 post-fix detectors use bounded subsequent attempts and report insufficient
@@ -46,6 +49,25 @@ real scheduled operation remain unverified; do not activate the workflow yet.
 Azure/login is pinned to a full commit and used only in the isolated collection
 and recheck jobs; the compiler's new-action security-review warning needs
 maintainer review.
+
+## 2026-12-24: Make tiered worker scope the default
+
+The tiered-scope activation switch was a temporary guard while review gates
+were being installed. Remove it from worker activation and admission: standard
+and elevated scope are now the worker's default, while
+`FACTORY_CODING_WORKER_ENABLED` remains the pause switch and is rechecked
+before publication. File restrictions, designated-owner review, CI and
+maintainer-only boundaries are unchanged. The existing
+[Code Improvement gallery pattern](https://github.github.com/gh-aw/gallery/code-improvement/)
+still applies; no new workflow is needed.
+
+The Azure runbook previously described automation as disabled after its
+activation. The [automatic deployment](https://github.com/jplane/aw-test/actions/runs/51595836332)
+and [live smoke](https://github.com/jplane/aw-test/actions/runs/51596251046)
+steps succeeded; current flag values can change independently. The changed
+worker workflow still needs a reviewed merge and a separate live issue trial.
+Remove the obsolete repository variable only after the updated workflow reaches
+`main`; deleting it earlier would stop the current worker.
 
 ## 2026-12-24: Retire local factory infrastructure after accepted Azure cutover
 

@@ -277,7 +277,7 @@ def friction_rechecks(github, now, main_sha):
         start = now - timedelta(minutes=15)
         if closed.tzinfo is None or start <= closed:
             continue
-        enabled = github.worker_enabled and github.tiered_scope_enabled
+        enabled = github.worker_enabled
         workflow, _ = _read(
             f"https://api.github.com/repos/{REPOSITORY}/actions/workflows/factory-coding-worker.lock.yml",
             github.headers,

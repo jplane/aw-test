@@ -265,7 +265,7 @@ class AzureMetrics:
 
 
 class GitHubEvidence:
-    def __init__(self, token, worker_enabled=False, tiered_scope_enabled=False):
+    def __init__(self, token, worker_enabled=False):
         if not token:
             raise ValueError("GitHub read token is required")
         self.headers = {
@@ -275,7 +275,6 @@ class GitHubEvidence:
         }
         self.friction_status = "unknown"
         self.worker_enabled = worker_enabled is True
-        self.tiered_scope_enabled = tiered_scope_enabled is True
 
     def _pages(self, path, key, limit=10):
         result = []
@@ -347,7 +346,7 @@ class GitHubEvidence:
 
     def collect_friction(self, now):
         self.friction_status = "unavailable"
-        if not (self.worker_enabled and self.tiered_scope_enabled):
+        if not self.worker_enabled:
             self.friction_status = "disabled or unconfigured"
             return []
         workflow, _ = _read(

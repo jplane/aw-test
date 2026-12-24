@@ -135,7 +135,6 @@ def main():
         github = GitHubEvidence(
             os.environ["GH_TOKEN"],
             worker_enabled=os.getenv("FACTORY_CODING_WORKER_ENABLED") == "true",
-            tiered_scope_enabled=os.getenv("FACTORY_TIERED_SCOPE_ENABLED") == "true",
         )
         sha = os.environ["GITHUB_SHA"]
         if not re.fullmatch(r"[a-f0-9]{40}", sha):

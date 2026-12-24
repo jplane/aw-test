@@ -103,13 +103,13 @@ not a partial PR claiming completion.
 
 ## Activation and enforcement
 
-This PR changes repository files, not live branch protection. Before enabling
-the broader scope, a maintainer must:
+Tiered scope is the worker's default; repository files alone do not configure
+live branch protection. Before enabling the worker in an installation, a
+maintainer must:
 
-1. Keep `FACTORY_TIERED_SCOPE_ENABLED` unset or `false` (the broader worker
-   requires this new opt-in as well as `FACTORY_CODING_WORKER_ENABLED=true`);
-   pause any in-flight work as needed. Review and
-   merge the scope, CODEOWNERS, tests, and review/check workflows together.
+1. Keep `FACTORY_CODING_WORKER_ENABLED` unset or `false` and pause any in-flight
+   work as needed. Review and merge the scope, CODEOWNERS, tests, and
+   review/check workflows together.
 2. Create a dedicated GitHub App installed only on `jplane/aw-test`, with
    Contents/read, Pull requests/read, and Checks/write. Create the
    `factory-review` environment with deployment branches restricted to `main`
@@ -119,7 +119,7 @@ the broader scope, a maintainer must:
    this environment or key. No credential is exposed to the coding agent.
    For public repositories, also configure an active Actions event policy
    scoped only to `.github/workflows/factory-review-gate.yml`, allowing
-   `pull_request_target` and `workflow_run`. GitHub otherwise blocks the target
+   `pull_request_target` and `workflow_dispatch`. GitHub otherwise blocks the target
    event by default. Do not allow the event repository-wide or change the
    evaluator's main-only checkout and secret boundary.
 3. Require **backend**, **frontend**, **dashboard**, and **factory-policy**
@@ -133,8 +133,8 @@ the broader scope, a maintainer must:
 4. Test separate standard-scope and elevated-scope drafts after merge. Verify that
    missing/stale/wrong-owner approval blocks elevated scope, current-owner approval
    passes it, and all required CI runs apply to the final head.
-5. Set `FACTORY_TIERED_SCOPE_ENABLED=true` and enable the existing worker switch
-   only after these controls are verified. Absent or
+5. Set `FACTORY_CODING_WORKER_ENABLED=true` only after these controls are
+   verified. Absent or
    approval-paused CI is not a pass; Actions-token-created PRs can require
    human approval before workflows run.
 

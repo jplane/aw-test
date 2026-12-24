@@ -135,7 +135,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(detect.call_args.args[0][0]["job"], "backend")
 
     def test_friction_requires_executed_attempts_and_no_existing_pr(self):
-        github = GitHubEvidence("token", worker_enabled=True, tiered_scope_enabled=True)
+        github = GitHubEvidence("token", worker_enabled=True)
         runs = [
             {
                 "id": number,
@@ -190,7 +190,7 @@ class EvidenceTests(unittest.TestCase):
         github = GitHubEvidence("token")
         with patch("evidence._read", side_effect=AssertionError("Unexpected API read")):
             self.assertEqual(github.collect_friction(NOW), [])
-        github = GitHubEvidence("token", worker_enabled=True, tiered_scope_enabled=True)
+        github = GitHubEvidence("token", worker_enabled=True)
 
         run = {
             "id": 5,

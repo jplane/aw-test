@@ -193,9 +193,10 @@ expired; manual dispatch from `main` instead targets the then-current head.
 Publication itself is not deployment. A separate main-only
 [component workflow](../.github/workflows/deploy-azure.yml) consumes its verified
 per-attempt manifest receipt, stages changed Azure revisions and checks actual
-serving provenance. Automatic deployment remains disabled until reviewed cleanup
-and its affected-component deployment pass smoke; the local launcher retains
-its existing public release-reader behavior.
+serving provenance. Automatic deployment is enabled per component through
+GitHub environment variables after acceptance; see the
+[Azure runbook](AZURE.md#acceptance-activation-and-webhook-cutover). The local
+launcher retains its existing public release-reader behavior.
 
 The four image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,

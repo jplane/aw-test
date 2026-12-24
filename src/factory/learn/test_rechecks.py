@@ -224,7 +224,6 @@ class RecheckTests(unittest.TestCase):
 
         self.github._pages.side_effect = pages
         self.github.worker_enabled = True
-        self.github.tiered_scope_enabled = True
         with (
             patch("rechecks._read", side_effect=read),
             patch("rechecks.verified_fix", return_value=True),

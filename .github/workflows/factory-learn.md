@@ -89,7 +89,6 @@ jobs:
           AZURE_RESOURCE_PREFIX: ${{ vars.AZURE_RESOURCE_PREFIX }}
           AZURE_METRICS_ENDPOINT: ${{ vars.AZURE_METRICS_ENDPOINT }}
           FACTORY_CODING_WORKER_ENABLED: ${{ vars.FACTORY_CODING_WORKER_ENABLED }}
-          FACTORY_TIERED_SCOPE_ENABLED: ${{ vars.FACTORY_TIERED_SCOPE_ENABLED }}
         run: uv run --project src/factory --locked python src/factory/learn/collect_run.py
   agent:
     needs: [collect]

@@ -10,9 +10,9 @@ persistence, database privilege separation, frontend readiness and hosted
 Observe have passed. The existing review webhook now targets Azure; a genuine
 signed ping and owner-comment redelivery reached the protected main workflow.
 See the acceptance evidence and explicitly deferred hardening below.
-Automatic deployment and periodic validation remain disabled until this
-retirement PR reaches reviewed `main`, its affected dashboard/relay images are
-deployed and live smoke passes. Local factory hosting, SQLite relay and
+Automatic component deployment and periodic validation were enabled after
+retirement and live smoke; their current state is controlled by the GitHub
+environment variables described below. Local factory hosting, SQLite relay and
 observability stores/adapters are removed; local app/PostgreSQL and the
 explicitly cloud-disabled loopback dashboard preview remain supported.
 
@@ -275,8 +275,8 @@ ran. Different-version rollback can accompany suitable subsequent releases.
 Approval-specific live evidence waits for the next legitimate current-head
 owner approval; do not manufacture one.
 
-These deferred hardening items do not block POC acceptance. Automation
-activation and legacy retirement remain separate explicit operator decisions.
+These deferred hardening items do not block POC acceptance. Legacy retirement
+and automation activation were separate operator decisions.
 The fuller validation checklist is retained below for future hardening:
 
 1. Sign in through the SPA, perform authorized Projects CRUD and confirm
@@ -337,8 +337,9 @@ current-head review. Do not manufacture approval evidence. Keep the old relay
 available until cutover succeeds, then stop it and inspect missed deliveries.
 Rollback the existing hook URL if transport fails.
 
-After acceptance and a separate explicit operator decision, enable automatic
-component deployment and six-hour live checks:
+After acceptance and a separate explicit operator decision, automatic component
+deployment and six-hour live checks were enabled. For a new installation, enable
+them only after acceptance:
 
 ```sh
 for component in app dashboard relay; do
