@@ -46,8 +46,8 @@ test("stages are connected to triage and review", () => {
 
 test("renders actual statuses", async () => {
   const { elements, stages } = await setup();
-  assert.equal(elements["factory-delivery"].hidden, true);
-  assert.equal(elements["issue-flows"].textContent, "");
+  assert.equal(elements["factory-delivery"].hidden, false);
+  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
   assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), false);
   assert.equal(elements["issue-flows-hint"].classes.has("visually-hidden"), false);
   assert.equal(elements.notice.hidden, true);

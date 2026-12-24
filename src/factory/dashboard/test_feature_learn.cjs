@@ -36,3 +36,24 @@ test("Learn distinguishes executed, stale, and failed collection from source com
   await stages[7].click();
   assert.match(elements["issue-flows"].textContent, /Collection failed/);
 });
+
+test("switching from Learn to journeys cancels pending data and permits a fresh request", async () => {
+  const { elements, stages, setFetch } = await setup(fixture());
+  let finish;
+  setFetch(() => new Promise((resolve) => { finish = resolve; }));
+  const pending = stages[7].click();
+  assert.equal(stages[7].getAttribute("aria-pressed"), "true");
+  assert.equal(elements["journeys-view"].getAttribute("aria-pressed"), "false");
+  assert.equal(elements["worker-timeline"].hidden, true);
+  elements["journeys-view"].click();
+  assert.equal(stages[7].getAttribute("aria-pressed"), "false");
+  assert.equal(elements["journeys-view"].getAttribute("aria-pressed"), "true");
+  finish({ ok: true, json: async () => ({ issues: [{ title: "stale" }] }) });
+  await pending;
+  setFetch(async () => ({ ok: true, json: async () => ({
+    checked_at: new Date().toISOString(), issues: [], runs: [],
+  }) }));
+  await stages[7].click();
+  assert.match(elements["issue-flows"].textContent, /No Learn findings/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /stale/);
+});
