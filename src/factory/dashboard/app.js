@@ -935,7 +935,7 @@ function renderObserve() {
   if (!observeData.enabled) {
     $("map-observe").textContent = "Not configured";
     container.append(element("p",
-      "Observe is not configured. Start the observability Compose profile, enable backend telemetry, and start this dashboard with --observe-jaeger-port, --observe-prometheus-port and --observe-loki-port. See src/factory/dashboard/README.md.",
+      "Observe is not configured. Use the hosted Azure dashboard for application telemetry; cloud integrations are disabled in local preview. See docs/AZURE.md.",
       "empty"));
     restoreStageFocus(container, focusTarget);
     return;

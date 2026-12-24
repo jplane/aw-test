@@ -10,11 +10,12 @@ uses one fixed development identity.
 · [Software factory roadmap](docs/factory/ROADMAP.md)
 · [Factory dashboard](src/factory/dashboard/README.md)
 
-Azure rollout is staged: the shared foundation and native telemetry ingestion
-are verified, but the new app, dashboard and relay still await trusted-main
-publication and live acceptance. Automatic deployment is disabled and the
-existing webhook is unchanged. Local app/PostgreSQL development remains
-supported; legacy local factory/telemetry infrastructure stays until cutover.
+The Azure POC is deployed and accepted, including application/database behavior,
+hosted Observe and genuine signed review transport through the existing webhook.
+Local app/PostgreSQL development and a loopback dashboard preview remain
+supported; local telemetry stores, SQLite relay and tunnels are retired.
+Automatic rollout and periodic smoke remain disabled until this cleanup reaches
+reviewed `main`, its affected cloud components are deployed and smoke passes.
 
 ## The agentic software factory today
 
@@ -32,14 +33,14 @@ flowchart TD
     Harness["Build harness · manual and agent-assisted<br/>People initiate changes and open PRs;<br/>a GH-AW worker opens draft PRs for factory:ready issues;<br/>no fix-up workflow"]
     Checks["Automated checks · required<br/>Backend and frontend CI: lint, tests, coverage,<br/>migration checks, type checks, and build;<br/>no dedicated security scan workflow"]
     Review["Review and merge · human merge decision<br/>Active Copilot review ruleset requests reviews for drafts and new pushes;<br/>GH-AW comment-only reviewer retired;<br/>CI required; zero required approvals; no auto-merge"]
-    Deploy["Deploy · staged Azure rollout<br/>CI-gated GHCR release with immutable receipts;<br/>independent component deployment implemented;<br/>automatic rollout not yet activated"]
-    Monitor["Monitor · Azure migration<br/>Native OTel ingestion verified;<br/>Azure-backed Observe implemented;<br/>application cutover and Learn still pending"]
+    Deploy["Deploy · Azure POC accepted<br/>CI-gated GHCR release with immutable receipts;<br/>independent component rollout and recovery;<br/>automation activation follows reviewed cleanup"]
+    Monitor["Monitor · Azure Observe<br/>Native application metrics, traces and correlated logs;<br/>signed review webhook cut over;<br/>Learn remains deferred"]
 
     Intent --> Queue
     Signals --> Queue
     Queue --> Harness --> Checks --> Review
     Review -->|Revise| Harness
     Review --> Deploy
-    Deploy -.-> Monitor
+    Deploy --> Monitor
     Monitor -.-> Signals
 ```

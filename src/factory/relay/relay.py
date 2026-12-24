@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
-"""Protected, local GitHub review-event relay; never approves or merges."""
+"""Protected Azure Table-backed GitHub review relay; never approves or merges."""
 
 import argparse
-import fcntl
 import hashlib
 import hmac
 import json
 import logging
 import os
 import re
-import secrets
 import signal
-import sqlite3
-import stat
-import subprocess
 import threading
 import time
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from queue_errors import DeliveryConflict, QueueFull, StorageError
@@ -29,9 +21,6 @@ from queue_errors import DeliveryConflict, QueueFull, StorageError
 REPOSITORY = "jplane/aw-test"
 REPOSITORY_ID = 1497104379
 WORKFLOW = "factory-review-gate.yml"
-DEFAULT_DATA = (
-    Path(__file__).resolve().parent / "../../.."
-).resolve() / ".factory-relay"
 MAX_BODY = 1024 * 1024
 DELIVERY_ID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -45,34 +34,12 @@ class Config:
     dispatch_token: str = field(repr=False)
 
     @classmethod
-    def load(cls, directory):
-        if os.getenv("RELAY_TABLE_ENDPOINT"):
-            secret = os.environ.get("FACTORY_RELAY_WEBHOOK_SECRET", "")
-            token = os.environ.get("FACTORY_RELAY_DISPATCH_TOKEN", "")
-            if len(secret) < 32 or not re.fullmatch(r"[A-Za-z0-9_]+", token):
-                raise ValueError(
-                    "Configure separate relay webhook and dispatch secrets."
-                )
-            return cls(secret, token)
-        path = directory / "config.json"
-        for item in (directory, path):
-            metadata = item.stat()
-            if metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) & 0o077:
-                raise ValueError(
-                    "Relay state and config must be private to their owner."
-                )
-        data = json.loads(path.read_text())
-        if not isinstance(data, dict):
-            raise TypeError("Relay config must be a JSON object.")
-        secret = data.get("webhook_secret")
-        token = os.getenv("FACTORY_RELAY_DISPATCH_TOKEN") or data.get("dispatch_token")
-        if not isinstance(secret, str) or len(secret) < 32:
-            raise ValueError("Configure a webhook secret of at least 32 characters.")
-        if not isinstance(token, str) or not token.strip():
-            raise ValueError("Set the separate, repository-scoped dispatch_token.")
-        if not re.fullmatch(r"[A-Za-z0-9_]+", token.strip()):
-            raise ValueError("Invalid dispatch token format.")
-        return cls(secret, token.strip())
+    def load(cls):
+        secret = os.environ.get("FACTORY_RELAY_WEBHOOK_SECRET", "")
+        token = os.environ.get("FACTORY_RELAY_DISPATCH_TOKEN", "")
+        if len(secret) < 32 or not re.fullmatch(r"[A-Za-z0-9_]+", token):
+            raise ValueError("Configure separate relay webhook and dispatch secrets.")
+        return cls(secret, token)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -132,154 +99,6 @@ class Dispatcher:
             raise DispatchError("network_error", True) from None
         except (ValueError, UnicodeError):
             raise DispatchError("invalid_response", False) from None
-
-
-class Queue:
-    def __init__(self, directory, capacity=1000):
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.path = directory / "queue.sqlite3"
-        self.capacity = capacity
-        fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-        os.close(fd)
-        with self.connect() as db:
-            db.executescript("""
-                PRAGMA journal_mode=WAL;
-                CREATE TABLE IF NOT EXISTS deliveries (
-                    id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL,
-                    pull_number INTEGER NOT NULL, action TEXT NOT NULL,
-                    head_sha TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued',
-                    attempts INTEGER NOT NULL DEFAULT 0,
-                    next_attempt REAL NOT NULL DEFAULT 0,
-                    received_at REAL NOT NULL, run_id INTEGER, error_code TEXT
-                );
-                CREATE TABLE IF NOT EXISTS metrics (
-                    name TEXT PRIMARY KEY, value INTEGER NOT NULL
-                );
-            """)
-
-    @contextmanager
-    def connect(self):
-        db = sqlite3.connect(self.path, timeout=5)
-        db.row_factory = sqlite3.Row
-        try:
-            with db:
-                yield db
-        finally:
-            db.close()
-
-    def recover(self):
-        # Only the locked worker recovers abandoned dispatches. Delivery is
-        # at-least-once; the trusted gate always rereads current state.
-        with self.connect() as db:
-            db.execute(
-                "UPDATE deliveries SET status='queued' WHERE status='dispatching'"
-            )
-
-    @staticmethod
-    def increment(db, name):
-        db.execute(
-            "INSERT INTO metrics VALUES (?, 1) "
-            "ON CONFLICT(name) DO UPDATE SET value=value+1",
-            (name,),
-        )
-
-    def ignored_bot(self):
-        with self.connect() as db:
-            self.increment(db, "ignored_bots")
-
-    def enqueue(self, delivery, digest, number, action, head):
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            existing = db.execute(
-                "SELECT id,digest FROM deliveries WHERE id=? OR digest=?",
-                (delivery, digest),
-            ).fetchall()
-            if any(
-                row["id"] == delivery and row["digest"] != digest for row in existing
-            ):
-                raise DeliveryConflict
-            if existing:
-                self.increment(db, "duplicates")
-                return "duplicate"
-            count = db.execute(
-                "SELECT count(*) FROM deliveries WHERE status!='accepted'"
-            ).fetchone()[0]
-            if count >= self.capacity:
-                raise QueueFull
-            db.execute(
-                "DELETE FROM deliveries WHERE id IN "
-                "(SELECT id FROM deliveries WHERE status='accepted' "
-                "ORDER BY received_at DESC LIMIT -1 OFFSET 2000)"
-            )
-            db.execute(
-                "INSERT INTO deliveries(id,digest,pull_number,action,head_sha,received_at) "
-                "VALUES (?,?,?,?,?,?)",
-                (delivery, digest, number, action, head, time.time()),
-            )
-        return "queued"
-
-    def claim(self, now=None):
-        with self.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT * FROM deliveries WHERE status IN ('queued','retrying') "
-                "AND next_attempt<=? ORDER BY received_at LIMIT 1",
-                (time.time() if now is None else now,),
-            ).fetchone()
-            if row is None:
-                return None
-            db.execute(
-                "UPDATE deliveries SET status='dispatching',attempts=attempts+1 WHERE id=?",
-                (row["id"],),
-            )
-            return {**dict(row), "attempts": row["attempts"] + 1}
-
-    def finish(self, delivery, status, run_id=None, error=None, delay=0):
-        with self.connect() as db:
-            cursor = db.execute(
-                "UPDATE deliveries SET status=?,run_id=?,error_code=?,next_attempt=? "
-                "WHERE id=? AND status='dispatching'",
-                (status, run_id, error, time.time() + delay, delivery),
-            )
-            if cursor.rowcount != 1:
-                raise sqlite3.IntegrityError("Claimed delivery was not updated.")
-
-    def retry(self, delivery):
-        with self.connect() as db:
-            cursor = db.execute(
-                "UPDATE deliveries SET status='queued',attempts=0,error_code=NULL,"
-                "next_attempt=0 WHERE id=? AND status='failed'",
-                (delivery,),
-            )
-            if cursor.rowcount != 1:
-                raise ValueError("No failed delivery with that ID.")
-
-    def status(self, running):
-        with self.connect() as db:
-            counts = {
-                name: 0
-                for name in ("queued", "dispatching", "retrying", "failed", "accepted")
-            }
-            counts.update(
-                dict(
-                    db.execute("SELECT status,count(*) FROM deliveries GROUP BY status")
-                )
-            )
-            metrics = dict(db.execute("SELECT name,value FROM metrics"))
-            events = [
-                dict(row)
-                for row in db.execute(
-                    "SELECT id,pull_number,status,attempts,run_id,error_code "
-                    "FROM deliveries ORDER BY received_at DESC LIMIT 20"
-                )
-            ]
-        return {
-            "running": running,
-            "counts": counts,
-            "events": events,
-            "ignored_bots": metrics.get("ignored_bots", 0),
-            "duplicates": metrics.get("duplicates", 0),
-        }
 
 
 class Relay:
@@ -364,7 +183,7 @@ class Relay:
         delivery = self.queue.claim()
         if delivery is None:
             return False
-        ownership = {"claim": delivery["claim"]} if "claim" in delivery else {}
+        ownership = {"claim": delivery["claim"]}
         try:
             run_id = self.dispatcher.dispatch(delivery["pull_number"])
         except DispatchError as error:
@@ -399,7 +218,7 @@ class Relay:
                 self.wake.clear()
                 if not self.process_one():
                     self.wake.wait(1)
-        except (sqlite3.Error, OSError, StorageError):
+        except (OSError, StorageError):
             LOG.error("Relay storage failed; dispatch worker stopped.")
 
     def status(self):
@@ -414,10 +233,9 @@ class Relay:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, relay, status_only=False):
+    def __init__(self, address, relay):
         super().__init__(address, Handler)
         self.relay = relay
-        self.status_only = status_only
         self.slots = threading.BoundedSemaphore(32)
 
     def process_request(self, request, client_address):
@@ -466,28 +284,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_GET(self):
-        if self.server.status_only and self.path == "/status":
-            port = self.server.server_port
-            if (
-                self.headers.get("Host")
-                not in (f"127.0.0.1:{port}", f"localhost:{port}")
-                or self.headers.get("Origin")
-                or (self.headers.get("Sec-Fetch-Site") == "cross-site")
-            ):
-                self.respond(403, {"error": "invalid_status_origin"})
-                return
-            try:
-                self.respond(200, self.server.relay.status())
-            except (sqlite3.Error, StorageError):
-                self.respond(503, {"error": "queue_storage_unavailable"})
-        elif not self.server.status_only and self.path == "/healthz":
+        if self.path == "/healthz":
             running = self.server.relay.worker.is_alive()
             self.respond(200 if running else 503, {"running": running})
         else:
             self.respond(404, {"error": "not_found"})
 
     def do_POST(self):
-        if self.server.status_only or self.path != "/webhooks/github":
+        if self.path != "/webhooks/github":
             self.respond(404, {"error": "not_found"})
             return
         lengths = self.headers.get_all("Content-Length", [])
@@ -525,175 +329,64 @@ class Handler(BaseHTTPRequestHandler):
             code, result = 503, {"error": "queue_full"}
         except DeliveryConflict:
             code, result = 409, {"error": "delivery_id_conflict"}
-        except (sqlite3.Error, StorageError):
+        except StorageError:
             LOG.error("Webhook queue write failed.")
             code, result = 503, {"error": "queue_storage_unavailable"}
         self.respond(code, result)
 
 
-def initialize(directory):
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if stat.S_IMODE(directory.stat().st_mode) & 0o077:
-        raise ValueError("Use a private relay data directory (mode 700).")
-    fd = os.open(directory / "config.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as output:
-        json.dump(
-            {"webhook_secret": secrets.token_hex(32), "dispatch_token": ""},
-            output,
-            indent=2,
-        )
-    print(f"Private config created: {directory / 'config.json'}")
-    print("Set dispatch_token in that file; do not share or commit its contents.")
-
-
-def install_hook(config, url):
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme != "https"
-        or parsed.username
-        or parsed.password
-        or (
-            not parsed.hostname
-            or not re.fullmatch(r"[a-zA-Z0-9.-]+\.devtunnels\.ms", parsed.hostname)
-            or parsed.port not in (None, 443)
-            or parsed.query
-            or parsed.fragment
-        )
-    ):
-        raise ValueError("Supply the HTTPS devtunnel base URL, without credentials.")
-    endpoint = f"https://{parsed.hostname}/webhooks/github"
-    payload = {
-        "name": "web",
-        "active": True,
-        "events": ["pull_request_review"],
-        "config": {
-            "url": endpoint,
-            "content_type": "json",
-            "secret": config.webhook_secret,
-            "insecure_ssl": "0",
-        },
-    }
-    # Setup uses the operator's gh credentials, never the runtime dispatch token.
-    result = subprocess.run(
-        [
-            "gh",
-            "api",
-            "--hostname",
-            "github.com",
-            "--method",
-            "POST",
-            f"repos/{REPOSITORY}/hooks",
-            "--input",
-            "-",
-        ],
-        input=json.dumps(payload),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode:
-        raise RuntimeError(
-            "GitHub webhook creation failed; inspect gh access separately."
-        )
-    response = json.loads(result.stdout)
-    print(f"Repository webhook created: {response['id']} -> {endpoint}")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init")
     serve = commands.add_parser("serve")
     serve.add_argument("--bind", default="127.0.0.1")
-    serve.add_argument("--status-bind", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8767)
-    serve.add_argument("--status-port", type=int, default=8768)
-    hook = commands.add_parser("hook")
-    hook.add_argument("--url", required=True)
     retry = commands.add_parser("retry")
     retry.add_argument("delivery")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    if args.command == "init":
-        initialize(args.data_dir)
-        return
-    config = Config.load(args.data_dir)
-    if args.command == "hook":
-        install_hook(config, args.url)
-        return
-    cloud = bool(os.getenv("RELAY_TABLE_ENDPOINT"))
-    if cloud:
-        from azure.data.tables import TableServiceClient
-        from azure.identity import ManagedIdentityCredential
-        from table_queue import TableQueue
+    if args.command == "retry" and not DELIVERY_ID.fullmatch(args.delivery):
+        parser.error("Invalid delivery ID.")
+    endpoint = os.environ.get("RELAY_TABLE_ENDPOINT", "")
+    if not re.fullmatch(r"https://[a-z0-9]+\.table\.core\.windows\.net/?", endpoint):
+        raise ValueError("Configure an Azure Storage Table endpoint.")
+    config = Config.load()
 
-        endpoint = os.environ["RELAY_TABLE_ENDPOINT"]
-        if not re.fullmatch(
-            r"https://[a-z0-9]+\.table\.core\.windows\.net/?", endpoint
-        ):
-            raise ValueError("Configure an Azure Storage Table endpoint.")
-        credential = ManagedIdentityCredential(
+    from azure.data.tables import TableServiceClient
+    from azure.identity import ManagedIdentityCredential
+    from table_queue import TableQueue
+
+    with (
+        ManagedIdentityCredential(
             client_id=os.environ.get("AZURE_CLIENT_ID")
-        )
-        service = TableServiceClient(
+        ) as credential,
+        TableServiceClient(
             endpoint,
             credential=credential,
             retry_total=2,
             connection_timeout=2,
             read_timeout=5,
-        )
+        ) as service,
+    ):
         queue = TableQueue(
             service.get_table_client("deliveries"),
             service.get_table_client("relaystatus"),
         )
-    else:
-        queue = Queue(args.data_dir)
-    if args.command == "retry":
-        if not DELIVERY_ID.fullmatch(args.delivery):
-            raise ValueError("Invalid delivery ID.")
-        queue.retry(args.delivery.lower())
-        print("Delivery queued for retry.")
-        return
-    lock = None
-    if not cloud:
-        lock = os.open(args.data_dir / "worker.lock", os.O_CREAT | os.O_RDWR, 0o600)
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    queue.recover()
-    relay = Relay(config, queue)
-    public = Server((args.bind, args.port), relay)
-    status_server = (
-        None
-        if cloud
-        else Server((args.status_bind, args.status_port), relay, status_only=True)
-    )
-    relay.worker.start()
-    if status_server:
-        threading.Thread(target=status_server.serve_forever, daemon=True).start()
-    print(
-        f"Signed webhook endpoint: http://{args.bind}:{public.server_port}/webhooks/github"
-    )
-    if status_server:
-        print(
-            f"Private status endpoint: http://{args.status_bind}:{status_server.server_port}/status"
-        )
-    previous_sigterm = signal.signal(signal.SIGTERM, signal.default_int_handler)
-    try:
-        public.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        signal.signal(signal.SIGTERM, previous_sigterm)
-        if status_server:
-            status_server.shutdown()
-            status_server.server_close()
-        public.server_close()
-        relay.close()
-        if lock is not None:
-            os.close(lock)
-        if cloud:
-            service.close()
-            credential.close()
+        if args.command == "retry":
+            queue.retry(args.delivery.lower())
+            print("Delivery queued for retry.")
+            return
+        relay = Relay(config, queue)
+        with Server((args.bind, args.port), relay) as public:
+            relay.worker.start()
+            previous_sigterm = signal.signal(signal.SIGTERM, signal.default_int_handler)
+            try:
+                public.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                signal.signal(signal.SIGTERM, previous_sigterm)
+                relay.close()
 
 
 if __name__ == "__main__":

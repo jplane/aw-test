@@ -1,4 +1,4 @@
-"""Launch selected local profiles from a validated public GHCR release."""
+"""Launch the local app and PostgreSQL from a validated public GHCR release."""
 
 import argparse
 import json
@@ -12,9 +12,10 @@ from urllib.error import URLError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src/factory/dashboard"))
-from release_registry import IMAGE_NAMES, fetch_release  # noqa: E402
+from release_registry import fetch_release  # noqa: E402
 
-IMAGE_VARS = {name: name.upper().replace("-", "_") + "_IMAGE" for name in IMAGE_NAMES}
+APP_IMAGES = ("app-backend", "app-frontend")
+IMAGE_VARS = {name: name.upper().replace("-", "_") + "_IMAGE" for name in APP_IMAGES}
 
 
 def validate_app_config(config):
@@ -46,11 +47,8 @@ def validate_app_config(config):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=("app", "factory", "all"))
-    parser.add_argument("--relay", action="store_true")
-    args = parser.parse_args(argv)
-    if args.relay:
-        parser.error("--relay has moved; use sh scripts/relay-local.sh start")
+    parser.add_argument("target", choices=("app",))
+    parser.parse_args(argv)
     os.chdir(ROOT)
     reference = os.getenv("RELEASE_REF")
     if not reference:
@@ -78,40 +76,24 @@ def main(argv=None):
     env = os.environ.copy()
     for variable in IMAGE_VARS.values():
         env.pop(variable, None)
-    if args.target in ("factory", "all"):
-        result = subprocess.run(
-            ["docker", "network", "inspect", "aw-test-relay-status"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        if result.returncode:
-            subprocess.run(
-                ["docker", "network", "create", "aw-test-relay-status"], check=True
-            )
     with tempfile.TemporaryDirectory(prefix="aw-release-") as directory:
         env_file = Path(directory) / "images.env"
         env_file.write_text(
             "".join(
-                f"{IMAGE_VARS[name]}={release['images'][name]}\n"
-                for name in IMAGE_NAMES
+                f"{IMAGE_VARS[name]}={release['images'][name]}\n" for name in APP_IMAGES
             )
         )
         command = ["docker", "compose"]
         if (ROOT / ".env").is_file():
             command.extend(["--env-file", str(ROOT / ".env")])
         command.extend(["--env-file", str(env_file), "-f", "compose.yaml"])
-        if args.target in ("app", "all"):
-            command.extend(["--profile", "app"])
-        if args.target in ("factory", "all"):
-            command.extend(["--profile", "factory"])
-        if args.target in ("app", "all"):
-            config = json.loads(
-                subprocess.check_output(
-                    command + ["config", "--format", "json"], env=env, text=True
-                )
+        command.extend(["--profile", "app"])
+        config = json.loads(
+            subprocess.check_output(
+                command + ["config", "--format", "json"], env=env, text=True
             )
-            validate_app_config(config)
+        )
+        validate_app_config(config)
         try:
             subprocess.run(command + ["pull"], check=True, env=env)
         except subprocess.CalledProcessError as error:

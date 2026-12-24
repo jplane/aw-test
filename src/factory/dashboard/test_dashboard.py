@@ -1,12 +1,11 @@
-import http.client
 import importlib.util
 import json
-import subprocess
-import tempfile
-import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+import hosted
+from fastapi.testclient import TestClient
 
 spec = importlib.util.spec_from_file_location(
     "dashboard", Path(__file__).with_name("server.py")
@@ -18,33 +17,17 @@ SHA = "a" * 40
 
 
 class LauncherTests(unittest.TestCase):
-    def test_template_requires_token(self):
-        template = Path(__file__).with_name("start.local.sh.example")
-        result = subprocess.run(
-            ["bash", str(template)], capture_output=True, text=True, check=False
+    def test_preview_uses_asgi_bound_only_to_loopback_on_the_selected_port(self):
+        with (
+            patch("sys.argv", ["server.py", "--port", "8766"]),
+            patch.object(hosted, "create_app") as create,
+            patch("uvicorn.run") as run,
+        ):
+            dashboard.main()
+        create.assert_called_once_with(preview_port=8766)
+        run.assert_called_once_with(
+            create.return_value, host="127.0.0.1", port=8766, access_log=False
         )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Set your GitHub token", result.stderr)
-
-    def test_local_copy_passes_token_and_arguments(self):
-        template = Path(__file__).with_name("start.local.sh.example")
-        with tempfile.TemporaryDirectory() as directory:
-            local = Path(directory) / "start.local.sh"
-            local.write_text(
-                template.read_text().replace("REPLACE_WITH_YOUR_TOKEN", "test-token", 1)
-            )
-            (Path(directory) / "server.py").write_text(
-                "import json, os, sys\n"
-                "print(json.dumps([os.environ['FACTORY_DASHBOARD_GITHUB_TOKEN'], sys.argv[1:]]))\n"
-            )
-            result = subprocess.run(
-                ["bash", str(local), "--port", "8766"],
-                cwd="/",
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-        self.assertEqual(json.loads(result.stdout), ["test-token", ["--port", "8766"]])
 
 
 class FakeGitHub:
@@ -199,27 +182,19 @@ class SnapshotTests(unittest.TestCase):
 
 
 class ServerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.server = dashboard.DashboardServer(("127.0.0.1", 0), FakeGitHub())
-        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.thread.join()
+    def setUp(self):
+        self.module_patch = patch.object(hosted, "server", dashboard)
+        self.module_patch.start()
+        self.addCleanup(self.module_patch.stop)
+        with patch.object(dashboard, "GitHub", return_value=FakeGitHub()):
+            app = hosted.create_app(preview_port=8766)
+        self.client = TestClient(app, base_url="http://127.0.0.1:8766")
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
 
     def request(self, path, headers=None, method="GET"):
-        connection = http.client.HTTPConnection(
-            "127.0.0.1", self.server.server_port, timeout=5
-        )
-        connection.request(method, path, headers=headers or {})
-        response = connection.getresponse()
-        result = (response.status, dict(response.getheaders()), response.read())
-        connection.close()
-        return result
+        response = self.client.request(method, path, headers=headers or {})
+        return response.status_code, response.headers, response.content
 
     def test_local_snapshot_and_static_page(self):
         with patch.object(dashboard, "checkout_revision", return_value="abc123"):
@@ -227,6 +202,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["checkout_revision"], "abc123")
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+        self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(self.request("/")[0], 200)
 
     def test_rejects_dns_rebinding_and_cross_site_requests(self):
@@ -242,7 +218,7 @@ class ServerTests(unittest.TestCase):
         )
 
     def test_no_write_or_arbitrary_file_access(self):
-        self.assertEqual(self.request("/api/snapshot", method="POST")[0], 501)
+        self.assertEqual(self.request("/api/snapshot", method="POST")[0], 405)
         self.assertEqual(self.request("/server.py")[0], 404)
 
 

@@ -1,9 +1,11 @@
-import http.client
 import importlib.util
 import json
-import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import hosted
+from fastapi.testclient import TestClient
 
 spec = importlib.util.spec_from_file_location(
     "dashboard", Path(__file__).with_name("server.py")
@@ -42,24 +44,18 @@ class FakeGitHub:
 class RunPaginationTests(unittest.TestCase):
     def setUp(self):
         self.github = FakeGitHub()
-        self.server = dashboard.DashboardServer(("127.0.0.1", 0), self.github)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-
-    def tearDown(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join()
+        module_patch = patch.object(hosted, "server", dashboard)
+        module_patch.start()
+        self.addCleanup(module_patch.stop)
+        with patch.object(dashboard, "GitHub", return_value=self.github):
+            app = hosted.create_app(preview_port=8766)
+        self.client = TestClient(app, base_url="http://127.0.0.1:8766")
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
 
     def request(self, path):
-        connection = http.client.HTTPConnection(
-            "127.0.0.1", self.server.server_port, timeout=5
-        )
-        connection.request("GET", path)
-        response = connection.getresponse()
-        result = (response.status, response.read())
-        connection.close()
-        return result
+        response = self.client.get(path)
+        return response.status_code, response.content
 
     def test_run_page_is_sanitized_and_reports_pagination(self):
         status, body = self.request("/api/runs?page=2")

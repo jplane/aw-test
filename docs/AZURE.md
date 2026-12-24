@@ -4,14 +4,17 @@ The target is Azure Container Apps, private PostgreSQL and native Azure Monitor
 OTLP, with **GHCR as the only registry**. Learn and automatic issue creation are
 not part of this deployment.
 
-**Cutover status:** the shared foundation and internal Collector have been
-provisioned in `centralus`. Isolated native telemetry and Azure Table contracts
-have passed. Dashboard and relay passed their first manual deployment and
-revision/smoke checks. Application bootstrap is blocked pending publication of
-the backend CA-trust correction; interactive and end-to-end acceptance remain
-pending. Automatic deployment and periodic validation remain disabled. The
-existing review webhook is unchanged. Retain the local factory and
-observability paths until the live acceptance gate below passes.
+**POC cutover status:** the application, private database, dashboard, relay and
+internal Collector are deployed in `centralus`. Application sign-in, CRUD,
+persistence, database privilege separation, frontend readiness and hosted
+Observe have passed. The existing review webhook now targets Azure; a genuine
+signed ping and owner-comment redelivery reached the protected main workflow.
+See the acceptance evidence and explicitly deferred hardening below.
+Automatic deployment and periodic validation remain disabled until this
+retirement PR reaches reviewed `main`, its affected dashboard/relay images are
+deployed and live smoke passes. Local factory hosting, SQLite relay and
+observability stores/adapters are removed; local app/PostgreSQL and the
+explicitly cloud-disabled loopback dashboard preview remain supported.
 
 ## Boundaries and authority
 
@@ -179,6 +182,13 @@ all four images when the prior release receipt is unavailable or ineligible.
 Older publisher runs without receipts are not eligible for this deployment
 path. Archive accepted deployment receipts for longer-term reviewed recovery.
 
+GitHub's Actions event policy must permit `workflow_run` specifically for
+`.github/workflows/deploy-azure.yml` and `azure-smoke.yml`. The protected review
+gate separately needs `pull_request_target` and `workflow_dispatch`, not its
+retired `workflow_run` notifier. Do not solve startup rejection by allowing
+privileged events for arbitrary workflows; retain exact producer validation,
+main-only environment policies and purpose-scoped OIDC.
+
 New workflow/runtime files must first reach reviewed `main` and its successful
 publication. Do not widen OIDC to a PR, deploy unreviewed PR artifacts, merge
 without authorization or claim an old image contains the new runtime.
@@ -236,7 +246,38 @@ Deploy shows traffic-selected Azure revisions separately from image publication.
 
 ## Acceptance, activation and webhook cutover
 
-Before enabling automation, verify the deployed system, not just provisioning:
+### POC acceptance and deferred hardening
+
+The development installation is a POC, not a production-readiness claim.
+Recorded live evidence includes:
+
+- SPA sign-in and Projects CRUD, private managed-identity database access,
+  runtime-versus-migration privileges and project persistence after
+  [backend/frontend replacement](https://github.com/jplane/aw-test/actions/runs/51476130279).
+- Dashboard tenant sign-in and hosted Observe, plus independent
+  [older-release rollback](https://github.com/jplane/aw-test/actions/runs/51470302783)
+  and [roll-forward](https://github.com/jplane/aw-test/actions/runs/51473608694).
+- [Post-cutover read-only live smoke](https://github.com/jplane/aw-test/actions/runs/51574789204)
+  verifying immutable serving receipts, ingress, fresh relay status and actual
+  application span/log correlation and native request metrics.
+- Existing hook `727386993` changed to the Azure relay without changing its
+  event, signing secret, JSON or TLS policy. GitHub's signed ping returned 200;
+  a genuine owner COMMENT review from PR #99 was redelivered and durably queued
+  with 202. The [protected main gate](https://github.com/jplane/aw-test/actions/runs/51574658516)
+  succeeded, rereading the now-merged PR and correctly publishing no review
+  check. This proves transport/refresh, not approval of an open PR.
+
+Full live relay restart/overlap/dispatch-outage drills, cloud telemetry outage
+injection and different-version application/relay rollback are deferred.
+Deterministic failure coverage and the disposable real Azure Table contract
+have passed; they are not substitutes for claiming those deferred live drills
+ran. Different-version rollback can accompany suitable subsequent releases.
+Approval-specific live evidence waits for the next legitimate current-head
+owner approval; do not manufacture one.
+
+These deferred hardening items do not block POC acceptance. Automation
+activation and legacy retirement remain separate explicit operator decisions.
+The fuller validation checklist is retained below for future hardening:
 
 1. Sign in through the SPA, perform authorized Projects CRUD and confirm
    unauthorized API rejection. Check private database connectivity, persistence
@@ -252,7 +293,7 @@ Before enabling automation, verify the deployed system, not just provisioning:
 4. Prove independent app/dashboard/relay rollouts and component rollback without
    replacing the database or delivery store.
 
-App acceptance must include a changed manual rollout **after** the initial
+App readiness acceptance includes full manual restaging **after** the initial
 deployment. The previous frontend revision must retain 100% of public traffic
 while the new candidate passes the existing `Healthy` check and its
 revision-specific HTTP probe. The frontend permits scale-to-zero, and CI doubles
@@ -261,7 +302,13 @@ the candidate/routed revision names and verified receipt after the switch.
 If the readiness wait times out, leave automation disabled and inspect the
 candidate's replicas and health before reviewing a warm-up strategy or replica
 minimum. Do not bypass readiness or switch traffic to an unverified candidate.
-This live check remains pending trusted-main publication and manual rollout.
+This live check passed in the
+[same-image readiness drill](https://github.com/jplane/aw-test/actions/runs/51476130279).
+Azure started one replica for the zero-public-traffic candidate with
+`minReplicas: 0`; it became Healthy before traffic switched. The normal
+controller performed its own revision-specific probes; the observer sent no
+candidate HTTP requests. Images, configuration and readiness gates were
+unchanged. This does not establish different-version application rollback.
 
 Run the read-only machine gate after all three components are accepted:
 
@@ -279,6 +326,10 @@ Entra acceptance.
 Inspect the existing webhook before changing it. Preserve its events, signature
 secret, JSON content type and TLS verification. Change that hook's URL to
 `<relay origin>/webhooks/github`; do not create a duplicate active hook.
+When using the REST API, supply the complete preserved configuration through
+private input, including the existing signing secret: a URL-only configuration
+update can reset omitted fields, including JSON content type. Do not put secret
+values in CLI arguments, output or documentation.
 Request a GitHub-signed ping and inspect sanitized delivery status. Verify a
 real owner-review event reaches the protected main gate. A COMMENT review
 proves transport only; approval requires an actual designated owner's
@@ -286,7 +337,8 @@ current-head review. Do not manufacture approval evidence. Keep the old relay
 available until cutover succeeds, then stop it and inspect missed deliveries.
 Rollback the existing hook URL if transport fails.
 
-Once accepted, enable automatic component deployment and six-hour live checks:
+After acceptance and a separate explicit operator decision, enable automatic
+component deployment and six-hour live checks:
 
 ```sh
 for component in app dashboard relay; do
@@ -468,11 +520,49 @@ The initial foundation and native contract were verified on 2026-12-23:
   [Azure adapter tests](../src/factory/dashboard/test_azure_observe.py) cover
   the corresponding contracts without granting ordinary PR CI cloud access.
 
-**Still unverified:** new runtime images in Azure, managed-identity database
-bootstrap/migrations there, interactive SPA/dashboard sign-in, actual application
-Observe, independent live rollout/rollback, signed webhook cutover and owner
-approval refresh. New publication receipts and deployment workflows must run on
-reviewed `main`. The local-store Collector has a temporary delta-to-cumulative,
-exponential-to-classic compatibility bridge; its full persistence/outage smoke
-passes. Remove that bridge, stores, SQLite relay and tunnels only after live
-acceptance, retaining local app/PostgreSQL and one loopback dashboard preview.
+Subsequent reviewed-main publication, real database bootstrap/migrations and
+privilege audit, interactive SPA/dashboard acceptance, native application Observe,
+independent dashboard rollout/rollback, frontend zero-traffic readiness and
+signed webhook cutover passed; see the
+[POC acceptance evidence](#acceptance-activation-and-webhook-cutover).
+The explicitly deferred production-hardening drills remain unverified, as does
+approval-specific Azure transport evidence until a legitimate current-head
+owner approval. Cleanup images must still pass reviewed-main deployment and
+smoke before automation activation; local image tests are not live acceptance.
+
+## Retired local infrastructure
+
+After the accepted cloud cutover, the local telemetry Compose profile, stores,
+histogram compatibility bridge, local Observe/relay adapters, SQLite runtime,
+tunnel manager and local factory release targets are removed. Native cloud
+Collector configuration remains under `infra/azure/`. CI retains native query,
+safe projection, deadline/failure, request-security and durable Table contracts;
+the removed local-store smoke is not claimed as an Azure outage drill.
+
+Local development still supports app/PostgreSQL Compose and
+`sh scripts/deploy-local.sh app`. The four-image release schema is unchanged;
+the launcher uses only app digests and no external relay-status network.
+The [dashboard preview](../src/factory/dashboard/README.md#loopback-preview)
+uses the same ASGI runtime, binds only to loopback and explicitly disables cloud
+integrations even with ambient Azure settings.
+
+No existing containers, Docker volumes, private `.factory-relay` data, ignored
+token launchers, tunnel records or credentials are automatically removed.
+For optional operator cleanup:
+
+1. Verify the one active repository review hook still targets Azure, and inspect
+   old queued/failed delivery IDs. Recover missed notifications through GitHub
+   redelivery or the protected manual gate; never copy SQLite state into the
+   active Table partition or reset the store.
+2. Inventory exact old containers and their Compose labels with `docker ps -a`
+   and `docker inspect CONTAINER_ID`. Stop only confirmed obsolete container IDs.
+   Identify an old tunnel host from its private record and inspect the exact
+   process before stopping that PID. Do not stop unrelated processes/tunnels.
+3. Keep app `postgres-data` and any required private backup. Inspect each named
+   obsolete telemetry volume before explicitly removing that volume; do not use
+   broad prune, wildcard removal or `down -v`. Keep private relay configuration
+   and recovery records until no longer needed, then dispose of them securely.
+
+The existing Azure hook, database, tables and secrets are not part of local
+cleanup. Automation activation is a separate operator mutation, using the
+commands above only after the cleanup's trusted-main rollout and smoke.

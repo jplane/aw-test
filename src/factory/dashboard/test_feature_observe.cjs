@@ -51,7 +51,7 @@ test("Observe is usable before the first GitHub snapshot succeeds", async () => 
   const { elements, stages, setFetch } = await setup(null);
   setFetch(async () => response({ enabled: false, window: "15m", sources: {} }));
   await stages[6].click();
-  assert.match(elements["issue-flows"].textContent, /not configured.*observability Compose profile/);
+  assert.match(elements["issue-flows"].textContent, /not configured.*hosted Azure dashboard/);
   assert.equal(elements["map-observe"].textContent, "Not configured");
 });
 
