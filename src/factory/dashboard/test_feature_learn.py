@@ -1,0 +1,233 @@
+import unittest
+from unittest.mock import patch
+
+import hosted
+import learn_data as learn
+import server
+from fastapi.testclient import TestClient
+
+
+class LearnProjectionTests(unittest.TestCase):
+    def test_bounded_projection_includes_only_bot_evidence(self):
+        body = (
+            "Learn-Fingerprint-v1: "
+            + "a" * 64
+            + '\nLearn-Evidence-v1: {"run_ids":[1,2,3]}'
+        )
+
+        class GitHub:
+            def get(self, path):
+                if path.startswith("/issues?"):
+                    return {
+                        "data": [
+                            {
+                                "number": 12,
+                                "title": "Finding",
+                                "body": body,
+                                "state": "open",
+                                "labels": [{"name": "learn:factory"}],
+                                "created_at": "2026-01-01T00:00:00Z",
+                                "user": {"login": "github-actions[bot]"},
+                            }
+                        ]
+                    }
+                if "/comments?" in path:
+                    return {
+                        "data": [
+                            {
+                                "body": body,
+                                "created_at": "2026-01-02T00:00:00Z",
+                                "user": {"login": "someone"},
+                            }
+                        ],
+                        "truncated": True,
+                    }
+                return {"data": {"workflow_runs": []}}
+
+        result = learn.read(GitHub())
+        self.assertTrue(result["incomplete"])
+        self.assertEqual(
+            result["issues"][0]["last_evidence_at"], "2026-01-01T00:00:00Z"
+        )
+        self.assertFalse(result["issues"][0]["evidence_complete"])
+        self.assertNotIn("body", result["issues"][0])
+
+    def test_complete_comment_page_requires_recorded_bot_evidence(self):
+        issue = {
+            "number": 12,
+            "title": "Finding",
+            "body": "Learn-Fingerprint-v1: " + "a" * 64,
+            "state": "open",
+            "labels": [{"name": "learn:factory"}],
+            "created_at": "2026-01-01T00:00:00Z",
+            "user": {"login": "github-actions[bot]"},
+        }
+        marker = 'Learn-Evidence-v1: {"run_ids":[1,2,3]}'
+
+        class GitHub:
+            def __init__(self, comments):
+                self.comments = comments
+
+            def get(self, path):
+                if path.startswith("/issues?"):
+                    return {"data": [issue]}
+                if "/comments?" in path:
+                    return {"data": self.comments}
+                return {"data": {"workflow_runs": []}}
+
+        for author, timestamp, expected in (
+            (None, None, False),
+            ("someone", "2026-01-02T00:00:00Z", False),
+            ("github-actions[bot]", None, False),
+            ("github-actions[bot]", "2026-01-02T00:00:00Z", True),
+        ):
+            comments = (
+                [{"user": {"login": author}, "body": marker, "created_at": timestamp}]
+                if author
+                else []
+            )
+            with self.subTest(author=author, timestamp=timestamp):
+                result = learn.read(GitHub(comments))
+                self.assertEqual(result["issues"][0]["evidence_complete"], expected)
+                self.assertEqual(result["incomplete"], not expected)
+
+    def test_missing_sources_are_unknown_not_empty(self):
+        class GitHub:
+            def get(self, path):
+                return {"data": None, "error": "unavailable"}
+
+        result = learn.read(GitHub())
+        self.assertIsNone(result["issues"])
+        self.assertIsNone(result["runs"])
+        self.assertTrue(result["incomplete"])
+
+    def test_collection_step_is_independent_of_run_conclusion(self):
+        class GitHub:
+            def get(self, path):
+                if path.startswith("/issues?"):
+                    return {"data": []}
+                if "/jobs?" in path:
+                    return {
+                        "data": {
+                            "jobs": [
+                                {
+                                    "name": "collect",
+                                    "steps": [
+                                        {
+                                            "name": "Gather and admit evidence",
+                                            "status": "completed",
+                                            "conclusion": "skipped",
+                                        }
+                                    ],
+                                }
+                            ]
+                        }
+                    }
+                return {
+                    "data": {
+                        "workflow_runs": [
+                            {
+                                "id": 5,
+                                "head_branch": "main",
+                                "status": "completed",
+                                "conclusion": "success",
+                            }
+                        ]
+                    }
+                }
+
+        result = learn.read(GitHub())
+        self.assertEqual(result["collection"]["state"], "not_executed")
+
+    def test_collection_step_requires_complete_unambiguous_job_evidence(self):
+        step = {
+            "name": "Gather and admit evidence",
+            "status": "completed",
+            "conclusion": "success",
+            "completed_at": "2026-01-02T00:00:00Z",
+        }
+
+        class GitHub:
+            def __init__(self, jobs):
+                self.jobs = jobs
+
+            def get(self, path):
+                if path.startswith("/issues?"):
+                    return {"data": []}
+                if "/jobs?" in path:
+                    return self.jobs
+                return {"data": {"workflow_runs": [{"id": 5, "head_branch": "main"}]}}
+
+        cases = [
+            ({"data": {"jobs": [{"name": "collect", "steps": [step]}]}}, "executed"),
+            (
+                {
+                    "data": {
+                        "jobs": [
+                            {
+                                "name": "collect",
+                                "steps": [{**step, "conclusion": "failure"}],
+                            }
+                        ]
+                    }
+                },
+                "failed",
+            ),
+            ({"data": {"jobs": [{"name": "collect", "steps": []}]}}, "unknown"),
+            (
+                {
+                    "data": {"jobs": [{"name": "collect", "steps": [step]}]},
+                    "truncated": True,
+                },
+                "unknown",
+            ),
+            ({"data": None}, "unknown"),
+        ]
+        for jobs, expected in cases:
+            with self.subTest(expected=expected, jobs=jobs):
+                collection = learn.read(GitHub(jobs))["collection"]
+                self.assertEqual(collection["state"], expected)
+                self.assertEqual(
+                    collection["completed_at"],
+                    step["completed_at"] if expected == "executed" else None,
+                )
+
+    def test_deadline_leaves_unqueried_history_unknown(self):
+        class GitHub:
+            def get(self, path):
+                self.assert_path(path)
+                return {"data": []}
+
+            def assert_path(self, path):
+                if not path.startswith("/issues?"):
+                    raise AssertionError(f"Unexpected request after deadline: {path}")
+
+        with patch.object(learn.time, "monotonic", side_effect=[0, 13]):
+            result = learn.read(GitHub())
+        self.assertIsNone(result["runs"])
+        self.assertEqual(result["collection"]["state"], "unknown")
+
+    def test_learn_endpoint_respects_preview_host_and_rejects_query(self):
+        with patch.object(server, "GitHub") as github:
+            github.return_value.get.return_value = {"data": None}
+            with TestClient(
+                hosted.create_app(preview_port=8766), base_url="http://127.0.0.1:8766"
+            ) as client:
+                self.assertEqual(client.get("/api/learn").status_code, 200)
+                self.assertEqual(client.get("/api/learn?x=1").status_code, 400)
+                self.assertEqual(
+                    client.get(
+                        "/api/learn", headers={"Host": "attacker.example"}
+                    ).status_code,
+                    403,
+                )
+                self.assertEqual(
+                    client.get(
+                        "/api/learn", headers={"Origin": "https://attacker.example"}
+                    ).status_code,
+                    403,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

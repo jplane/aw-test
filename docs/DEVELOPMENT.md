@@ -100,6 +100,8 @@ Azure deployment and native Observe are described in the
 [Azure runbook](AZURE.md). The deployed POC and genuine signed webhook cutover
 have passed acceptance. Local Jaeger, Prometheus, Loki and Collector services
 and their query adapters are retired; Azure is the supported Observe backend.
+The [Learn rollout](AZURE.md#learn-rollout-and-operation) describes finding
+signals, human dispositions and the prerequisites for scheduled publication.
 
 Telemetry is optional and disabled by default. The frontend is not
 instrumented. The backend uses standard OpenTelemetry traces, HTTP request
@@ -191,9 +193,10 @@ expired; manual dispatch from `main` instead targets the then-current head.
 Publication itself is not deployment. A separate main-only
 [component workflow](../.github/workflows/deploy-azure.yml) consumes its verified
 per-attempt manifest receipt, stages changed Azure revisions and checks actual
-serving provenance. Automatic deployment remains disabled until reviewed cleanup
-and its affected-component deployment pass smoke; the local launcher retains
-its existing public release-reader behavior.
+serving provenance. Automatic deployment is enabled per component through
+GitHub environment variables after acceptance; see the
+[Azure runbook](AZURE.md#acceptance-activation-and-webhook-cutover). The local
+launcher retains its existing public release-reader behavior.
 
 The four image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,

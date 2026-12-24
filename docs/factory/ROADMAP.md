@@ -105,10 +105,9 @@ file list: a GH-AW check that interprets a proposed change's intent (for
 example, touching authorization logic inside an allowed file) and at minimum
 gives reviewers guidance. It would add to the strict allowlist, not replace it.
 
-After merging the workflow, create the `factory:ready` label and set the
-Actions variables `FACTORY_CODING_WORKER_ENABLED` and
-`FACTORY_TIERED_SCOPE_ENABLED` to `true` only after the scope guide's review-gate
-activation checks pass.
+Create the `factory:ready` label and set the Actions variable
+`FACTORY_CODING_WORKER_ENABLED` to `true` only after the scope guide's
+review-gate activation checks pass. Tiered scope is the default.
 Check that Actions can create PRs with its repository token. Label one fresh
 issue, inspect the resulting draft and its check evidence, and verify
 Backend CI and Frontend CI against the final PR head. GitHub may require a

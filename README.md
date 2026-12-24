@@ -34,7 +34,7 @@ flowchart TD
     Checks["Automated checks · required<br/>Backend and frontend CI: lint, tests, coverage,<br/>migration checks, type checks, and build;<br/>no dedicated security scan workflow"]
     Review["Review and merge · human merge decision<br/>Active Copilot review ruleset requests reviews for drafts and new pushes;<br/>GH-AW comment-only reviewer retired;<br/>CI required; zero required approvals; no auto-merge"]
     Deploy["Deploy · Azure POC accepted<br/>CI-gated GHCR release with immutable receipts;<br/>independent component rollout and recovery;<br/>automation activation follows reviewed cleanup"]
-    Monitor["Monitor · Azure Observe<br/>Native application metrics, traces and correlated logs;<br/>signed review webhook cut over;<br/>Learn remains deferred"]
+    Monitor["Monitor · Azure Observe<br/>Native application metrics, traces and correlated logs;<br/>signed review webhook cut over;<br/>Learn implementation pending reviewed activation"]
 
     Intent --> Queue
     Signals --> Queue

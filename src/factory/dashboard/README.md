@@ -79,6 +79,12 @@ are not deleted by the code cleanup.
   independently of the GitHub cache. Stale heartbeat means unknown/stale, not
   healthy; failed/retrying deliveries need attention. It does not prove delivery,
   current-head approval or a passing review check.
+- Learn reads the most recently updated 20 bot-authored finding issues from a
+  bounded first page, including closed issues, and checks their first comment page
+  for recorded evidence. Missing or truncated history is marked incomplete.
+  The latest collection step is reported separately from workflow run status;
+  a successful step does not establish source completeness. No observed run or
+  finding is not evidence of healthy operation.
 
 ## Observe
 

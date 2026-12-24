@@ -1,3 +1,6 @@
+import json
+import subprocess
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -110,8 +113,48 @@ class WorkerScopeTest(unittest.TestCase):
         ]
         self.assertEqual(list(blocked_paths(LOCK, paths)), paths)
 
-    def test_broad_scope_is_opt_in_and_rechecked_before_publication(self):
-        self.assertIn("vars.FACTORY_TIERED_SCOPE_ENABLED == 'true'", LOCK)
-        self.assertEqual(
-            LOCK.count('process.env.FACTORY_TIERED_SCOPE_ENABLED !== "true"'), 2
-        )
+    def test_worker_switch_is_checked_at_admission_and_before_publication(self):
+        self.assertNotIn("FACTORY_TIERED_SCOPE_ENABLED", LOCK)
+        self.assertIn("vars.FACTORY_CODING_WORKER_ENABLED == 'true'", LOCK)
+        self.assertEqual(LOCK.count('process.env.FACTORY_WORKER_ENABLED !== "true"'), 2)
+
+    def test_eligibility_needs_only_worker_switch_and_current_issue(self):
+        steps = LOCK.split("      - name: Check issue eligibility\n")[1:]
+        self.assertEqual(len(steps), 2)
+        harness = """
+          const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+          const issue = {number: 1, state: "open", title: "title", body: "body",
+                         labels: [{name: "factory:ready"}]};
+          const context = {eventName: "issues", repo: {owner: "o", repo: "r"},
+                           payload: {action: "labeled", issue,
+                                     label: {name: "factory:ready"}}};
+          const github = {rest: {
+            issues: {get: async () => ({data: {...issue, labels:
+              process.argv[3] === "revoked" ? [] : issue.labels}})},
+            pulls: {list: async () => ({data: []})},
+          }};
+          const core = {info: () => {}, setOutput: (key, value) => {
+            if (key === "ready") console.log(JSON.stringify(value));
+          }};
+          delete process.env.FACTORY_TIERED_SCOPE_ENABLED;
+          process.env.FACTORY_WORKER_ENABLED = process.argv[2];
+          new AsyncFunction("context", "github", "core", process.argv[1])(
+            context, github, core).catch(error => { console.error(error); process.exitCode = 1; });
+        """
+        for step in steps:
+            script = textwrap.dedent(
+                step.split("          script: |\n", 1)[1].split("\n\n", 1)[0]
+            )
+            for worker, issue_state, expected in (
+                ("true", "ready", True),
+                ("false", "ready", False),
+                ("true", "revoked", False),
+            ):
+                with self.subTest(worker=worker, issue=issue_state):
+                    result = subprocess.run(
+                        ["node", "-e", harness, script, worker, issue_state],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertIs(json.loads(result.stdout), expected)
