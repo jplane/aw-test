@@ -49,6 +49,7 @@ header{background:linear-gradient(120deg,#102e3a,#174c4b)}
 .map .stage{position:relative;background:#fff;border-color:#d2e3dc;box-shadow:0 4px 12px #163c3910;transition:border-color .18s,box-shadow .18s,transform .18s}
 .map .stage:hover,.map .stage.selected{background:#effaf4;border-color:#168479;box-shadow:0 8px 20px #167d7020}
 .map .stage.selected{outline:2px solid #168479;outline-offset:1px}
+.map .stage.selected:focus-visible{outline:3px solid #805000;outline-offset:3px}
 .map .stage[data-activity="active"]{border-top:4px solid #168479}
 .map .stage[data-activity="unknown"]{border-top:4px solid #a47730}
 .map .stage[data-activity="idle"]{border-top:4px solid #b9cbc4}
