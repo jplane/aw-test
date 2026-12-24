@@ -1,4 +1,4 @@
-"""Bounded, read-only projection of Learn issues and workflow activity."""
+"""Bounded, read-only acquisition and projection of Learn activity."""
 
 import re
 import time

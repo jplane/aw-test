@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from detectors import Window, error_candidates, fingerprint, latency_candidate
-from evidence import REPOSITORY, WORKFLOWS, _read
+from evidence import DWELL_THRESHOLD, REPOSITORY, WORKFLOWS, _read
 from findings import issue_fingerprint
 from fixes import verified_fix
 from history import BOT, OBSERVATION_PREFIX
@@ -143,6 +143,7 @@ def app_rechecks(github, azure, now, backend_sha):
                     baseline_p95_ms=baseline.p95_ms,
                 )
         candidate["recheck_outcome"] = outcome
+        candidate["recheck_issue"] = issue["number"]
         results.append(candidate)
     return results
 
@@ -232,6 +233,7 @@ def factory_rechecks(github, now, main_sha):
             "run_ids": [run_id for run_id, _ in latest[:10]],
             "run_count": len(latest),
             "failure_count": failures,
+            "recheck_issue": issue["number"],
         }
         if not verified_fix(issue, candidate, main_sha, github):
             continue
@@ -275,13 +277,7 @@ def friction_rechecks(github, now, main_sha):
         start = now - timedelta(minutes=15)
         if closed.tzinfo is None or start <= closed:
             continue
-        enabled = True
-        for name in ("FACTORY_CODING_WORKER_ENABLED", "FACTORY_TIERED_SCOPE_ENABLED"):
-            value, _ = _read(
-                f"https://api.github.com/repos/{REPOSITORY}/actions/variables/{name}",
-                github.headers,
-            )
-            enabled = enabled and value.get("value") == "true"
+        enabled = github.worker_enabled and github.tiered_scope_enabled
         workflow, _ = _read(
             f"https://api.github.com/repos/{REPOSITORY}/actions/workflows/factory-coding-worker.lock.yml",
             github.headers,
@@ -358,7 +354,7 @@ def friction_rechecks(github, now, main_sha):
             if detector == "factory-dwell":
                 outcome = (
                     "persists"
-                    if any(value[1] >= timedelta(hours=2) for _, value in latest)
+                    if any(value[1] >= DWELL_THRESHOLD for _, value in latest)
                     else "improved"
                 )
             else:
@@ -384,6 +380,7 @@ def friction_rechecks(github, now, main_sha):
             "window_end": now.isoformat(),
             "run_ids": [run_id for run_id, _ in latest],
             "recheck_outcome": outcome,
+            "recheck_issue": issue["number"],
         }
         if verified_fix(issue, candidate, main_sha, github):
             results.append(candidate)

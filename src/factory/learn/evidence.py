@@ -18,6 +18,7 @@ from detectors import (
 )
 
 REPOSITORY = "jplane/aw-test"
+DWELL_THRESHOLD = timedelta(minutes=45)
 WORKFLOWS = {
     "backend-ci.yml": ("Backend CI", {"backend"}),
     "frontend-ci.yml": ("Frontend CI", {"frontend"}),
@@ -264,7 +265,7 @@ class AzureMetrics:
 
 
 class GitHubEvidence:
-    def __init__(self, token):
+    def __init__(self, token, worker_enabled=False, tiered_scope_enabled=False):
         if not token:
             raise ValueError("GitHub read token is required")
         self.headers = {
@@ -273,6 +274,8 @@ class GitHubEvidence:
             "X-GitHub-Api-Version": "2022-11-28",
         }
         self.friction_status = "unknown"
+        self.worker_enabled = worker_enabled is True
+        self.tiered_scope_enabled = tiered_scope_enabled is True
 
     def _pages(self, path, key, limit=10):
         result = []
@@ -344,14 +347,9 @@ class GitHubEvidence:
 
     def collect_friction(self, now):
         self.friction_status = "unavailable"
-        for name in ("FACTORY_CODING_WORKER_ENABLED", "FACTORY_TIERED_SCOPE_ENABLED"):
-            value, _ = _read(
-                f"https://api.github.com/repos/{REPOSITORY}/actions/variables/{name}",
-                self.headers,
-            )
-            if value.get("value") != "true":
-                self.friction_status = "disabled or unconfigured"
-                return []
+        if not (self.worker_enabled and self.tiered_scope_enabled):
+            self.friction_status = "disabled or unconfigured"
+            return []
         workflow, _ = _read(
             f"https://api.github.com/repos/{REPOSITORY}/actions/workflows/factory-coding-worker.lock.yml",
             self.headers,
@@ -430,7 +428,7 @@ class GitHubEvidence:
                             raise ValueError("Invalid active agent start")
                     except (KeyError, TypeError, AttributeError, ValueError):
                         raise ValueError("Invalid active agent start") from None
-                    if now - agent_started >= timedelta(hours=2):
+                    if now - agent_started >= DWELL_THRESHOLD:
                         active.append((run["id"], agent_started))
             if len(eligible) < 3 and not active:
                 continue
@@ -453,14 +451,14 @@ class GitHubEvidence:
             if len(eligible) >= 3:
                 recent = sorted(
                     eligible.items(), key=lambda item: (item[1], item[0]), reverse=True
-                )[:10]
+                )[:3]
                 candidates.append(
                     {
                         "detector": "factory-attempts",
                         "fingerprint": fingerprint("factory-attempts", number),
                         "issue": number,
                         "run_ids": [run_id for run_id, _ in recent],
-                        "run_count": len(eligible),
+                        "run_count": len(recent),
                         "window_start": min(
                             started for _, started in recent
                         ).isoformat(),

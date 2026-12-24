@@ -29,6 +29,7 @@ def observation_marker(candidate):
         "failure_count",
         "service_version",
         "recheck_outcome",
+        "recheck_issue",
     )
     value = {key: candidate[key] for key in allowed if key in candidate}
     text = json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)

@@ -135,7 +135,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(detect.call_args.args[0][0]["job"], "backend")
 
     def test_friction_requires_executed_attempts_and_no_existing_pr(self):
-        github = GitHubEvidence("token")
+        github = GitHubEvidence("token", worker_enabled=True, tiered_scope_enabled=True)
         runs = [
             {
                 "id": number,
@@ -143,15 +143,15 @@ class EvidenceTests(unittest.TestCase):
                 "display_title": "Factory Coding Worker - Issue #42",
                 "head_branch": "main",
                 "head_repository": {"full_name": "jplane/aw-test"},
-                "created_at": "2026-12-24T08:00:00Z",
+                "created_at": f"2026-12-24T{number + 6:02d}:00:00Z",
                 "status": "completed",
             }
-            for number in (1, 2, 3)
+            for number in (1, 2, 3, 4)
         ]
 
         def read(url, headers):
             if "/variables/" in url:
-                return {"value": "true"}, ""
+                raise AssertionError("Friction flags must come from trusted inputs")
             if "/actions/workflows/" in url:
                 return {"state": "active"}, ""
             return {"state": "open", "labels": [{"name": "factory:ready"}]}, ""
@@ -171,7 +171,9 @@ class EvidenceTests(unittest.TestCase):
         ):
             result = github.collect_friction(NOW)
         self.assertEqual([item["detector"] for item in result], ["factory-attempts"])
-        self.assertEqual(set(result[0]["run_ids"]), {1, 2, 3})
+        self.assertEqual(set(result[0]["run_ids"]), {2, 3, 4})
+        self.assertEqual(result[0]["window_start"], "2026-12-24T08:00:00+00:00")
+        self.assertEqual(result[0]["run_count"], 3)
         with (
             patch("evidence._read", side_effect=read),
             patch.object(
@@ -186,8 +188,9 @@ class EvidenceTests(unittest.TestCase):
 
     def test_friction_ignores_disabled_worker_and_approval_waits(self):
         github = GitHubEvidence("token")
-        with patch("evidence._read", return_value=({"value": "false"}, "")):
+        with patch("evidence._read", side_effect=AssertionError("Unexpected API read")):
             self.assertEqual(github.collect_friction(NOW), [])
+        github = GitHubEvidence("token", worker_enabled=True, tiered_scope_enabled=True)
 
         run = {
             "id": 5,
@@ -201,7 +204,7 @@ class EvidenceTests(unittest.TestCase):
 
         def read(url, headers):
             if "/variables/" in url:
-                return {"value": "true"}, ""
+                raise AssertionError("Friction flags must come from trusted inputs")
             if "/actions/workflows/" in url:
                 return {"state": "active"}, ""
             return {"state": "open", "labels": [{"name": "factory:ready"}]}, ""
@@ -214,7 +217,7 @@ class EvidenceTests(unittest.TestCase):
                     {
                         "name": "agent",
                         "status": "in_progress",
-                        "started_at": "2026-12-24T08:00:00Z",
+                        "started_at": "2026-12-24T11:15:00Z",
                     }
                 ]
             return []

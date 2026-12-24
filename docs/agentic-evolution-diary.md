@@ -29,7 +29,13 @@ completeness. Its bounded request budget can leave history or run status
 unavailable rather than presenting a partial response as complete.
 Worker dwell is measured from the agent job's start, not the workflow run's
 creation, so time spent waiting before the agent starts is not reported as
-active work.
+active work. [PR review](https://github.com/jplane/aw-test/pull/104#pullrequestreview-6497126478)
+identified an unreachable dwell threshold, unavailable repository-variable
+reads, recurrence history mistakes, and a dashboard feature boundary violation.
+The revised design uses a 45-minute threshold, trusted workflow variables,
+fresh qualifying run windows, issue-bound rechecks, and maintainer-owned
+dashboard data plumbing. Scheduled publication and real recurrence are still
+unverified.
 
 The workflow and identity have not been deployed or enabled. Friction and
 post-fix detectors use bounded subsequent attempts and report insufficient

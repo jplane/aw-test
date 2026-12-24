@@ -473,7 +473,7 @@ at least 100 requests in both the current and prior baseline windows, p95 at
 least one second and twice baseline. These are pilot thresholds, not SLOs.
 The factory detector requires three distinct failed workflow/job runs in seven
 days. Friction checks require an enabled worker, attributable executed attempts
-or an active two-hour dwell, and no existing worker-branch PR; approval waits
+or an active 45-minute agent dwell, and no existing worker-branch PR; approval waits
 are excluded. Missing data, disabled integrations and incomplete history must
 not be read as healthy. Azure native histogram data uses the existing workspace
 retention and billing; GH-AW inference and GitHub API calls add cost.

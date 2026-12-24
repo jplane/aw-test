@@ -166,7 +166,7 @@ def workflow_candidates(jobs, now, minimum_runs=3):
         recent = sorted(
             runs.items(), key=lambda item: (item[1][0], item[0]), reverse=True
         )
-        selected = recent[:10]
+        selected = recent[:minimum_runs]
         starts = [value[1] for _, value in selected]
         candidates.append(
             {
@@ -175,7 +175,7 @@ def workflow_candidates(jobs, now, minimum_runs=3):
                 "workflow": workflow,
                 "job": name,
                 "run_ids": [run_id for run_id, _ in selected],
-                "run_count": len(runs),
+                "run_count": len(selected),
                 "window_start": (min(starts) if all(starts) else cutoff).isoformat(),
                 "window_end": now.isoformat(),
             }

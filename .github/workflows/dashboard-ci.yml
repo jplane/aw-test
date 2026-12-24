@@ -60,7 +60,7 @@ jobs:
             src/factory/dashboard/{azure_observe,hosted,http_reads,server}.py
             src/factory/dashboard/{cloud_*,test_azure_observe,test_cloud_*,test_hosted}.py
             src/factory/dashboard/{test_dashboard,test_feature_run_pagination,test_feature_learn}.py
-            src/factory/dashboard/features/learn.py
+            src/factory/dashboard/learn_data.py
             src/factory/relay/{relay,test_relay,table_queue,queue_errors,test_table_*}.py
             src/factory/learn/*.py
           )

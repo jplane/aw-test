@@ -10,12 +10,12 @@ import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
+import learn_data
 import server
 from azure_observe import AzureObserve
 from cloud_deployments import CloudDeployments
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
-from features import learn
 from starlette.concurrency import run_in_threadpool
 
 
@@ -144,7 +144,7 @@ def create_app(preview_port=None):
         if kind == "learn":
             if query:
                 return Response(status_code=400)
-            return await run_in_threadpool(learn.read, github)
+            return await run_in_threadpool(learn_data.read, github)
         if kind == "observe":
             if set(query) - {"window", "trace_id"} or any(
                 len(query.getlist(key)) != 1 for key in query

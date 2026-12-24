@@ -50,9 +50,28 @@ def decide(candidate, issues, history_complete):
     ):
         return {"action": "incomplete"}
     if "recheck_outcome" in candidate:
-        if len(matching) != 1:
+        target = candidate.get("recheck_issue")
+        if type(target) is not int or target < 1:
             return {"action": "incomplete"}
-        issue = matching[0]
+        targets = [issue for issue in matching if issue["number"] == target]
+        if len(targets) != 1 or any(issue["state"] == "open" for issue in matching):
+            return {"action": "incomplete"}
+        issue = targets[0]
+        try:
+            closed = [
+                (
+                    datetime.fromisoformat(item["closed_at"].replace("Z", "+00:00")),
+                    item["number"],
+                )
+                for item in matching
+            ]
+            if any(date.tzinfo is None for date, _ in closed):
+                return {"action": "incomplete"}
+            latest = max(date for date, _ in closed)
+            if [number for date, number in closed if date == latest] != [target]:
+                return {"action": "incomplete"}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return {"action": "incomplete"}
         if EXPECTED.intersection(issue["labels"]):
             return {"action": "suppressed"}
         if (

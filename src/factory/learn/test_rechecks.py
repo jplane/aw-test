@@ -70,13 +70,52 @@ class RecheckTests(unittest.TestCase):
             "fix_verified": True,
             "history_complete": True,
             "last_recheck": "insufficient",
+            "closed_at": "2026-12-23T12:00:00Z",
         }
-        candidate = {"fingerprint": KEY, "recheck_outcome": "improved"}
+        candidate = {
+            "fingerprint": KEY,
+            "recheck_outcome": "improved",
+            "recheck_issue": 123,
+        }
         self.assertEqual(
             decide(candidate, [issue], True), {"action": "comment", "issue": 123}
         )
         issue["last_recheck"] = "improved"
         self.assertEqual(decide(candidate, [issue], True), {"action": "noop"})
+
+    def test_recheck_targets_latest_closed_lifecycle_without_active_duplicate(self):
+        older = {
+            "number": 123,
+            "body": marker(KEY),
+            "state": "closed",
+            "state_reason": "completed",
+            "labels": ["learn", "learn:fixed"],
+            "fix_verified": True,
+            "history_complete": True,
+            "closed_at": "2026-12-22T12:00:00Z",
+        }
+        recent = {**older, "number": 124, "closed_at": "2026-12-23T12:00:00Z"}
+        candidate = {
+            "fingerprint": KEY,
+            "recheck_outcome": "improved",
+            "recheck_issue": 124,
+        }
+        self.assertEqual(
+            decide(candidate, [older, recent], True),
+            {"action": "comment", "issue": 124},
+        )
+        self.assertEqual(
+            decide({**candidate, "recheck_issue": 123}, [older, recent], True),
+            {"action": "incomplete"},
+        )
+        self.assertEqual(
+            decide(
+                candidate,
+                [older, recent, {**recent, "number": 125, "state": "open"}],
+                True,
+            ),
+            {"action": "incomplete"},
+        )
 
     def test_factory_recheck_uses_distinct_subsequent_completed_jobs(self):
         target = {
@@ -137,6 +176,7 @@ class RecheckTests(unittest.TestCase):
             )
 
     def test_friction_recheck_requires_fresh_attempts_and_matching_pr(self):
+        agent_end = "2026-12-24T08:30:00Z"
         target = {"detector": "factory-attempts", "issue": 42}
         key = fingerprint("factory-attempts", 42)
         issue = {
@@ -170,19 +210,21 @@ class RecheckTests(unittest.TestCase):
                         "status": "completed",
                         "conclusion": "success",
                         "started_at": "2026-12-24T08:01:00Z",
-                        "completed_at": "2026-12-24T08:30:00Z",
+                        "completed_at": agent_end,
                     }
                 ]
             return [{"created_at": "2026-12-24T09:00:00Z"}]
 
         def read(url, headers):
             if "/variables/" in url:
-                return {"value": "true"}, ""
+                raise AssertionError("Friction flags must come from trusted inputs")
             if "/actions/workflows/" in url:
                 return {"state": "active"}, ""
             return {"state": "open", "labels": [{"name": "factory:ready"}]}, ""
 
         self.github._pages.side_effect = pages
+        self.github.worker_enabled = True
+        self.github.tiered_scope_enabled = True
         with (
             patch("rechecks._read", side_effect=read),
             patch("rechecks.verified_fix", return_value=True),
@@ -190,6 +232,26 @@ class RecheckTests(unittest.TestCase):
             result = friction_rechecks(self.github, NOW, SHA)
             self.assertEqual(result[0]["recheck_outcome"], "improved")
             runs.pop()
+            self.assertEqual(
+                friction_rechecks(self.github, NOW, SHA)[0]["recheck_outcome"],
+                "insufficient",
+            )
+            runs.append({**runs[0], "id": 3})
+            target["detector"] = "factory-dwell"
+            issue["body"] = marker(
+                fingerprint("factory-dwell", 42)
+            ) + observation_marker(target)
+            agent_end = "2026-12-24T08:46:00Z"
+            self.assertEqual(
+                friction_rechecks(self.github, NOW, SHA)[0]["recheck_outcome"],
+                "persists",
+            )
+            agent_end = "2026-12-24T08:45:00Z"
+            self.assertEqual(
+                friction_rechecks(self.github, NOW, SHA)[0]["recheck_outcome"],
+                "improved",
+            )
+            self.github.worker_enabled = False
             self.assertEqual(
                 friction_rechecks(self.github, NOW, SHA)[0]["recheck_outcome"],
                 "insufficient",

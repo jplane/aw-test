@@ -1,5 +1,6 @@
 import unittest
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 from detectors import (
     Window,
@@ -8,6 +9,7 @@ from detectors import (
     latency_candidate,
     workflow_candidates,
 )
+from fixes import verified_fix
 
 NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
 
@@ -81,6 +83,45 @@ class LearnDetectorTests(unittest.TestCase):
         self.assertNotEqual(
             fingerprint("app-errors", "api", "dev"),
             fingerprint("app-latency", "api", "dev"),
+        )
+
+    def test_latest_three_failures_exclude_older_pre_fix_runs(self):
+        jobs = [
+            {
+                "workflow": "Backend CI",
+                "job": "backend",
+                "run_id": number,
+                "status": "completed",
+                "conclusion": "failure",
+                "run_started_at": NOW - timedelta(hours=5 - number),
+                "completed_at": NOW
+                - timedelta(hours=5 - number)
+                + timedelta(minutes=5),
+            }
+            for number in range(1, 5)
+        ]
+        candidate = workflow_candidates(jobs, NOW)[0]
+        self.assertEqual(candidate["run_ids"], [4, 3, 2])
+        self.assertEqual(candidate["run_count"], 3)
+        self.assertEqual(
+            candidate["window_start"], jobs[1]["run_started_at"].isoformat()
+        )
+        github = Mock()
+        github.is_ancestor.return_value = True
+        github.closed_by_pull_requests.return_value = {
+            "pageInfo": {"hasNextPage": False},
+            "nodes": [
+                {
+                    "merged": True,
+                    "mergedAt": "2026-12-24T08:00:00Z",
+                    "mergeCommit": {"oid": "b" * 40},
+                }
+            ],
+        }
+        issue = {"number": 123, "closed_at": "2026-12-24T08:30:00Z"}
+        self.assertTrue(verified_fix(issue, candidate, "a" * 40, github))
+        self.assertFalse(
+            verified_fix(issue, workflow_candidates(jobs[:3], NOW)[0], "a" * 40, github)
         )
 
 

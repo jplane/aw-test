@@ -2,9 +2,9 @@ import unittest
 from unittest.mock import patch
 
 import hosted
+import learn_data as learn
 import server
 from fastapi.testclient import TestClient
-from features import learn
 
 
 class LearnProjectionTests(unittest.TestCase):
