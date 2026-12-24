@@ -20,6 +20,10 @@ let observeLoading = false;
 let observeError = false;
 let observeRequest = 0;
 let observeQuery = null;
+let learnData = null;
+let learnLoading = false;
+let learnError = false;
+let learnRequest = 0;
 // Allowlist: runs from workflows without a stage entry are intentionally hidden.
 const workflowStages = Object.freeze({
   ".github/workflows/research-issue.lock.yml": "find",
@@ -684,6 +688,14 @@ function renderStage(snapshot) {
   paginationControls = new Map();
   $("worker-timeline").hidden = selectedStage !== null;
   $("journeys-view").setAttribute("aria-pressed", String(selectedStage === null));
+  if (selectedStage === "learn") {
+    renderLearn();
+    document.querySelectorAll(".stage").forEach((button) => {
+      button.classList.toggle("selected", button.dataset.stage === selectedStage);
+      button.setAttribute("aria-pressed", String(button.dataset.stage === selectedStage));
+    });
+    return;
+  }
   if (selectedStage === "observe") {
     renderObserve();
     document.querySelectorAll(".stage").forEach((button) => {
@@ -1047,13 +1059,15 @@ function render(snapshot) {
 }
 
 function renderRefreshButton() {
-  const loading = selectedStage === "observe" ? observeLoading : busy;
+  const loading = selectedStage === "observe" ? observeLoading
+    : selectedStage === "learn" ? learnLoading : busy;
   $("refresh").disabled = loading;
   $("refresh").textContent = loading ? "Refreshing..." : "Refresh now";
 }
 
 async function refresh() {
   if (selectedStage === "observe") return loadObserve();
+  if (selectedStage === "learn") return loadLearn();
   if (busy || loadingRunPage) return;
   busy = true;
   renderRefreshButton();
@@ -1085,6 +1099,77 @@ async function refresh() {
   } finally {
     busy = false;
     renderRefreshButton();
+  }
+}
+
+function renderLearn() {
+  $("factory-delivery").hidden = false;
+  $("factory-delivery-heading").classList.add("visually-hidden");
+  $("issue-flows-hint").classList.add("visually-hidden");
+  $("issue-flows-title").textContent = "Learn findings";
+  $("issue-flows-count").textContent = Array.isArray(learnData?.issues)
+    ? `${learnData.issues.length} shown` : "Unknown";
+  const container = $("issue-flows");
+  const focusTarget = stageFocusTarget(container);
+  container.replaceChildren();
+  if (learnError) container.append(element("p", "Learn data unavailable; displayed data may be stale.", "hint"));
+  if (!learnData) {
+    container.append(element("p", learnLoading ? "Loading Learn data." : "Learn data unavailable.", "empty"));
+    restoreStageFocus(container, focusTarget);
+    return;
+  }
+  const checked = Date.parse(learnData.checked_at);
+  const stale = !Number.isFinite(checked) || Date.now() - checked > 12 * 60 * 60 * 1000;
+  container.append(element("p", `GitHub checked ${when(learnData.checked_at)}${stale ? " · stale" : ""}. Findings are read-only.`, "hint"));
+  if (learnData.incomplete) container.append(element("p", "Finding history or evidence is incomplete; results are bounded.", "hint"));
+  const runs = learnData.runs;
+  if (!Array.isArray(runs)) container.append(element("p", "Learner run history unavailable.", "hint"));
+  else if (!runs.length) container.append(element("p", "No learner run observed.", "hint"));
+  else {
+    const run = runs[0];
+    addItem(container, "Latest learner run", `Started ${when(run.created_at)} · run status alone does not confirm collection`,
+      stateText(run), statusKind(stateText(run)),
+      Number.isSafeInteger(run.id) && run.id > 0 ? `https://github.com/jplane/aw-test/actions/runs/${run.id}` : null);
+  }
+  const collection = learnData.collection;
+  const collectedAt = Date.parse(collection?.completed_at);
+  const collectionStale = !Number.isFinite(collectedAt) || Date.now() - collectedAt > 12 * 60 * 60 * 1000;
+  const collectionText = collection?.state === "executed"
+    ? `Collection executed ${when(collection.completed_at)}${collectionStale ? " · stale or unknown" : ""}; source completeness unknown.`
+    : collection?.state === "not_executed" ? "Collection did not execute."
+      : collection?.state === "failed" ? "Collection failed."
+        : collection?.state === "in_progress" ? "Collection is in progress."
+          : "Collection execution is unknown.";
+  container.append(element("p", collectionText, "hint"));
+  renderPagedItems(container, "learn", "findings", Array.isArray(learnData.issues) ? learnData.issues : null, (issue) => {
+    const labels = Array.isArray(issue.labels) ? issue.labels.join(", ") : "";
+    const evidence = issue.last_evidence_at ? when(issue.last_evidence_at) : "unknown";
+    addItem(container, `#${issue.number} ${issue.title}`, `${labels || "Disposition unknown"} · Last recorded evidence: ${evidence}${issue.evidence_complete ? "" : " (incomplete)"}`,
+      issue.state || "unknown", "", `https://github.com/jplane/aw-test/issues/${issue.number}`);
+  }, "No Learn findings in the loaded history.", "Learn finding history unavailable.");
+  restoreStageFocus(container, focusTarget);
+}
+
+async function loadLearn() {
+  if (learnLoading) return;
+  const request = ++learnRequest;
+  learnLoading = true;
+  learnError = false;
+  renderRefreshButton();
+  renderLearn();
+  try {
+    const response = await fetch("/api/learn", { cache: "no-store" });
+    if (!response.ok) throw new Error("Learn data unavailable");
+    const value = await response.json();
+    if (request === learnRequest && selectedStage === "learn") learnData = value;
+  } catch {
+    if (request === learnRequest && selectedStage === "learn") learnError = true;
+  } finally {
+    if (request === learnRequest && selectedStage === "learn") {
+      learnLoading = false;
+      renderRefreshButton();
+      renderLearn();
+    }
   }
 }
 
@@ -1283,6 +1368,8 @@ $("refresh").addEventListener("click", refresh);
 $("interval").addEventListener("change", setIntervalChoice);
 $("journeys-view").addEventListener("click", () => {
   selectedStage = null;
+  learnRequest++;
+  learnLoading = false;
   observeRequest++;
   observeLoading = false;
   renderRefreshButton();
@@ -1300,13 +1387,23 @@ $("journeys-view").addEventListener("click", () => {
 });
 document.querySelectorAll(".stage").forEach((button) => button.addEventListener("click", () => {
   selectedStage = button.dataset.stage;
+  if (selectedStage !== "learn") {
+    learnRequest++;
+    learnLoading = false;
+  }
+  if (selectedStage !== "observe") {
+    observeRequest++;
+    observeLoading = false;
+  }
   renderRefreshButton();
   if (selectedStage === "observe") {
     renderStage(current);
     return loadObserve();
   }
-  observeRequest++;
-  observeLoading = false;
+  if (selectedStage === "learn") {
+    renderStage(current);
+    return loadLearn();
+  }
   if (current) renderStage(current);
   else {
     $("journeys-view").setAttribute("aria-pressed", "false");
