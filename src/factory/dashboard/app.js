@@ -33,6 +33,7 @@ const workflowStages = Object.freeze({
 const publicationImages = Object.freeze([
   "app-frontend", "app-backend", "factory-dashboard", "factory-relay",
 ]);
+const failureStates = Object.freeze(["failure", "timed_out", "action_required", "startup_failure"]);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -71,7 +72,7 @@ function badge(text, kind = "") {
 
 function statusKind(status) {
   if (["success", "active", "completed"].includes(status)) return "good";
-  if (["failure", "timed_out", "action_required"].includes(status)) return "bad";
+  if (failureStates.includes(status)) return "bad";
   if (["waiting", "pending", "queued", "in_progress", "requested"].includes(status)) return "warn";
   return "";
 }
@@ -313,7 +314,7 @@ function addPull(parent, pr, snapshot, status = pr.draft ? "Draft" : "Open PR",
   let detail = pr.draft ? "Draft pull request" : "Open pull request";
   if (Array.isArray(checks)) {
     const failed = checks.filter((check) =>
-      ["failure", "timed_out", "action_required"].includes(check.conclusion)
+      failureStates.includes(check.conclusion)
       && !isApprovalRequiredGate(check));
     const names = failed.map((check) => check.name).filter((name) => typeof name === "string" && name.trim());
     const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length;
@@ -389,7 +390,7 @@ function renderIssueFlows(snapshot) {
       const failed = relatedPulls.flatMap((pr) => {
         const result = data(snapshot.checks[String(pr.number)], "check_runs");
         return result && Array.isArray(result) ? result.filter((check) =>
-          ["failure", "timed_out", "action_required"].includes(check.conclusion)
+          failureStates.includes(check.conclusion)
           && !isApprovalRequiredGate(check)) : [];
       });
       const waiting = relatedPulls.flatMap((pr) => {
@@ -423,7 +424,7 @@ function renderIssueFlows(snapshot) {
       state = latest.status === "completed"
         ? (latest.conclusion === "success" ? "Worker completed" : `Worker ended: ${latest.conclusion || "unknown"}`)
         : "Worker running";
-      kind = latest.conclusion === "failure" ? "bad" : "warn";
+      kind = failureStates.includes(latest.conclusion) ? "bad" : "warn";
     } else if (!workflows || !runs || !pulls) {
       state = "Delivery status unknown";
       kind = "warn";
@@ -652,7 +653,7 @@ function stageFocusTarget(container) {
   return { type: "fallback" };
 }
 
-function restoreStageFocus(container, target) {
+function restoreStageFocus(container, target, fallback = $("issue-flows-title")) {
   if (!target) return;
   let replacement;
   if (target.type === "link") {
@@ -664,7 +665,7 @@ function restoreStageFocus(container, target) {
     replacement = [...container.querySelectorAll(target.type)]
       .find((item) => item.getAttribute("aria-label") === target.label);
   }
-  (replacement || $("issue-flows-title")).focus();
+  (replacement || fallback).focus();
 }
 
 function renderStage(snapshot) {
@@ -835,17 +836,21 @@ function renderStage(snapshot) {
 
 function observedSignals(snapshot) {
   const runs = data(snapshot.runs, "workflow_runs");
+  const workflows = data(snapshot.workflows, "workflows");
+  const mappedIds = new Set((workflows || [])
+    .filter((workflow) => Object.hasOwn(workflowStages, workflow.path) && Number.isSafeInteger(workflow.id))
+    .map((workflow) => workflow.id));
+  const mappedRuns = (runs || []).filter((run) => mappedIds.has(run.workflow_id) && !isSkippedRun(run));
   const pulls = data(snapshot.pulls);
   const checks = snapshot.checks || {};
-  const failures = (runs || []).filter((run) =>
-    ["failure", "timed_out", "action_required"].includes(stateText(run)));
+  const failures = mappedRuns.filter((run) => failureStates.includes(stateText(run)));
   const failedChecks = (pulls || []).flatMap((pr) => {
     const items = data(checks[String(pr.number)], "check_runs");
     return Array.isArray(items) ? items.filter((check) =>
-      ["failure", "timed_out", "action_required"].includes(check.conclusion)
+      failureStates.includes(check.conclusion)
       && !isApprovalRequiredGate(check)).map((check) => ({ pr, check })) : [];
   });
-  const waiting = (runs || []).filter((run) => ["waiting", "action_required"].includes(stateText(run)));
+  const waiting = mappedRuns.filter((run) => ["waiting", "action_required"].includes(stateText(run)));
   const incomplete = ["workflows", "issues", "runs", "pulls"].some((key) =>
     !snapshot[key] || snapshot[key].data == null || snapshot[key].error || snapshot[key].truncated)
     || snapshot.checks_limit_reached
@@ -865,11 +870,13 @@ function renderSignals(snapshot, activeWorkerRuns, reviewPulls) {
   $("summary-attention").textContent = `${count} failures${incomplete ? " · incomplete" : " observed"}`;
   $("summary-freshness").textContent = `Checked ${when(snapshot.generated_at)}`;
   const panel = $("attention-summary");
+  const focusTarget = stageFocusTarget(panel);
   panel.replaceChildren();
   if (snapshotFailure) {
     $("summary-freshness").textContent = `Stale · ${when(snapshot.generated_at)}`;
     $("summary-attention").textContent = "Unknown · refresh failed";
     panel.append(element("p", "Attention status is unknown because the latest refresh failed.", "attention-copy"));
+    restoreStageFocus(panel, focusTarget, $("attention-title"));
     return;
   }
   if (count || waiting.length) {
@@ -892,14 +899,17 @@ function renderSignals(snapshot, activeWorkerRuns, reviewPulls) {
       : "No failures or waiting runs found in the loaded data.", "attention-copy"));
   }
   if (incomplete && (count || waiting.length)) panel.append(element("p", "Some sources or pages are incomplete; additional items may be missing.", "hint"));
+  restoreStageFocus(panel, focusTarget, $("attention-title"));
 }
 
 function renderWorkerTimeline(snapshot) {
   const container = $("worker-timeline-content");
+  const focusTarget = stageFocusTarget(container);
   container.replaceChildren();
   const result = snapshot.worker_jobs;
   if (!result || result.error) {
     container.append(element("p", result?.error || "Worker job data is unavailable.", "empty"));
+    restoreStageFocus(container, focusTarget, $("worker-timeline-title"));
     return;
   }
   if (!result.runs?.length) container.append(element("p", "No active worker jobs observed in the loaded runs.", "empty"));
@@ -953,7 +963,17 @@ function renderWorkerTimeline(snapshot) {
     container.append(row);
   }
   if (result.omitted) container.append(element("p", `${result.omitted} active worker run(s) omitted by the five-run limit.`, "hint"));
+  const worker = data(snapshot.workflows, "workflows")?.find((workflow) =>
+    workflow.path === ".github/workflows/factory-coding-worker.lock.yml");
+  const activeRuns = worker ? (data(snapshot.runs, "workflow_runs") || []).filter((run) =>
+    run.workflow_id === worker.id
+    && ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status)) : [];
+  const missingJobs = activeRuns.filter((run) => !(result.runs || []).some((entry) =>
+    entry.run_id === run.id && (entry.attempt ?? null) === (run.run_attempt ?? null)));
+  if (missingJobs.length) container.append(element("p",
+    `Job coverage is unknown for ${missingJobs.length} loaded active worker run(s); this may include runs omitted by the five-run limit.`, "hint"));
   if (snapshot.runs?.truncated || snapshot.runs?.error) container.append(element("p", "Run history is incomplete; additional active workers may be missing.", "hint"));
+  restoreStageFocus(container, focusTarget, $("worker-timeline-title"));
 }
 
 function render(snapshot) {
@@ -1045,8 +1065,11 @@ async function refresh() {
     $("notice").textContent = snapshotFailure;
     $("summary-freshness").textContent = current ? `Stale · ${when(current.generated_at)}` : "Unavailable";
     $("summary-attention").textContent = "Unknown · refresh failed";
-    $("attention-summary").replaceChildren(element("p",
+    const panel = $("attention-summary");
+    const focusTarget = stageFocusTarget(panel);
+    panel.replaceChildren(element("p",
       "Attention status is unknown because the latest refresh failed.", "attention-copy"));
+    restoreStageFocus(panel, focusTarget, $("attention-title"));
   } finally {
     busy = false;
     renderRefreshButton();
