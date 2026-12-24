@@ -83,9 +83,15 @@ Keep the prefix at most 15 characters so the generated Key Vault name stays
 within Azure's 24-character limit.
 
 Save `properties.outputs.configuration.value` from the subscription deployment
-as an operator-owned JSON file outside the repository. Set
-`AZURE_CONFIGURATION_FILE` to that file and restrict its permissions to `0600`.
-It contains resource identifiers, not credentials. Subsequent foundation
+as an operator-owned JSON file outside the repository, with permissions `0600`.
+In each shell session, use the default path unless `AZURE_CONFIGURATION_FILE`
+is already set to another file:
+
+```sh
+export AZURE_CONFIGURATION_FILE="${AZURE_CONFIGURATION_FILE:-$HOME/.config/aw-test/azure-configuration.json}"
+```
+
+The file contains resource identifiers, not credentials. Subsequent foundation
 updates must merge refreshed outputs into the existing configuration, preserving
 the identity helper's `entra` and `origins` fields; do not overwrite the file
 with incomplete foundation-only output. Review any changed resource IDs.
@@ -454,7 +460,7 @@ platform deployment, an administrator can use the existing protected
 configuration file from the platform deployment:
 
 ```sh
-uv run --project src/factory --locked python scripts/learn_identity.py --configuration /path/to/azure-configuration.json
+uv run --project src/factory --locked python scripts/learn_identity.py --configuration "$AZURE_CONFIGURATION_FILE"
 ```
 
 This configures a main-only GitHub environment and OIDC federation, assigns
