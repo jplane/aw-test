@@ -7,6 +7,108 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-24: Retire local factory infrastructure after accepted Azure cutover
+
+Following the accepted POC below, the operator requested one PR for the final
+evidence, obsolete local-code retirement, validation and subsequent cloud
+deployment/automation activation. Local Collector/Jaeger/Prometheus/Loki,
+their query adapters/smoke, SQLite/file-lock relay, tunnel manager and local
+factory Compose/launcher targets are removed. The native cloud Collector,
+private database, Table queue and immutable release schema are retained.
+
+Local app/PostgreSQL and digest-pinned app deployment remain supported without
+the old external relay-status network. Dashboard preview now uses the hosted
+ASGI runtime through one loopback-only launcher, with exact port Host/Origin
+checks and cloud integrations explicitly disabled even with ambient Azure
+configuration. The plaintext-token launcher template is retired; existing
+ignored private files, volumes and tunnel records are not deleted.
+
+Signature/provenance, tenant/ownership, request security, queue fencing and
+protected review semantics are not relaxed. Existing behavior tests now use
+ASGI and the production Table queue with transactional in-memory service doubles,
+rather than preserving alternate legacy implementations. Native Observe,
+sanitization and failure/deadline regressions remain; removing the old local-store
+smoke does not establish a cloud outage drill. The
+[runbook](AZURE.md#retired-local-infrastructure) separates optional, explicitly
+scoped user-resource cleanup from repository changes. Historical links below
+retain immutable pre-retirement source evidence.
+
+Local validation passed: 47 dashboard Python tests, 23 relay tests (one opt-in
+real Azure contract skipped), the 70-test script suite, 11 policy tests and all
+78 dashboard/review Node tests. The script suite's initial optional backend-image
+skip was covered by a subsequent successful 12-test release/container run using
+both reviewed-main immutable app images. A disposable app-only Compose project
+also passed actual migrations, API readiness/local Projects access, frontend
+health and matching runtime configuration without an external relay network;
+only that validation project's labelled resources were removed.
+The expanded 33-file Ruff scope,
+format validation, actionlint/ShellCheck, app-only Compose configuration and all
+nine Bicep builds passed. Both affected images built. Actual process/image probes
+verified loopback binding, ambient-cloud isolation, hosted anonymous rejection,
+security headers, request boundaries and the reduced non-root relay CLI/ports.
+Changed documentation has no missing relative-link targets. No live database
+or active delivery partition was used for cleanup tests.
+
+Affected dashboard and relay deployment must use a successful reviewed-main
+immutable receipt;
+PR images are never deployed. Automatic app/dashboard/relay deployment and
+periodic smoke remain disabled until that rollout passes live smoke. The user
+has authorized activation after this gate, not a bypass of merge review or
+OIDC. Full production-hardening drills, Learn and fresh-fork rehearsal remain
+deferred.
+
+## 2026-12-24: Accept the Azure POC and cut over genuine review delivery
+
+The operator chose a POC acceptance boundary rather than a production-readiness
+claim. Full live relay restart/overlap/dispatch-outage drills, cloud telemetry
+outage injection and different-version app/relay rollback are explicitly
+deferred. Existing deterministic and disposable Azure Table coverage remains;
+the deferred drills are not recorded as passed. Approval-specific live proof
+waits for the next legitimate current-head owner approval. Authentication,
+tenant/ownership checks, signed intake, trusted-main publication, strict
+readiness and protected approval semantics are unchanged.
+
+After [the trust correction merged](https://github.com/jplane/aw-test/pull/100),
+reviewed-main publication `51468780704`, attempt 1, passed strict receipt
+inspection. Actual private managed-identity bootstrap/migration and the
+runtime/migration privilege audit passed. The operator confirmed SPA sign-in,
+Projects CRUD, dashboard sign-in and hosted Observe. Independent dashboard
+[rollback](https://github.com/jplane/aw-test/actions/runs/51470302783) and
+[roll-forward](https://github.com/jplane/aw-test/actions/runs/51473608694) passed
+without changing app/relay revisions.
+
+The authorized [frontend readiness drill](https://github.com/jplane/aw-test/actions/runs/51476130279)
+used unchanged reviewed images and configuration. Direct ARM observations
+showed the normal controller's new frontend become Healthy with one replica and
+`minReplicas: 0` while the previous revision retained 100% of public traffic.
+The observer sent no candidate HTTP requests. Normal controller probes,
+traffic switch, receipt promotion and clone deactivation passed; dashboard and
+relay stayed unchanged. The operator confirmed the saved project survived the
+backend/frontend replacement and then removed the test project.
+[Live smoke](https://github.com/jplane/aw-test/actions/runs/51476820647) verified
+the current immutable receipts and new-backend native span/log/metric signals.
+This is readiness/persistence evidence, not different-version rollback.
+
+The one existing review hook was moved from the local tunnel to the Azure
+relay. A URL-only REST update initially reset JSON content type to form
+encoding; the policy guard caught this before test delivery and restored the
+old URL. The corrected operation explicitly preserved the complete public
+configuration and existing canonical Key Vault signing secret through private
+input, without printing or rotating the secret. Events and TLS policy stayed
+unchanged. GitHub's genuinely signed ping returned 200, and redelivery of an
+actual owner COMMENT review from PR #99 returned 202/queued. The
+[protected main workflow](https://github.com/jplane/aw-test/actions/runs/51574658516)
+succeeded and reread the now-merged PR, correctly publishing no review check.
+No new PR, review or approval was fabricated to obtain this evidence.
+[Post-cutover live smoke](https://github.com/jplane/aw-test/actions/runs/51574789204)
+also passed immutable receipt, ingress, fresh relay status and native
+application span/log/metric checks.
+
+The [Azure runbook](AZURE.md) records POC acceptance and the deferred hardening.
+Automatic component deployment and periodic smoke remain disabled; local
+factory/observability retirement and automation activation are separate steps.
+Learn and a from-zero fork rehearsal remain outside this POC verification.
+
 ## 2026-12-23: Correct live database trust and immutable OIDC subjects
 
 After [the Azure implementation merged](https://github.com/jplane/aw-test/pull/99),
@@ -378,7 +480,7 @@ isolated native run, plus a real disposable Azure Table contract. These do not
 prove the new application is deployed.
 
 The native metric change also broke the retained local-store smoke. A
-temporary [legacy Collector bridge](../src/factory/observability/collector.yaml)
+temporary [legacy Collector bridge](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/observability/collector.yaml)
 converts/accumulates histograms without changing the cloud pipeline. Its full
 correlation, persistence and outage-recovery smoke now passes; do not remove a
 failing CI gate to claim migration success. Disposable PostgreSQL tests caught
@@ -408,13 +510,13 @@ tunnels be retired, preserving local app/PostgreSQL and one loopback preview.
 
 The dashboard and review relay previously shared a network namespace, so
 stopping or redeploying the dashboard could interrupt owner-review refreshes.
-The [independent relay launcher](../scripts/relay_local.py) now reuses an
+The [independent relay launcher](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/scripts/relay_local.py) now reuses an
 existing tunnel and webhook, while the dashboard shows only an operational
 indicator. The relay retains its private queue and dispatch credential, and
 the [review policy](factory/worker-scope.md) is unchanged. The local machine
 and tunnel are still availability dependencies, with manual recovery for missed
-deliveries. Focused [launcher tests](../scripts/test_relay_local.py) and
-[status tests](../src/factory/dashboard/test_relay_status.py) cover the new
+deliveries. Focused [launcher tests](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/scripts/test_relay_local.py) and
+[status tests](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/dashboard/test_relay_status.py) cover the new
 boundaries; a live approval refresh with the new deployment remains unverified.
 Review identified that extra tunnel ports could accidentally expose local
 services, and that stale cached health could reappear after pagination. The
@@ -424,7 +526,7 @@ tunnels and the old dashboard-owned port. See the
 [review](https://github.com/jplane/aw-test/pull/98#discussion_r5034557343).
 Integrating the independent Observe view keeps both dashboard settings and
 Compose profiles; its refresh now also updates the relay indicator without
-fetching GitHub data. [Integration tests](../src/factory/dashboard/test_observe_status.py)
+fetching GitHub data. [Integration tests](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/dashboard/test_observe_status.py)
 and [UI tests](../src/factory/dashboard/test_feature_relay.cjs) cover the shared
 dashboard and failed refresh. Live approval dispatch remains unverified.
 Further [review](https://github.com/jplane/aw-test/pull/98#discussion_r5035062259)
@@ -432,7 +534,7 @@ found the manager's process ownership checks depend on Linux procfs and that
 interrupting startup could leave newly started resources running. Reject
 unsupported hosts before making changes and roll back new resources on Ctrl+C;
 the standalone relay remains usable on other Unix systems. Focused
-[launcher tests](../scripts/test_relay_local.py) cover both cases.
+[launcher tests](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/scripts/test_relay_local.py) cover both cases.
 
 ## 2026-12-23: Exclude only exact health probe paths from tracing
 
@@ -459,7 +561,7 @@ headers and bodies to consume the shared read budget before healthy Loki was
 queried. Apply each source's absolute deadline at every socket receive,
 including header and chunk-framing reads, while retaining proxy bypass,
 redirect rejection, bounded bodies and per-source failure handling.
-[Real HTTP regressions](../src/factory/dashboard/test_observe_status.py) cover
+[Real HTTP regressions](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/dashboard/test_observe_status.py) cover
 split headers/body, error bodies, trickled headers and chunk-size framing.
 
 The backend's [test settings](../src/app/backend/tests/conftest.py) now explicitly
@@ -477,7 +579,7 @@ policy are unchanged.
 [PR review](https://github.com/jplane/aw-test/pull/95#discussion_r5033952805)
 identified a null Jaeger resource entry bypassing per-source failure handling.
 Validate each resource object before accessing it instead of catching unrelated
-programming errors. [Adapter regressions](../src/factory/dashboard/test_observe_status.py)
+programming errors. [Adapter regressions](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/dashboard/test_observe_status.py)
 cover malformed entries alone and mixed with valid resources while metrics and
 logs remain available.
 
@@ -508,15 +610,15 @@ than losing trace history on restart; all three stores target 24-hour retention.
 This is local development observation, not production deployment or an
 automated feedback-to-issue loop.
 
-The [Observe adapter](../src/factory/dashboard/observe_status.py) queries fixed
+The [Observe adapter](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/dashboard/observe_status.py) queries fixed
 local read APIs and returns bounded display fields, independently of GitHub.
 It does not accept OTLP or forward the dashboard's GitHub credential.
-[Focused adapter tests](../src/factory/dashboard/test_observe_status.py) and
+[Focused adapter tests](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/dashboard/test_observe_status.py) and
 [UI regressions](../src/factory/dashboard/test_feature_observe.cjs) cover
 source failures, stale evidence, filtering and text-only rendering. Existing
 dashboard request-security regressions remain unchanged.
 
-The [isolated container smoke test](../src/factory/observability/smoke.py)
+The [isolated container smoke test](https://github.com/jplane/aw-test/blob/050b8ccef1b5387bfa1d067d80abfdf1d96fdeb3/src/factory/observability/smoke.py)
 verified actual backend signal correlation, the live dashboard API, persistence
 across store restarts and outage recovery. It also exposed Jaeger's legacy HTTP
 status attribute and empty-search 404 response; the adapter now normalizes both,

@@ -19,7 +19,6 @@
 /src/app/backend/Dockerfile @jplane
 **/.env.example           @jplane
 /compose.yaml             @jplane
-/compose.relay.yaml       @jplane
 /scripts/                 @jplane
 /infra/                   @jplane
 /src/factory/pyproject.toml @jplane
@@ -30,9 +29,6 @@
 /src/factory/dashboard/       @jplane
 /src/factory/relay/           @jplane
 /.dockerignore           @jplane
-
-# Observability infrastructure (local stores remain until Azure acceptance)
-/src/factory/observability/    @jplane
 
 # Database migrations
 /src/app/backend/app/             @jplane

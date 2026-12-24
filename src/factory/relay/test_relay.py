@@ -5,15 +5,16 @@ import importlib.util
 import io
 import json
 import os
-import stat
 import sys
-import tempfile
 import threading
 import unittest
 import uuid
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
+
+from table_queue import LEASE_SECONDS, TableQueue
+from test_table_queue import MemoryTable
 
 spec = importlib.util.spec_from_file_location(
     "factory_relay", Path(__file__).with_name("relay.py")
@@ -52,13 +53,10 @@ def signed(data):
 
 class RelayTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.path = Path(self.directory.name)
-        self.queue = relay.Queue(self.path)
+        self.client = MemoryTable()
+        self.status = MemoryTable()
+        self.queue = TableQueue(self.client, self.status)
         self.relay = relay.Relay(relay.Config(SECRET, TOKEN), self.queue)
-
-    def tearDown(self):
-        self.directory.cleanup()
 
     def ingest(self, data=None, delivery=None):
         body, signature = signed(payload() if data is None else data)
@@ -68,7 +66,7 @@ class RelayTests(unittest.TestCase):
 
     def test_signed_owner_event_is_durable_and_contains_no_payload_or_credentials(self):
         self.assertEqual(self.ingest()[1], {"status": "queued"})
-        reopened = relay.Queue(self.path)
+        reopened = TableQueue(self.client, self.status)
         status = reopened.status(False)
         self.assertEqual(status["counts"]["queued"], 1)
         serialized = json.dumps(status)
@@ -148,7 +146,7 @@ class RelayTests(unittest.TestCase):
     def test_unclaimed_delivery_cannot_silently_finish(self):
         self.ingest()
         delivery = self.queue.status(False)["events"][0]["id"]
-        with self.assertRaises(relay.sqlite3.IntegrityError):
+        with self.assertRaises(relay.StorageError):
             self.queue.finish(delivery, "accepted")
         self.assertEqual(self.queue.status(False)["counts"]["queued"], 1)
 
@@ -162,8 +160,9 @@ class RelayTests(unittest.TestCase):
             self.assertTrue(self.relay.process_one())
         self.assertEqual(self.queue.status(False)["counts"]["retrying"], 1)
         self.assertIsNone(self.queue.claim(now=0))
-        with self.queue.connect() as db:
-            db.execute("UPDATE deliveries SET next_attempt=0")
+        for key, row in self.client.rows.items():
+            if key.startswith("delivery:"):
+                row["next_attempt"] = 0
         with patch.object(
             self.relay.dispatcher,
             "dispatch",
@@ -175,7 +174,7 @@ class RelayTests(unittest.TestCase):
         self.queue.retry(status["events"][0]["id"])
         with patch.object(self.relay.dispatcher, "dispatch", return_value=123):
             self.relay.process_one()
-        self.assertEqual(self.queue.status(False)["events"][0]["run_id"], 123)
+        self.assertEqual(self.queue.status(False)["events"][0]["run_id"], "123")
 
     def test_retry_budget_is_bounded_and_recovery_is_explicit(self):
         self.ingest()
@@ -186,34 +185,101 @@ class RelayTests(unittest.TestCase):
         ):
             for _ in range(5):
                 self.relay.process_one()
-                with self.queue.connect() as db:
-                    db.execute("UPDATE deliveries SET next_attempt=0")
+                for key, row in self.client.rows.items():
+                    if key.startswith("delivery:"):
+                        row["next_attempt"] = 0
         self.assertEqual(self.queue.status(False)["counts"]["failed"], 1)
         self.queue.retry(self.queue.status(False)["events"][0]["id"])
-        self.queue.claim()
-        another = relay.Queue(self.path)
+        original = self.queue.claim(now=100)
+        another = TableQueue(self.client, self.status)
         self.assertEqual(another.status(False)["counts"]["dispatching"], 1)
         another.recover()
-        self.assertEqual(another.status(False)["counts"]["queued"], 1)
+        self.assertIsNone(another.claim(now=101))
+        recovered = another.claim(now=100 + LEASE_SECONDS + 1)
+        self.assertNotEqual(original["claim"], recovered["claim"])
+        with self.assertRaises(relay.StorageError):
+            self.queue.finish(original["id"], "accepted", claim=original["claim"])
+        another.finish(recovered["id"], "accepted", claim=recovered["claim"])
+        self.assertEqual(another.status(False)["counts"]["accepted"], 1)
 
     def test_runtime_configuration_is_private_and_does_not_print_secrets(self):
-        with patch("sys.stdout", new_callable=io.StringIO) as output:
-            relay.initialize(self.path)
-        path = self.path / "config.json"
-        config = json.loads(path.read_text())
-        self.assertNotIn(config["webhook_secret"], output.getvalue())
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        with patch.dict(os.environ, {"FACTORY_RELAY_DISPATCH_TOKEN": TOKEN}):
-            self.assertNotIn(TOKEN, repr(relay.Config.load(self.path)))
-            path.chmod(0o644)
-            with self.assertRaises(ValueError):
-                relay.Config.load(self.path)
+        environment = {
+            "FACTORY_RELAY_WEBHOOK_SECRET": SECRET,
+            "FACTORY_RELAY_DISPATCH_TOKEN": TOKEN,
+        }
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            config = relay.Config.load()
+        for secret in (SECRET, TOKEN):
+            self.assertNotIn(secret, repr(config))
+            self.assertNotIn(secret, output.getvalue())
+        for invalid in (
+            {},
+            {**environment, "FACTORY_RELAY_WEBHOOK_SECRET": "short"},
+            {**environment, "FACTORY_RELAY_DISPATCH_TOKEN": "invalid token"},
+        ):
+            with (
+                self.subTest(environment=list(invalid)),
+                patch.dict(os.environ, invalid, clear=True),
+                self.assertRaises(ValueError),
+            ):
+                relay.Config.load()
 
 
 class Response(io.BytesIO):
     def __init__(self, status, body=b""):
         super().__init__(body)
         self.status = status
+
+
+class CommandTests(unittest.TestCase):
+    def test_operator_retry_closes_storage_and_identity_even_on_failure(self):
+        delivery = str(uuid.uuid4())
+        for error in (None, relay.StorageError("test storage outage")):
+            with (
+                self.subTest(failure=error is not None),
+                patch.dict(
+                    os.environ,
+                    {
+                        "RELAY_TABLE_ENDPOINT": "https://example.table.core.windows.net",
+                        "FACTORY_RELAY_WEBHOOK_SECRET": SECRET,
+                        "FACTORY_RELAY_DISPATCH_TOKEN": TOKEN,
+                    },
+                    clear=True,
+                ),
+                patch("sys.argv", ["relay.py", "retry", delivery]),
+                patch("sys.stdout", new_callable=io.StringIO),
+                patch("azure.identity.ManagedIdentityCredential") as identity,
+                patch("azure.data.tables.TableServiceClient") as service,
+                patch("table_queue.TableQueue") as queue,
+            ):
+                queue.return_value.retry.side_effect = error
+                if error:
+                    with self.assertRaises(relay.StorageError):
+                        relay.main()
+                else:
+                    relay.main()
+                queue.return_value.retry.assert_called_once_with(delivery)
+                service.return_value.__exit__.assert_called_once()
+                identity.return_value.__exit__.assert_called_once()
+
+    def test_commands_require_a_fixed_azure_table_endpoint_before_storage_access(self):
+        for endpoint in (
+            "",
+            "http://example.table.core.windows.net",
+            "https://attacker.example",
+        ):
+            with (
+                self.subTest(endpoint=endpoint),
+                patch.dict(os.environ, {"RELAY_TABLE_ENDPOINT": endpoint}, clear=True),
+                patch("sys.argv", ["relay.py", "serve"]),
+                patch("azure.data.tables.TableServiceClient") as service,
+                self.assertRaises(ValueError),
+            ):
+                relay.main()
+            service.assert_not_called()
 
 
 class DispatcherTests(unittest.TestCase):
@@ -265,11 +331,10 @@ class DispatcherTests(unittest.TestCase):
 
 class HttpTests(unittest.TestCase):
     def test_public_port_exposes_only_signed_ingress_and_health_not_status(self):
-        with tempfile.TemporaryDirectory() as directory:
-            instance = relay.Relay(
-                relay.Config(SECRET, TOKEN), relay.Queue(Path(directory))
-            )
-            server = relay.Server(("127.0.0.1", 0), instance)
+        instance = relay.Relay(
+            relay.Config(SECRET, TOKEN), TableQueue(MemoryTable(), MemoryTable())
+        )
+        with relay.Server(("127.0.0.1", 0), instance) as server:
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -312,7 +377,6 @@ class HttpTests(unittest.TestCase):
                 )
             finally:
                 server.shutdown()
-                server.server_close()
                 thread.join()
 
 

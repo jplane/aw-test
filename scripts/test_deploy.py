@@ -64,16 +64,19 @@ class LauncherTest(unittest.TestCase):
             "manifest_digest": "sha256:" + "b" * 64,
             "images": {
                 name: f"ghcr.io/jplane/aw-test-{name}@sha256:{'c' * 64}"
-                for name in deploy.IMAGE_NAMES
+                for name in (
+                    "app-backend",
+                    "app-frontend",
+                    "factory-dashboard",
+                    "factory-relay",
+                )
             },
         }
 
-    def test_factory_launch_uses_manifest_digests_and_only_factory_profile(self):
+    def test_app_launch_uses_manifest_digests_and_only_app_profile(self):
         calls = []
 
         def run(command, **kwargs):
-            if command[:3] == ["docker", "network", "inspect"]:
-                return Mock(returncode=0)
             env_path = Path(command[command.index("--env-file") + 1])
             if env_path.name != "images.env":
                 env_path = Path(
@@ -89,16 +92,32 @@ class LauncherTest(unittest.TestCase):
                 os.environ, {"RELEASE_REF": "a" * 40, "APP_BACKEND_IMAGE": "bad"}
             ),
             patch.object(deploy, "fetch_release", return_value=self.release()),
+            patch.object(
+                deploy.subprocess,
+                "check_output",
+                return_value=json.dumps(
+                    {
+                        "services": {
+                            "app-backend": {"environment": {"AUTH_MODE": "local"}},
+                            "app-frontend": {
+                                "environment": {"VITE_AUTH_MODE": "local"}
+                            },
+                        }
+                    }
+                ),
+            ),
             patch.object(deploy.subprocess, "run", side_effect=run),
         ):
-            deploy.main(["factory"])
+            deploy.main(["app"])
         self.assertEqual([call[0][-1] for call in calls], ["pull", "--wait"])
         self.assertIn(
-            "FACTORY_DASHBOARD_IMAGE=ghcr.io/jplane/aw-test-factory-dashboard@sha256:",
+            "APP_BACKEND_IMAGE=ghcr.io/jplane/aw-test-app-backend@sha256:",
             calls[0][1],
         )
         self.assertNotIn("APP_BACKEND_IMAGE", calls[0][2])
-        self.assertNotIn("app", calls[0][0])
+        self.assertIn("app", calls[0][0])
+        self.assertNotIn("factory", calls[0][0])
+        self.assertNotIn("FACTORY_DASHBOARD_IMAGE", calls[0][1])
 
     def test_invalid_profiles_do_not_launch(self):
         result = subprocess.run(
@@ -108,15 +127,19 @@ class LauncherTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
 
-    def test_old_relay_flag_reports_migration(self):
-        result = subprocess.run(
-            ["sh", str(ROOT / "scripts/deploy-local.sh"), "factory", "--relay"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("relay-local.sh", result.stderr)
+    def test_retired_factory_and_combined_targets_cannot_launch(self):
+        for target in ("factory", "all"):
+            with (
+                self.subTest(target=target),
+                patch.object(deploy, "fetch_release") as fetch,
+                patch.object(deploy.subprocess, "run") as run,
+                patch("sys.stderr"),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                deploy.main([target])
+            self.assertEqual(raised.exception.code, 2)
+            fetch.assert_not_called()
+            run.assert_not_called()
 
     def test_app_preflight_rejects_missing_entra_before_pull_or_migration(self):
         config = {
@@ -198,7 +221,7 @@ class ComposeConfigurationTest(unittest.TestCase):
         )
         deploy.validate_app_config(config)
 
-    def test_relay_is_separate_and_only_intake_is_published_on_loopback(self):
+    def test_only_app_services_exist_and_need_no_external_network(self):
         def config(file, *profiles):
             return json.loads(
                 subprocess.check_output(
@@ -216,14 +239,16 @@ class ComposeConfigurationTest(unittest.TestCase):
                 )
             )
 
-        base = config("compose.yaml", "--profile", "factory")
-        relay = config("compose.relay.yaml")
-        self.assertNotIn("factory-relay", base["services"])
-        self.assertEqual(set(relay["services"]), {"factory-relay"})
-        ports = relay["services"]["factory-relay"]["ports"]
+        base = config("compose.yaml", "--profile", "app")
         self.assertEqual(
-            [(p["host_ip"], p["published"]) for p in ports], [("127.0.0.1", "8767")]
+            set(base["services"]), {"db", "app-migrate", "app-backend", "app-frontend"}
         )
+        self.assertFalse(
+            any(network.get("external") for network in base["networks"].values())
+        )
+        for service in base["services"].values():
+            for port in service.get("ports", []):
+                self.assertEqual(port["host_ip"], "127.0.0.1")
 
 
 if __name__ == "__main__":

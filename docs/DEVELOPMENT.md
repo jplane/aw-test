@@ -97,30 +97,17 @@ stops the database and keeps its data.
 ## Backend observability
 
 Azure deployment and native Observe are described in the
-[Azure runbook](AZURE.md). The cloud foundation and isolated ingestion contract
-are verified; application/factory cutover remains pending. The local stack below
-is transitional and retained for the existing integration gate until that
-cutover succeeds, not a second long-term observability implementation.
+[Azure runbook](AZURE.md). The deployed POC and genuine signed webhook cutover
+have passed acceptance. Local Jaeger, Prometheus, Loki and Collector services
+and their query adapters are retired; Azure is the supported Observe backend.
 
 Telemetry is optional and disabled by default. The frontend is not
 instrumented. The backend uses standard OpenTelemetry traces, HTTP request
 metrics, and trace-correlated application logs, exported over OTLP/HTTP
-protobuf to a local Collector.
-
-Start the optional container profile:
-
-```sh
-docker compose --profile observability up -d
-```
-
-Enable telemetry in the backend's `.env`, then restart the backend:
-
-```dotenv
-OTEL_ENABLED=true
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
-OTEL_SERVICE_NAME=enterprise-api
-OTEL_DEPLOYMENT_ENVIRONMENT=development
-```
+protobuf to the internal hosted Collector. Leave `OTEL_ENABLED=false` for local
+app development; this repository no longer starts a local telemetry receiver.
+The loopback endpoint in the backend example is an optional receiver example,
+not a service supplied by Compose.
 
 The [example settings](../src/app/backend/.env.example) also cover service
 version, export timeout, and sampling. The supported protocol is
@@ -129,20 +116,20 @@ version, export timeout, and sampling. The supported protocol is
 `OTEL_TRACES_SAMPLER_ARG=1.0`. Sampling affects traces, not request metrics or
 application logs. Outbound export timeouts default to two seconds, with bounded
 batch queues rather than synchronous per-request network export.
-The default Collector intake is `http://127.0.0.1:4318`. This is a base URL;
-the exporters add `/v1/traces`, `/v1/metrics`, and `/v1/logs`.
+The configured OTLP endpoint is a base URL; exporters add `/v1/traces`,
+`/v1/metrics`, and `/v1/logs`.
 The app must remain usable when the Collector or a telemetry store is offline.
 
-Open the factory dashboard with its local store ports:
+Open the loopback dashboard preview:
 
 ```sh
-python3 src/factory/dashboard/server.py \
-  --observe-jaeger-port 16686 \
-  --observe-prometheus-port 9090 \
-  --observe-loki-port 3100
+uv run --project src/factory --locked python src/factory/dashboard/server.py
 ```
 
-Select **Observe** and use the app to generate requests. It displays request
+Preview uses the same ASGI runtime, binds only to loopback and disables all
+Azure integrations even with ambient cloud settings. `--port` selects its exact
+loopback port. Use the tenant-authenticated hosted dashboard for **Observe**
+and the cloud app to generate requests. Observe displays request
 rate, 5xx error rate, p50/p95 latency, recent request traces, and correlated logs.
 Readiness/liveness probes are excluded from HTTP telemetry. An explicit
 readiness-failure warning is still exported without its exception details.
@@ -150,21 +137,11 @@ Authentication, ownership checks, CORS,
 and database behavior do not change; the telemetry stack does not grant API
 access. Health and telemetry availability are separate signals.
 
-The Collector sends traces to persistent Jaeger/Badger, exposes metrics for
-Prometheus to scrape, and sends logs to Loki's native OTLP endpoint.
-Named Docker volumes preserve all three signals across normal restarts.
-Each store targets 24-hour retention; expiration/compaction is asynchronous,
-and retention does not impose a hard disk quota.
-See the [stack guide](../src/factory/observability/README.md) for ports,
-readiness checks, resource limits, persistence/reset commands and the isolated
-integration smoke check. Never reset the database volume to clear telemetry.
-
 Only sanitized application events and HTTP metadata are exported. No
 authorization headers, cookies, user/tenant identifiers, project contents,
 concrete resource paths, query values, SQL, raw exception messages or stacks
 are intended for export. Do not add them in custom spans, labels, or logs.
-Local console logging remains separate. These loopback services are
-development tooling, not tenant-isolated telemetry access for end users.
+Local console logging remains separate.
 Application log export is explicit and allowlisted: request completion and
 readiness-failure events. Ordinary Python logger calls are not automatically
 exported. Add future safe event templates to the telemetry helper rather than
@@ -175,9 +152,8 @@ attaching an exporter to the root logger.
 The backend emits one standard OTLP/HTTP stream. Request metrics now use delta
 exponential histograms with a unique per-provider service instance; traces and
 allowlisted logs retain their correlation. The cloud Collector uses managed
-identity and verified per-signal native Azure endpoints. The legacy Collector
-temporarily converts histograms to cumulative classic buckets for Prometheus;
-the application has no legacy/cloud emitter switch.
+identity and verified per-signal native Azure endpoints. There is one native
+histogram path and no maintained local-store compatibility bridge.
 
 The Azure dashboard queries native `OTelSpans`, `OTelLogs`, resource attributes
 and native histogram windows through its managed identity. It preserves
@@ -196,9 +172,9 @@ use Entra application authentication, never `AUTH_MODE=local`.
 
 ## Local container deployment
 
-This legacy image launcher remains available during Azure acceptance. For new
-cloud deployments use the [Azure runbook](AZURE.md); retain local app/PostgreSQL
-development and loopback dashboard preview after the factory cutover.
+The image launcher supports the local app and PostgreSQL only. For cloud
+deployment use the [Azure runbook](AZURE.md); for dashboard preview use the
+loopback command above.
 
 The [image publication workflow](../.github/workflows/publish-images.yml)
 runs on pushes to `main` and manual dispatch from `main`. It waits up to 30
@@ -215,8 +191,9 @@ expired; manual dispatch from `main` instead targets the then-current head.
 Publication itself is not deployment. A separate main-only
 [component workflow](../.github/workflows/deploy-azure.yml) consumes its verified
 per-attempt manifest receipt, stages changed Azure revisions and checks actual
-serving provenance. Automatic deployment is disabled until live acceptance;
-the local launcher retains its existing release-reader behavior.
+serving provenance. Automatic deployment remains disabled until reviewed cleanup
+and its affected-component deployment pass smoke; the local launcher retains
+its existing public release-reader behavior.
 
 The four image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,
@@ -241,8 +218,6 @@ From a checkout whose HEAD has been published:
 
 ```sh
 sh scripts/deploy-local.sh app       # app and local PostgreSQL
-sh scripts/deploy-local.sh factory   # read-only dashboard
-sh scripts/deploy-local.sh all       # both
 ```
 
 The launcher fetches the public release artifact, validates its contents, and
@@ -252,7 +227,7 @@ only committed, published content is included. To select a release, set
 `RELEASE_REF` to its full source SHA or its OCI manifest digest:
 
 ```sh
-RELEASE_REF=sha256:<manifest-digest> sh scripts/deploy-local.sh all
+RELEASE_REF=sha256:<manifest-digest> sh scripts/deploy-local.sh app
 ```
 
 The publication run's job summary shows the manifest digest. A source-SHA
@@ -261,9 +236,9 @@ repeatable deployment. The launcher prints the resolved digest and warns
 about tracked local changes. If a SHA has not been published or the release
 package is not public, the launcher stops before changing containers. The
 published images currently target the GitHub-hosted Linux runner architecture.
-App and factory have separate networks and can be launched independently.
-The dashboard is at `http://127.0.0.1:8765`; the app remains at
-`http://localhost:5173`. Container ports are published only on loopback.
+Only app images are pulled/exported to Compose; the four-image release schema
+is unchanged. The app is at `http://localhost:5173`. Container ports are published
+only on loopback, with no external relay-status network requirement.
 
 Compose runs Alembic migrations after PostgreSQL is healthy and before starting
 the API. Database data persists in the `postgres-data` volume. An older image
@@ -280,54 +255,14 @@ Treat backups as sensitive. Test restoration into a separate disposable
 database before relying on it; never restore over a shared database. Roll back
 the release only after confirming schema compatibility, or restore a matching
 backup under an explicit recovery plan. `docker compose --profile app stop`
-stops the app and database. To stop the dashboard, use
-`docker compose --profile factory stop`. Neither deletes volumes or stops the
-independent relay.
+stops the app and database without deleting volumes. The Azure relay has a
+separate lifecycle; local app/preview operations cannot stop it.
 
-The relay has a separate lifecycle. Its lifecycle manager requires Linux with
-accessible procfs; the standalone Python relay also supports other Unix hosts.
-Configure its private state, existing devtunnel and webhook as described in the
-[relay guide](../src/factory/relay/README.md), then run:
-
-```sh
-sh scripts/relay-local.sh start --tunnel-id YOUR_EXISTING_TUNNEL_ID
-sh scripts/relay-local.sh stop
-```
-
-The relay launcher uses the current UID and the same validated release artifact
-as the app launcher. It starts only the relay and existing tunnel; it does not
-create a tunnel or webhook. The dashboard and relay join a shared Docker status
-network; any local Docker user able to join it can read sanitized relay status.
-Only signed intake is published on host loopback port 8767; never tunnel the
-status or dashboard ports. Set the public `RELAY_TUNNEL_URL` in the root `.env`
-to the existing tunnel's HTTPS base URL for the dashboard's indicator. The
-dashboard and app can start or stop independently of the relay. The old
-`--relay` flag now exits with a migration message instead of changing the relay.
-
-If upgrading from the previous shared-network deployment, identify the old
-relay and dashboard containers with `docker ps`. Stop the old relay first, then
-stop the old dashboard: the dashboard container, not the relay, owns host port
-8767 in that deployment. Redeploy the dashboard without the old overlay with
-`sh scripts/deploy-local.sh factory` before starting the independent relay.
-Reuse the private `.factory-relay` directory and existing webhook; do not run
-two relays against the same queue.
-
-Reuse a persistent tunnel only after stopping its existing host process.
-The former `devtunnel host -p 8767 --allow-anonymous` command creates a
-temporary tunnel that disappears when stopped. For that case, create a
-persistent single-port tunnel, update the existing webhook and indicator URL,
-then redeploy the dashboard to pick up the changed `.env` and verify a signed
-ping as described in the relay guide. Check missed deliveries and use the
-manual gate fallback if needed.
-
-The dashboard image contains workflow files from its image build, not the
-operator's working tree; checkout revision can therefore be unknown. Its
-optional `FACTORY_DASHBOARD_GITHUB_TOKEN` may be supplied in the server
-environment as described in the [dashboard guide](../src/factory/dashboard/README.md).
-The relay's separate dispatch token stays in its private state or process
-environment. Never put either token in an image or frontend configuration.
-The Deploy view reads public GHCR release artifacts independently of the
-GitHub API token and does not check whether each referenced image still exists.
+The retired `factory`, `all` and `--relay` launcher arguments are rejected.
+Existing local volumes, `.factory-relay`, private launchers and tunnel records
+are intentionally left untouched. Follow the
+[scoped retirement guidance](AZURE.md#retired-local-infrastructure) before
+manually stopping old processes or removing named local resources.
 
 ## Troubleshooting
 
@@ -390,17 +325,13 @@ python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
 ```
 
-The `observability` job in Dashboard CI also runs the isolated container smoke
-test. Locally, after `uv sync --locked` in `src/app/backend/`, run there:
-
-```sh
-uv run --locked python ../../factory/observability/smoke.py
-```
-
-It uses a unique Compose project and dynamically allocated loopback ports, with
-no application database or Entra credentials. It verifies all three signals,
-the live dashboard API, empty-store handling, store restart persistence and
-outage recovery, then removes only its own containers and volumes.
+Dashboard CI covers native Azure query schemas, safe projection, timeouts,
+partial failures, preview isolation and request security without cloud
+credentials. Backend CI retains telemetry sanitization and unavailable-exporter
+regressions. The obsolete local-store smoke is removed, not presented as Azure
+fault-injection evidence. Manual/periodic cloud smoke checks actual serving
+receipts, auth, heartbeat and correlated native application signals; see the
+[Azure verification record](AZURE.md#verification-record) and POC deferrals.
 
 Dashboard CI also lint/format-checks cloud control modules and compiles every
 `infra/azure/*.bicep` without cloud credentials. Its
@@ -424,9 +355,12 @@ Review refreshes update the App decision; infrastructure/evaluation failures
 still fail the publisher. Use the required `factory-review` check to judge
 review readiness, alongside the other required CI and human review controls.
 Public repositories also require an Actions event policy allowing
-`pull_request_target` and `workflow_run` only for
-`.github/workflows/factory-review-gate.yml`; otherwise GitHub blocks the target
-event before any job starts. See the
+`pull_request_target` and `workflow_dispatch` for
+`.github/workflows/factory-review-gate.yml`; its obsolete `workflow_run`
+notifier is not used. Permit `workflow_run` separately for the trusted
+`.github/workflows/deploy-azure.yml` and `azure-smoke.yml` consumers, not for
+arbitrary workflows. Otherwise GitHub can block an event before any job starts.
+Keep main-only environments and producer validation unchanged. See the
 [GitHub event policy guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
 
 ## Issue research

@@ -4,20 +4,14 @@
 import argparse
 import copy
 import json
-import os
 import re
 import subprocess
-import threading
-from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
-from observe_status import ObserveConfig, read_observe
-from relay_status import read_relay_status
 from release_registry import SHA, fetch_release
 
 ROOT = Path(__file__).resolve().parent
@@ -40,7 +34,7 @@ STATIC = {
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -155,9 +149,7 @@ def sanitize_check_result(result):
     for check in check_data.get("check_runs", []):
         if not isinstance(check, dict):
             continue
-        sanitized = {
-            key: check.get(key) for key in ("name", "status", "conclusion")
-        }
+        sanitized = {key: check.get(key) for key in ("name", "status", "conclusion")}
         app = check.get("app")
         output = check.get("output")
         title = output.get("title") if isinstance(output, dict) else None
@@ -208,14 +200,12 @@ def run_page(github, page, publication=False):
         else "/actions/runs?"
     )
     separator = "&" if publication else ""
-    result = copy.deepcopy(
-        github.get(f"{base}{separator}per_page=100&page={page}")
-    )
+    result = copy.deepcopy(github.get(f"{base}{separator}per_page=100&page={page}"))
     result["page"] = page
     return sanitize_runs(result)
 
 
-def snapshot(github, relay_port=None, relay_host="127.0.0.1"):
+def snapshot(github):
     paths = {
         "workflows": "/actions/workflows?per_page=100",
         "runs": "/actions/runs?per_page=100",
@@ -337,9 +327,7 @@ def snapshot(github, relay_port=None, relay_host="127.0.0.1"):
             head = pull.get("head")
             branch = head.get("ref") if isinstance(head, dict) else None
             issue_numbers = set()
-            text = "\n".join(
-                value for value in (title, body) if isinstance(value, str)
-            )
+            text = "\n".join(value for value in (title, body) if isinstance(value, str))
             for match in re.finditer(
                 r"(?i)\b(?:refs?|issues?|fix(?:es|ed)?|close(?:s|d)?|resolve(?:s|d)?)[\s:]*#(\d+)\b",
                 text,
@@ -378,144 +366,26 @@ def snapshot(github, relay_port=None, relay_host="127.0.0.1"):
     results["authenticated"] = bool(github.token)
     results["repo_url"] = WEB
     results["generated_at"] = now()
-    results["relay"] = read_relay_status(relay_port, relay_host, os.getenv("RELAY_TUNNEL_URL"))
+    results["relay"] = {"enabled": False}
     enrich_snapshot(results, workflow_trigger)
     return results
 
 
-class DashboardServer(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(
-        self, address, github, relay_port=None, observe_config=None, relay_host="127.0.0.1"
-    ):
-        super().__init__(address, Handler)
-        self.github = github
-        self.relay_port = relay_port
-        self.observe_config = observe_config or ObserveConfig()
-        self.relay_host = relay_host
-        self.snapshot_lock = threading.Lock()
-
-
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        host = self.headers.get("Host", "")
-        port = self.server.server_port
-        if host not in (f"127.0.0.1:{port}", f"localhost:{port}"):
-            self.send_error(403, "Invalid host")
-            return
-        origin = self.headers.get("Origin")
-        if origin and origin not in (
-            f"http://127.0.0.1:{port}",
-            f"http://localhost:{port}",
-        ):
-            self.send_error(403, "Invalid origin")
-            return
-        if self.headers.get("Sec-Fetch-Site") == "cross-site":
-            self.send_error(403, "Cross-site request denied")
-            return
-        request = urlsplit(self.path)
-        if request.path == "/api/observe":
-            query = parse_qs(request.query, keep_blank_values=True)
-            if (
-                set(query) - {"window", "trace_id"}
-                or any(len(values) != 1 for values in query.values())
-            ):
-                self.send_error(400, "Invalid Observe query")
-                return
-            try:
-                result = read_observe(
-                    self.server.observe_config,
-                    window=query.get("window", ["15m"])[0],
-                    trace_id=query.get("trace_id", [None])[0],
-                )
-                result["relay"] = read_relay_status(
-                    self.server.relay_port, self.server.relay_host, os.getenv("RELAY_TUNNEL_URL")
-                )
-                content = json.dumps(result, allow_nan=False).encode()
-            except ValueError:
-                self.send_error(400, "Invalid Observe query")
-                return
-            self.respond(content, "application/json; charset=utf-8")
-        elif request.path == "/api/snapshot" and not request.query:
-            with self.server.snapshot_lock:
-                content = json.dumps(
-                    snapshot(self.server.github, self.server.relay_port, self.server.relay_host)
-                ).encode()
-            self.respond(content, "application/json; charset=utf-8")
-        elif request.path in ("/api/runs", "/api/publication-runs"):
-            query = parse_qs(request.query)
-            pages = query.get("page", [])
-            if (
-                set(query) != {"page"}
-                or len(pages) != 1
-                or not re.fullmatch(r"[0-9]{1,5}", pages[0])
-            ):
-                self.send_error(400, "Invalid page")
-                return
-            page = int(pages[0])
-            if not 2 <= page <= 10000:
-                self.send_error(400, "Invalid page")
-                return
-            with self.server.snapshot_lock:
-                content = json.dumps(
-                    run_page(
-                        self.server.github,
-                        page,
-                        publication=request.path == "/api/publication-runs",
-                    )
-                ).encode()
-            self.respond(content, "application/json; charset=utf-8")
-        elif request.path in STATIC and not request.query:
-            filename, content_type = STATIC[request.path]
-            self.respond((ROOT / filename).read_bytes(), content_type)
-        else:
-            self.send_error(404)
-
-    def respond(self, content, content_type):
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(content)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-        )
-        self.end_headers()
-        self.wfile.write(content)
-
-
 def main():
+    import uvicorn
+    from hosted import create_app
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--relay-port", type=int, help="Optional local relay status port")
-    parser.add_argument("--relay-host", choices=("127.0.0.1", "factory-relay"), default="127.0.0.1")
-    parser.add_argument("--observe-jaeger-port", type=int, help="Local Jaeger query port")
-    parser.add_argument("--observe-prometheus-port", type=int, help="Local Prometheus port")
-    parser.add_argument("--observe-loki-port", type=int, help="Local Loki query port")
-    parser.add_argument("--observe-service", default="enterprise-api")
-    parser.add_argument("--observe-environment", default="development")
     args = parser.parse_args()
-    try:
-        observe_config = ObserveConfig(
-            args.observe_jaeger_port, args.observe_prometheus_port,
-            args.observe_loki_port, args.observe_service, args.observe_environment,
-        )
-    except ValueError as error:
-        parser.error(str(error))
-    server = DashboardServer(
-        ("127.0.0.1", args.port), GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN")),
-        relay_port=args.relay_port, observe_config=observe_config,
-        relay_host=args.relay_host,
+    if not 1 <= args.port <= 65535:
+        parser.error("Preview port must be between 1 and 65535")
+    uvicorn.run(
+        create_app(preview_port=args.port),
+        host="127.0.0.1",
+        port=args.port,
+        access_log=False,
     )
-    print(f"Factory dashboard: http://127.0.0.1:{server.server_port}", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
 
 
 if __name__ == "__main__":

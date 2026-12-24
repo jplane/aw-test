@@ -15,12 +15,15 @@ from azure_observe import AzureObserve
 from cloud_deployments import CloudDeployments
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
-from relay_status import read_relay_status
 from starlette.concurrency import run_in_threadpool
 
 
-def create_app():
-    origin = os.environ.get("DASHBOARD_ORIGIN", "")
+def create_app(preview_port=None):
+    if preview_port is not None and (
+        type(preview_port) is not int or not 1 <= preview_port <= 65535
+    ):
+        raise ValueError("Invalid preview port")
+    origin = os.environ.get("DASHBOARD_ORIGIN", "") if preview_port is None else ""
     tenant = os.environ.get("DASHBOARD_AZURE_TENANT_ID", "")
     parsed = urlsplit(origin)
     if origin and (
@@ -34,30 +37,21 @@ def create_app():
         or not tenant
     ):
         raise ValueError("Configure a fixed HTTPS dashboard origin and tenant")
+    port = preview_port or 8765
     allowed_hosts = (
-        {parsed.netloc}
-        if origin
-        else {"127.0.0.1:8765", "localhost:8765", "testserver"}
+        {parsed.netloc} if origin else {f"127.0.0.1:{port}", f"localhost:{port}"}
     )
     allowed_origins = (
-        {origin} if origin else {"http://127.0.0.1:8765", "http://localhost:8765"}
+        {origin} if origin else {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
     )
     github = server.GitHub(os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN"))
-    observe = AzureObserve.from_environment()
-    deployments = CloudDeployments.from_environment()
-    relay_port = os.getenv("DASHBOARD_RELAY_PORT") if not origin else None
-    relay_port = int(relay_port) if relay_port else None
-    relay_host = os.getenv("DASHBOARD_RELAY_HOST", "127.0.0.1")
-    if relay_port is not None and (
-        not 0 < relay_port <= 65535 or relay_host not in ("127.0.0.1", "factory-relay")
-    ):
-        raise ValueError("Invalid local relay status configuration")
-    relay_tunnel = os.getenv("RELAY_TUNNEL_URL")
+    observe = AzureObserve.from_environment() if origin else AzureObserve()
+    deployments = CloudDeployments.from_environment() if origin else CloudDeployments()
     lock = threading.Lock()
     cached = None
     expires = 0.0
     status = None
-    if os.environ.get("AZURE_TABLE_ENDPOINT"):
+    if origin and os.environ.get("AZURE_TABLE_ENDPOINT"):
         from cloud_status import CloudStatus
 
         status = CloudStatus(
@@ -79,7 +73,8 @@ def create_app():
         if request.url.path == "/health/live":
             return JSONResponse({"status": "ok"})
         document_navigation = (
-            request.method == "GET"
+            bool(origin)
+            and request.method == "GET"
             and request.url.path == "/"
             and request.headers.get("sec-fetch-mode") == "navigate"
             and request.headers.get("sec-fetch-dest") == "document"
@@ -123,11 +118,7 @@ def create_app():
         return response
 
     def relay():
-        return (
-            status.relay()
-            if status
-            else read_relay_status(relay_port, relay_host, relay_tunnel)
-        )
+        return status.relay() if status else {"enabled": False}
 
     def snapshot():
         nonlocal cached, expires
