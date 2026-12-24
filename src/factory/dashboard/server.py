@@ -205,6 +205,74 @@ def run_page(github, page, publication=False):
     return sanitize_runs(result)
 
 
+def worker_jobs(github, workflows, runs):
+    """Fetch a bounded, display-only view of active worker job attempts."""
+    worker = next(
+        (
+            workflow
+            for workflow in (workflows or {}).get("workflows", [])
+            if workflow.get("path")
+            == ".github/workflows/factory-coding-worker.lock.yml"
+        ),
+        None,
+    )
+    if not worker or type(worker.get("id")) is not int or runs is None:
+        return {"runs": [], "omitted": 0, "error": "Worker activity is unknown."}
+    active = [
+        run
+        for run in runs.get("workflow_runs", [])
+        if run.get("workflow_id") == worker.get("id")
+        and run.get("status")
+        in ("queued", "in_progress", "requested", "pending", "waiting")
+    ]
+    projected = []
+    for run in active[:5]:
+        run_id, attempt = run.get("id"), run.get("run_attempt")
+        entry = {
+            "run_id": run_id if type(run_id) is int else None,
+            "attempt": attempt if type(attempt) is int else None,
+        }
+        if not (
+            type(run_id) is int
+            and 0 < run_id <= 9007199254740991
+            and type(attempt) is int
+            and 0 < attempt <= 9007199254740991
+        ):
+            entry["error"] = "Run ID or attempt unavailable."
+        else:
+            result = copy.deepcopy(
+                github.get(
+                    f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+                )
+            )
+            payload = result.get("data")
+            if not isinstance(payload, dict) or not isinstance(
+                payload.get("jobs"), list
+            ):
+                entry["error"] = result.get("error") or "Jobs unavailable."
+            else:
+                entry["jobs"] = [
+                    {
+                        key: job[key][:256] if isinstance(job.get(key), str) else None
+                        for key in (
+                            "name",
+                            "status",
+                            "conclusion",
+                            "started_at",
+                            "completed_at",
+                        )
+                    }
+                    for job in payload["jobs"][:100]
+                    if isinstance(job, dict)
+                ]
+                entry["truncated"] = bool(
+                    result.get("truncated") or len(payload["jobs"]) > 100
+                )
+                entry["checked_at"] = result.get("checked_at")
+        projected.append(entry)
+    return {"runs": projected, "omitted": max(0, len(active) - 5)}
+
+
 def snapshot(github):
     paths = {
         "workflows": "/actions/workflows?per_page=100",
@@ -226,6 +294,7 @@ def snapshot(github):
 
     workflows = results["workflows"].get("data")
     pulls = results["pulls"].get("data")
+    results["worker_jobs"] = worker_jobs(github, workflows, results["runs"].get("data"))
     checks = {}
     if pulls is not None:
         for pull in pulls[:20]:

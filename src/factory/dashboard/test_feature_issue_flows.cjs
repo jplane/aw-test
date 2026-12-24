@@ -6,7 +6,7 @@ const { fixture, setup } = require("./ui_test_helpers.cjs");
 
 const result = (data, extra = {}) => ({ data, truncated: false, ...extra });
 
-test("the initial issue flows view is gone; Build lists the mapped worker run", async () => {
+test("the initial journey view switches to the Build drilldown and back", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].name = "Factory Coding Worker - Issue #46";
   snapshot.runs.data.workflow_runs[0].status = "completed";
@@ -16,11 +16,17 @@ test("the initial issue flows view is gone; Build lists the mapped worker run", 
     display_title: "Factory Coding Worker - Issue #46", status: "in_progress",
   });
   const { elements, stages } = await setup(snapshot);
-  assert.equal(elements["factory-delivery"].hidden, true);
-  assert.equal(elements["issue-flows"].textContent, "");
+  assert.equal(elements["factory-delivery"].hidden, false);
+  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>.*1 worker run/);
+  assert.equal(elements["worker-timeline"].hidden, false);
   stages[2].click();
+  assert.equal(elements["worker-timeline"].hidden, true);
   assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46.*failure/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /in_progress/);
+  elements["journeys-view"].click();
+  assert.equal(elements["worker-timeline"].hidden, false);
+  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>.*1 worker run/);
+  assert.equal(stages[2].getAttribute("aria-pressed"), "false");
 });
 
 test("unidentified worker runs are omitted when workflow data is unavailable", async () => {
@@ -33,10 +39,10 @@ test("unidentified worker runs are omitted when workflow data is unavailable", a
   assert.doesNotMatch(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
 });
 
-test("delivery remains hidden until selection and refreshes the selected detail", async () => {
+test("selected detail remains visible across refresh", async () => {
   const snapshot = fixture();
   const { elements, stages, setFetch } = await setup(snapshot);
-  assert.equal(elements["factory-delivery"].hidden, true);
+  assert.equal(elements["factory-delivery"].hidden, false);
   stages[0].click();
   assert.equal(elements["factory-delivery"].hidden, false);
 
@@ -51,7 +57,7 @@ test("unavailable issue data is shown in Find; PR data remains in Verify", async
   const snapshot = fixture();
   snapshot.issues = result(null, { error: "HTTP 403" });
   const { elements, stages } = await setup(snapshot);
-  assert.equal(elements["factory-delivery"].hidden, true);
+  assert.match(elements["issue-flows"].textContent, /Issue flows unknown/);
   stages[0].click();
   assert.match(elements["issue-flows"].textContent, /Issue list unknown/);
   stages[3].click();

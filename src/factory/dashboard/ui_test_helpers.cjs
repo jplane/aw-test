@@ -22,6 +22,7 @@ class Element {
     this.children = [];
     this.dataset = {};
     this.attributes = {};
+    this.style = {};
     this.events = {};
     this.hidden = false;
     this.value = "0";

@@ -47,6 +47,21 @@ are not deleted by the code cleanup.
 
 ## Reading the view
 
+- The flow map is the main navigation. Issue journeys appear below it by
+  default; selecting a stage replaces that view with the stage drilldown.
+  Select **Issue journeys** to return. Expand a journey to inspect its observed
+  worker runs, PRs and checks.
+- The status strip and attention panel summarize observed data, not a complete
+  health or merge-readiness assessment. Truncated, missing or stale data is
+  marked; run alerts cover mapped factory workflows only, and approval-required
+  review gates are not treated as failed checks.
+- Worker activity reads one page of up to 100 jobs for each of at most five
+  active worker runs in the loaded snapshot. Bars share a time scale within
+  each run; active jobs extend only to the job-data check time. Unknown times, failed
+  reads, omitted runs, truncated job lists and active runs without matching job
+  data remain explicit, including after loading older run pages. This adds up to
+  five conditional GitHub reads per snapshot refresh and can increase latency
+  and rate-limit use. Job steps, logs and arbitrary job URLs are not exposed.
 - GitHub sources load their first 100 results and at most 20 PR heads; incomplete
   pages and failures remain visible. Run pagination loads bounded older pages.
   Check counts are not a complete audit of status contexts or merge rules.
