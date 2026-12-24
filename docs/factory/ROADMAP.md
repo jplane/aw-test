@@ -37,6 +37,18 @@ can post only `COMMENT` reviews. Do not lower integrity to widen its inputs.
 When a stable GH-AW release supports `require-fresh-snapshot`, enable it so
 reviews of superseded commits are not posted.
 
+The UX screenshot pipeline separately captures synthetic Projects and factory
+dashboard views with Playwright for same-repository PRs targeting `main` when
+frontend, dashboard or Projects API paths change, or when `factory:ux` is
+applied. A trusted `workflow_run` dispatcher reclassifies the PR before
+starting GH-AW; the publisher validates artifact provenance and uses GH-AW's
+PR Artifact safe output. It does not review, approve or affect merge decisions.
+Reviewers see previews in the PR **Artifacts** tab, with
+full-size files linked from the Actions artifact. The GH-AW PR Artifact output
+is a public-preview feature and currently requires the GH-AW 1.5.6 prerelease;
+live publication and preview enablement remain to be verified. See the
+[development guide](../DEVELOPMENT.md#automated-ux-screenshot-evidence).
+
 **Advance when:** people have reviewed a representative run of findings and
 judge their usefulness and noise acceptable. **Undo:** disable the individual
 workflows.

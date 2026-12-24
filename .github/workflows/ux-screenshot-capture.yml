@@ -1,0 +1,86 @@
+name: UX Screenshot Capture
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ux-screenshot-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Classify UI changes
+        id: scope
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const { classifyUxScope, hasCompleteFileList } = require("./.github/aw/ux_screenshot_scope.cjs");
+            const pullNumber = context.payload.pull_request.number;
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: pullNumber,
+            });
+            if (pr.state !== "open" || pr.base.ref !== "main"
+              || pr.head.repo?.full_name !== context.repo.owner + "/" + context.repo.repo) {
+              throw new Error("Screenshot capture requires an open same-repository PR targeting main.");
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo, pull_number: pullNumber, per_page: 100,
+            });
+            if (!hasCompleteFileList(pr.changed_files, files)) {
+              throw new Error("Cannot classify an incomplete PR changed-file inventory.");
+            }
+            const scope = classifyUxScope(files, pr.labels);
+            core.setOutput("relevant", String(scope.relevant));
+            core.setOutput("reason", scope.reason);
+            core.setOutput("matched_path_count", String(scope.matchedPaths.length));
+      - name: Set up Node.js
+        if: steps.scope.outputs.relevant == 'true'
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version-file: src/app/frontend/.node-version
+          cache: npm
+          cache-dependency-path: src/app/frontend/package-lock.json
+      - name: Install locked frontend dependencies
+        if: steps.scope.outputs.relevant == 'true'
+        working-directory: src/app/frontend
+        run: npm ci --ignore-scripts --registry=https://packagefeedproxy.microsoft.io/npm/
+      - name: Install the pinned Chromium browser
+        if: steps.scope.outputs.relevant == 'true'
+        working-directory: src/app/frontend
+        run: npx playwright install --with-deps chromium
+      - name: Capture synthetic UI evidence
+        working-directory: src/app/frontend
+        env:
+          UX_CAPTURE_OUTPUT: ${{ runner.temp }}/ux-screenshots
+          UX_RELEVANT: ${{ steps.scope.outputs.relevant }}
+          UX_REASON: ${{ steps.scope.outputs.reason }}
+          UX_MATCHED_PATH_COUNT: ${{ steps.scope.outputs.matched_path_count }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CAPTURE_MERGE_SHA: ${{ github.sha }}
+        run: npm run capture:ux
+      - name: Upload screenshot evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ux-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/ux-screenshots/
+          if-no-files-found: error
+          retention-days: 7
