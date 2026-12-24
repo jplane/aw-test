@@ -11,7 +11,7 @@ concurrency:
   group: factory-coding-worker
   cancel-in-progress: false
   queue: max
-if: vars.FACTORY_CODING_WORKER_ENABLED == 'true' && vars.FACTORY_TIERED_SCOPE_ENABLED == 'true'
+if: vars.FACTORY_CODING_WORKER_ENABLED == 'true'
 permissions:
   contents: read
   copilot-requests: none
@@ -114,7 +114,7 @@ safe-outputs:
       - docs/DEVELOPMENT.md
 jobs:
   admit_issue:
-    if: vars.FACTORY_CODING_WORKER_ENABLED == 'true' && vars.FACTORY_TIERED_SCOPE_ENABLED == 'true' && github.event.label.name == 'factory:ready'
+    if: vars.FACTORY_CODING_WORKER_ENABLED == 'true' && github.event.label.name == 'factory:ready'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -130,7 +130,6 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           FACTORY_WORKER_ENABLED: ${{ vars.FACTORY_CODING_WORKER_ENABLED }}
-          FACTORY_TIERED_SCOPE_ENABLED: ${{ vars.FACTORY_TIERED_SCOPE_ENABLED }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -143,9 +142,6 @@ jobs:
             }
             if (process.env.FACTORY_WORKER_ENABLED !== "true") {
               return decide(false, "Coding worker is disabled.");
-            }
-            if (process.env.FACTORY_TIERED_SCOPE_ENABLED !== "true") {
-              return decide(false, "Worker scope has not been enabled after review-gate setup.");
             }
             if (context.eventName !== "issues" || context.payload.action !== "labeled" ||
                 context.payload.label?.name !== label || approved?.state !== "open") {
