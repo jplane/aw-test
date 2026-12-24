@@ -100,6 +100,8 @@ Azure deployment and native Observe are described in the
 [Azure runbook](AZURE.md). The deployed POC and genuine signed webhook cutover
 have passed acceptance. Local Jaeger, Prometheus, Loki and Collector services
 and their query adapters are retired; Azure is the supported Observe backend.
+The [Learn rollout](AZURE.md#learn-rollout-and-operation) describes finding
+signals, human dispositions and the prerequisites for scheduled publication.
 
 Telemetry is optional and disabled by default. The frontend is not
 instrumented. The backend uses standard OpenTelemetry traces, HTTP request

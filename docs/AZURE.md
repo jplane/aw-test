@@ -1,8 +1,8 @@
 # Azure development environment
 
 The target is Azure Container Apps, private PostgreSQL and native Azure Monitor
-OTLP, with **GHCR as the only registry**. Learn and automatic issue creation are
-not part of this deployment.
+OTLP, with **GHCR as the only registry**. Learn and automatic issue creation
+have not yet been enabled or verified in this deployment.
 
 **POC cutover status:** the application, private database, dashboard, relay and
 internal Collector are deployed in `centralus`. Application sign-in, CRUD,
@@ -435,6 +435,70 @@ dashboard registration credential, update Key Vault, verify a fresh browser
 sign-in, then remove the prior credential. A coordinated webhook-secret rotation
 must update both GitHub and `relay-webhook`; inspect/recover deliveries during
 that interval. Entra/runtime identity tokens rotate through their SDKs.
+
+## Learn rollout and operation
+
+The [Learn workflow](../.github/workflows/factory-learn.md) is not enabled by
+this change. Do not enable it until the workflow, pinned `azure/login` action,
+generated job graph and remaining feedback limitations have been reviewed.
+The workflow runs every six hours, serializes runs, and can request at most two
+issue creations and two comments per run. It cannot close issues, apply
+`factory:ready`, or change code or policy. It publishes only through GH-AW
+safe outputs after a fresh issue-history and active-revision recheck. Its
+read-only agent has no Azure identity.
+
+The platform template defines a dedicated `aw-test-dev-learn` managed identity
+with Azure Monitor Metrics Data Reader on the metrics workspace. After reviewed
+platform deployment, an administrator can use the existing protected
+configuration file from the platform deployment:
+
+```sh
+uv run --project src/factory --locked python scripts/learn_identity.py --configuration /path/to/azure-configuration.json
+```
+
+This configures a main-only GitHub environment and OIDC federation, assigns
+Reader on the application resource group for serving-revision provenance, and
+sets environment variables. It does not enable the workflow. Review all role
+assignments and branch policies before running it; never put the configuration
+file or credentials in the repository. Configure GitHub labels `learn`,
+`learn:app`, `learn:factory`, `learn:expected`, `learn:rejected`,
+`learn:duplicate`, `learn:accepted`, and `learn:fixed` before activation. Once reviewed and
+ready, repository variable `FACTORY_LEARN_ENABLED=true` enables the scheduled
+workflow; set it to `false` to disable new runs. Disabling does not cancel an
+already running execution.
+
+Application error findings require two adjacent 15-minute bins with at least
+100 requests, five 5xx responses and a 1% 5xx fraction each. Latency requires
+at least 100 requests in both the current and prior baseline windows, p95 at
+least one second and twice baseline. These are pilot thresholds, not SLOs.
+The factory detector requires three distinct failed workflow/job runs in seven
+days. Friction checks require an enabled worker, attributable executed attempts
+or an active two-hour dwell, and no existing worker-branch PR; approval waits
+are excluded. Missing data, disabled integrations and incomplete history must
+not be read as healthy. Azure native histogram data uses the existing workspace
+retention and billing; GH-AW inference and GitHub API calls add cost.
+
+The `learn` label identifies findings; `learn:app` and `learn:factory` identify
+their source. Maintainers use `learn:expected`, `learn:rejected`, or
+`learn:duplicate` to suppress a finding, and `learn:accepted` to record human
+acceptance without granting worker authority. Use only one disposition label at
+a time; conflicting dispositions fail closed. Mark a completed issue `learn:fixed`
+only when a linked merged PR is the fix. A qualifying recurrence after a
+verified fix creates a linked issue instead of reopening the old one.
+Post-fix checks report improved, persists or insufficient evidence; improved
+means the detector no longer qualifies in sufficiently observed conditions, not
+proof of health. Worker-friction rechecks require subsequent attributable
+attempts and cannot interpret disabled or paused work as recovery. Correct
+labels or reopen issues manually if disposition changes.
+
+Inspect the run's collection summary, jobs and safe-output results; a green run
+alone does not establish that collection or publishing executed. A missing
+identity, unavailable source, truncated history, missing labels or changed
+main/revision prevents the affected output. After reviewed merge and setup,
+verify a real scheduled run and a legitimate finding and deduplication when
+evidence exists. Do not fabricate incidents. Low traffic, external approvals,
+and future incidents can leave live publication, recurrence and recovery
+unverified.
 
 ## Observe contract, retention and costs
 

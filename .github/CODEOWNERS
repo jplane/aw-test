@@ -28,6 +28,7 @@
 # The factory dashboard handles GitHub/Azure data and server-side credentials.
 /src/factory/dashboard/       @jplane
 /src/factory/relay/           @jplane
+/src/factory/learn/           @jplane
 /.dockerignore           @jplane
 
 # Database migrations

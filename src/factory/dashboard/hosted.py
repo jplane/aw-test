@@ -15,6 +15,7 @@ from azure_observe import AzureObserve
 from cloud_deployments import CloudDeployments
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from features import learn
 from starlette.concurrency import run_in_threadpool
 
 
@@ -140,6 +141,10 @@ def create_app(preview_port=None):
     @app.get("/api/{kind}")
     async def api(kind: str, request: Request):
         query = request.query_params
+        if kind == "learn":
+            if query:
+                return Response(status_code=400)
+            return await run_in_threadpool(learn.read, github)
         if kind == "observe":
             if set(query) - {"window", "trace_id"} or any(
                 len(query.getlist(key)) != 1 for key in query

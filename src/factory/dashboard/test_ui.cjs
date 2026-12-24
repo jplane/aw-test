@@ -12,13 +12,13 @@ test("dashboard omits the header subtitle and flow section heading", () => {
   assert.doesNotMatch(html, /THE BIG PICTURE|Factory flow<\/h2>|Choose a stage to inspect its evidence/);
 });
 
-test("planned stages are disabled and connected to triage and review", () => {
+test("stages are connected to triage and review", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const stages = [...html.matchAll(/<button class="stage(?: future-stage)?" data-stage="(find|triage|build|verify|review|deploy|observe|learn)"/g)];
   assert.deepEqual(stages.map((match) => match[1]),
     ["find", "triage", "build", "verify", "review", "deploy", "observe", "learn"]);
   const plannedStages = [...html.matchAll(/<button class="stage future-stage" data-stage="(deploy|observe|learn)"[^>]*disabled>/g)];
-  assert.deepEqual(plannedStages.map((match) => match[1]), ["learn"]);
+  assert.deepEqual(plannedStages.map((match) => match[1]), []);
   assert.match(html, /data-flow-link="observe-learn" aria-hidden="true">←<\/span>/);
   assert.match(html, /data-flow-link="deploy-observe" aria-hidden="true">←<\/span>/);
   assert.match(html, /data-flow-link="learn-triage" aria-hidden="true">↑<\/span>/);

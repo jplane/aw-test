@@ -7,6 +7,38 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-24: Prepare evidence and identity boundaries for Learn
+
+The Learn implementation starts with bounded Azure histogram evidence and
+trusted-main GitHub workflow/job history, while keeping finding decisions in
+GitHub issues. A separate main-only identity is provisioned in the platform
+template with metrics-read access; its bootstrap grants only application
+resource-group Reader for deployment provenance. The identity has not
+been provisioned or federated in the live environment by this change.
+
+The collector and detector tests exercise sparse data, error and latency
+thresholds, repeated run deduplication, issue suppression and incomplete
+history. A read-only operator query verified Azure's historical histogram count
+and quantile query shapes. The scheduled [workflow](../.github/workflows/factory-learn.md)
+gates credentialed collection before activation and rechecks issue history before
+safe outputs. GH-AW removes hidden HTML comments from agent output, so finding
+identifiers are visible text instead. The read-only dashboard reports bounded
+history and checks the collection step separately from the workflow conclusion;
+missing or stale step evidence remains unknown and does not establish source
+completeness. Its bounded request budget can leave history or run status
+unavailable rather than presenting a partial response as complete.
+Worker dwell is measured from the agent job's start, not the workflow run's
+creation, so time spent waiting before the agent starts is not reported as
+active work.
+
+The workflow and identity have not been deployed or enabled. Friction and
+post-fix detectors use bounded subsequent attempts and report insufficient
+evidence rather than inferring recovery from a pause. End-to-end publication and
+real scheduled operation remain unverified; do not activate the workflow yet.
+Azure/login is pinned to a full commit and used only in the isolated collection
+and recheck jobs; the compiler's new-action security-review warning needs
+maintainer review.
+
 ## 2026-12-24: Retire local factory infrastructure after accepted Azure cutover
 
 Following the accepted POC below, the operator requested one PR for the final
