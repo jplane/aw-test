@@ -52,6 +52,45 @@ class LearnProjectionTests(unittest.TestCase):
         self.assertFalse(result["issues"][0]["evidence_complete"])
         self.assertNotIn("body", result["issues"][0])
 
+    def test_complete_comment_page_requires_recorded_bot_evidence(self):
+        issue = {
+            "number": 12,
+            "title": "Finding",
+            "body": "Learn-Fingerprint-v1: " + "a" * 64,
+            "state": "open",
+            "labels": [{"name": "learn:factory"}],
+            "created_at": "2026-01-01T00:00:00Z",
+            "user": {"login": "github-actions[bot]"},
+        }
+        marker = 'Learn-Evidence-v1: {"run_ids":[1,2,3]}'
+
+        class GitHub:
+            def __init__(self, comments):
+                self.comments = comments
+
+            def get(self, path):
+                if path.startswith("/issues?"):
+                    return {"data": [issue]}
+                if "/comments?" in path:
+                    return {"data": self.comments}
+                return {"data": {"workflow_runs": []}}
+
+        for author, timestamp, expected in (
+            (None, None, False),
+            ("someone", "2026-01-02T00:00:00Z", False),
+            ("github-actions[bot]", None, False),
+            ("github-actions[bot]", "2026-01-02T00:00:00Z", True),
+        ):
+            comments = (
+                [{"user": {"login": author}, "body": marker, "created_at": timestamp}]
+                if author
+                else []
+            )
+            with self.subTest(author=author, timestamp=timestamp):
+                result = learn.read(GitHub(comments))
+                self.assertEqual(result["issues"][0]["evidence_complete"], expected)
+                self.assertEqual(result["incomplete"], not expected)
+
     def test_missing_sources_are_unknown_not_empty(self):
         class GitHub:
             def get(self, path):

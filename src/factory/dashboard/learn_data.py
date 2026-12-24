@@ -63,7 +63,15 @@ def read(github):
                 else {"data": None}
             )
             values = comments.get("data")
-            complete = isinstance(values, list) and not comments.get("truncated")
+            last_evidence_at = _evidence_time(
+                issue,
+                [value for value in (values or []) if isinstance(value, dict)],
+            )
+            complete = (
+                isinstance(values, list)
+                and not comments.get("truncated")
+                and last_evidence_at is not None
+            )
             if not complete:
                 result["incomplete"] = True
             names = [
@@ -79,10 +87,7 @@ def read(github):
                     else "",
                     "state": issue.get("state"),
                     "labels": [name for name in names if name.startswith("learn:")],
-                    "last_evidence_at": _evidence_time(
-                        issue,
-                        [value for value in (values or []) if isinstance(value, dict)],
-                    ),
+                    "last_evidence_at": last_evidence_at,
                     "evidence_complete": complete,
                 }
             )
