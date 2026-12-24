@@ -159,6 +159,126 @@ class SelectionTests(unittest.TestCase):
 
 
 class OidcTests(unittest.TestCase):
+    def test_subject_prefix_matches_github_legacy_and_immutable_defaults(self):
+        for immutable, prefix in (
+            (False, "repo:jplane/aw-test"),
+            (True, "repo:jplane@3279259/aw-test@1497104379"),
+        ):
+            with (
+                self.subTest(immutable=immutable),
+                patch.object(
+                    oidc,
+                    "github",
+                    side_effect=[
+                        {
+                            "use_default": True,
+                            "use_immutable_subject": immutable,
+                            "sub_claim_prefix": prefix,
+                        },
+                        {
+                            "full_name": "jplane/aw-test",
+                            "id": 1497104379,
+                            "owner": {"id": 3279259},
+                        },
+                    ],
+                ),
+                patch.object(oidc, "az", return_value=[]) as azure,
+            ):
+                oidc.federate(
+                    {"platformGroup": "platform"},
+                    "aw-test-dev-dashboard",
+                    {"name": "aw-test-dev-deploy-dashboard"},
+                )
+                self.assertIn(
+                    prefix + ":environment:aw-test-dev-dashboard", azure.call_args.args
+                )
+
+    def test_custom_or_inconsistent_subject_claims_cannot_create_federation(self):
+        for settings in (
+            {"use_default": False},
+            {"use_default": True, "use_immutable_subject": "true"},
+            {
+                "use_default": True,
+                "use_immutable_subject": True,
+                "sub_claim_prefix": "repo:other@3279259/aw-test@1497104379",
+            },
+        ):
+            with (
+                self.subTest(settings=settings),
+                patch.object(
+                    oidc,
+                    "github",
+                    side_effect=[
+                        settings,
+                        {
+                            "full_name": "jplane/aw-test",
+                            "id": 1497104379,
+                            "owner": {"id": 3279259},
+                        },
+                    ],
+                ),
+                patch.object(oidc, "az") as azure,
+                self.assertRaises(ValueError),
+            ):
+                oidc.federate(
+                    {"platformGroup": "platform"},
+                    "aw-test-dev-dashboard",
+                    {"name": "aw-test-dev-deploy-dashboard"},
+                )
+            azure.assert_not_called()
+
+    def test_immutable_subject_rejects_unexpected_repository_identity(self):
+        repository = {
+            "full_name": "jplane/aw-test",
+            "id": 1497104379,
+            "owner": {"id": 3279259},
+        }
+        for change in (
+            {"full_name": "other/aw-test"},
+            {"id": True},
+            {"owner": {"id": 0}},
+        ):
+            with (
+                self.subTest(change=change),
+                patch.object(
+                    oidc,
+                    "github",
+                    side_effect=[
+                        {"use_default": True, "use_immutable_subject": True},
+                        repository | change,
+                    ],
+                ),
+                self.assertRaises(ValueError),
+            ):
+                oidc.subject_prefix()
+
+    def test_legacy_federation_drift_requires_explicit_operator_migration(self):
+        with (
+            patch.object(
+                oidc,
+                "subject_prefix",
+                return_value="repo:jplane@3279259/aw-test@1497104379",
+            ),
+            patch.object(
+                oidc,
+                "az",
+                return_value=[
+                    {
+                        "issuer": "https://token.actions.githubusercontent.com",
+                        "subject": "repo:jplane/aw-test:environment:aw-test-dev-dashboard",
+                        "audiences": ["api://AzureADTokenExchange"],
+                    }
+                ],
+            ) as azure,
+            self.assertRaises(ValueError),
+        ):
+            oidc.federate(
+                {"platformGroup": "platform"},
+                "aw-test-dev-dashboard",
+                {"name": "aw-test-dev-deploy-dashboard"},
+            )
+        self.assertEqual(azure.call_count, 1)
+
     def test_validation_identity_receives_no_deployment_or_table_write_authority(self):
         config = configuration()
         config.update(
