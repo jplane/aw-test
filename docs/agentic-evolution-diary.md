@@ -32,6 +32,8 @@ noted. Previews are now color-reduced, 320-pixel-wide thumbnails of the complete
 desktop captures and are attached only when they fit; full-size images remain
 in the seven-day Actions artifact. The review also caught a misplaced step
 environment and a missing reusable-workflow permission; both were corrected.
+A [follow-up](https://github.com/jplane/aw-test/pull/106#discussion_r5048156091)
+aligned the matched-path limit with inventories containing both sides of renames.
 
 Evidence: [capture workflow](../.github/workflows/ux-screenshot-capture.yml),
 [trusted publisher](../.github/workflows/ux-screenshot-publish.yml),

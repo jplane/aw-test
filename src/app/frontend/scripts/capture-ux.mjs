@@ -50,7 +50,7 @@ function parseBoolean(name) {
 function parseCount(name) {
   const value = required(name, /^(0|[1-9][0-9]*)$/);
   const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed >= 3000) throw new Error(`Missing or invalid ${name}.`);
+  if (!Number.isSafeInteger(parsed) || parsed > 5998) throw new Error(`Missing or invalid ${name}.`);
   return parsed;
 }
 
