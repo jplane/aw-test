@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
 import hosted
+import http_reads
 from fastapi.testclient import TestClient
 
 spec = importlib.util.spec_from_file_location(
@@ -67,6 +68,38 @@ class FakeGitHub:
 
 
 class WorkerJobsTests(unittest.TestCase):
+    def test_https_handshake_uses_remaining_deadline_after_tcp_connect(self):
+        for elapsed in (4, 5):
+            with self.subTest(elapsed=elapsed):
+                clock = [0]
+                sock = MagicMock()
+                connection = http_reads.DeadlineHTTPSConnection(
+                    "example.invalid", deadline=5
+                )
+                connection._context = MagicMock()
+
+                def connect(instance):
+                    instance.sock = sock
+                    clock[0] = elapsed
+
+                with (
+                    patch.object(http_reads.HTTPConnection, "connect", connect),
+                    patch.object(
+                        http_reads.time, "monotonic", side_effect=lambda: clock[0]
+                    ),
+                ):
+                    if elapsed == 5:
+                        with self.assertRaises(TimeoutError):
+                            connection.connect()
+                        connection._context.wrap_socket.assert_not_called()
+                        sock.close.assert_called_once()
+                    else:
+                        connection.connect()
+                        sock.settimeout.assert_called_once_with(1)
+                        connection._context.wrap_socket.assert_called_once_with(
+                            sock, server_hostname="example.invalid"
+                        )
+
     def test_usage_archive_is_parsed_and_aggregated_safely(self):
         archive = io.BytesIO()
         usage = {

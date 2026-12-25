@@ -146,8 +146,12 @@ def create_app(preview_port=None):
                 return Response(status_code=400)
             return await run_in_threadpool(learn_data.read, github)
         if kind == "observe":
-            if set(query) - {"window", "trace_id"} or any(
+            if set(query) - {"window", "trace_id", "source"} or any(
                 len(query.getlist(key)) != 1 for key in query
+            ):
+                return Response(status_code=400)
+            if "source" in query and (
+                query["source"] != "metrics" or "trace_id" in query
             ):
                 return Response(status_code=400)
             try:
@@ -156,6 +160,7 @@ def create_app(preview_port=None):
                     result = observe.read(
                         window=query.get("window", "15m"),
                         trace_id=query.get("trace_id"),
+                        metrics_only=query.get("source") == "metrics",
                     )
                     result["relay"] = relay()
                     return result

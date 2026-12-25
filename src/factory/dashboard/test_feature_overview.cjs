@@ -199,6 +199,21 @@ test("Learn uses its observed run attempt start", async () => {
   assert.match(elements["issue-flows"].textContent, /2m elapsed/);
 });
 
+test("Learn displays only phases for its observed attempt", async () => {
+  for (const [attempt, expected] of [[2, /collect: in progress/], [1, /Phase data unavailable/]]) {
+    const { elements, stages, setFetch } = await setup();
+    setFetch(async () => ({ ok: true, json: async () => ({
+      checked_at: new Date().toISOString(), issues: [], incomplete: false,
+      runs: [{ id: 25, run_attempt: 2, status: "in_progress" }],
+      worker_job: { run_id: 25, attempt, jobs: [{ name: "collect", status: "in_progress" }] },
+      collection: { state: "unknown" },
+    }) }));
+    stages[6].click();
+    await new Promise(setImmediate);
+    assert.match(elements["issue-flows"].textContent, expected);
+  }
+});
+
 test("run usage is shown only for the matching attempt", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;

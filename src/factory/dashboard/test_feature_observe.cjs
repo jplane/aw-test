@@ -22,10 +22,15 @@ function telemetry() {
 test("health loads independently of the selected stage without rendering logs or traces", async () => {
   const snapshot = fixture();
   const { elements, stages, setFetch } = await setup(snapshot);
-  setFetch(async (url) => response(url.startsWith("/api/observe") ? telemetry() : snapshot));
+  const requests = [];
+  setFetch(async (url) => {
+    requests.push(url);
+    return response(url.startsWith("/api/observe") ? telemetry() : snapshot);
+  });
   stages[0].click();
   await elements.refresh.click();
   await tick();
+  assert.ok(requests.includes("/api/observe?window=15m&source=metrics"));
   assert.equal(elements["health-rate"].textContent, "2.00");
   assert.equal(elements["health-errors"].textContent, "10.00%");
   assert.equal(elements["health-p95"].textContent, "118.00ms");

@@ -68,7 +68,15 @@ class DeadlineHTTPSConnection(HTTPSConnection):
         self.deadline = deadline
 
     def connect(self):
-        super().connect()
+        HTTPConnection.connect(self)
+        try:
+            self.sock.settimeout(remaining(self.deadline))
+            self.sock = self._context.wrap_socket(
+                self.sock, server_hostname=self._tunnel_host or self.host
+            )
+        except Exception:
+            self.close()
+            raise
         self.sock = DeadlineSocket(self.sock, self.deadline)
 
 

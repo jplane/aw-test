@@ -441,7 +441,7 @@ function appendIssueContext(parent, number, snapshot) {
   parent.append(details);
 }
 
-function addRunRow(parent, run, snapshot, location = "run") {
+function addRunRow(parent, run, snapshot, location = "run", phaseProjection = null) {
   const row = element("article", undefined, "item run-row");
   if (Number.isSafeInteger(run.id) && run.id > 0) {
     row.dataset.focusKey = `${location}:${run.id}:${run.run_attempt ?? "unknown"}`;
@@ -456,7 +456,7 @@ function addRunRow(parent, run, snapshot, location = "run") {
   const duration = run.status !== "completed" ? elapsed(started) : null;
   main.append(element("p", `${stateText(run).replaceAll("_", " ")} · ${duration ? `${duration} elapsed` : when(started)}${run.run_attempt ? ` · attempt ${run.run_attempt}` : ""}`));
   const phases = element("div", undefined, "timeline-phases");
-  const projected = snapshot.worker_jobs?.runs?.find((entry) =>
+  const projected = phaseProjection || snapshot.worker_jobs?.runs?.find((entry) =>
     entry.run_id === run.id && (entry.attempt ?? null) === (run.run_attempt ?? null));
   for (const job of projected?.jobs || []) {
     const state = job.status === "completed" ? (job.conclusion || "unknown") : (job.status || "unknown");
@@ -958,7 +958,9 @@ function renderLearn() {
   else if (!runs.length) container.append(element("p", "No learner run observed.", "hint"));
   else {
     const run = runs[0];
-    addRunRow(container, { ...run, display_title: "Latest learner run" }, current || {});
+    const phases = learnData.worker_job;
+    const matchingPhases = phases?.run_id === run.id && phases.attempt != null && phases.attempt === run.run_attempt ? phases : null;
+    addRunRow(container, { ...run, display_title: "Latest learner run" }, current || {}, "run", matchingPhases);
     container.append(element("p", "Run status alone does not confirm collection.", "hint"));
   }
   const collection = learnData.collection;
@@ -1041,7 +1043,7 @@ function renderHealth() {
 }
 
 async function loadObserve() {
-  const query = `window=${observeWindow}`;
+  const query = `window=${observeWindow}&source=metrics`;
   if (observeLoading && observeQuery === query) return;
   if (observeQuery !== query) observeData = null;
   observeQuery = query;
