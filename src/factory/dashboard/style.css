@@ -45,7 +45,7 @@ button, select { font: inherit; }
 button { cursor: pointer; }
 a { color: var(--cyan); text-decoration: none; }
 a:hover { text-decoration: underline; }
-button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible {
+button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible, .stage-phase:focus-visible {
   outline: 3px solid var(--amber);
   outline-offset: 2px;
 }
@@ -162,8 +162,11 @@ main {
 .run-main, .run-usage { min-width: 0; }
 .run-usage { text-align: right; border-left: 1px solid var(--line); padding-left: 8px; }
 .run-usage strong { font-size: 13px; }
-.timeline-phases { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.stage-phase { min-height: 30px; min-width: 58px; display: inline-flex; align-items: center; justify-content: center; padding: 3px 6px; border: 1px solid var(--line-bright); border-radius: 5px; color: var(--muted); font-size: 10px; text-align: center; overflow-wrap: anywhere; }
+.timeline-phases { min-width: 0; }
+.phase-track { display: flex; width: 100%; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.stage-phase { flex: 1 1 0; min-width: 0; border-top: 4px solid var(--line-bright); color: var(--muted); font-size: 10px; }
+.stage-phase span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phase-detail { overflow-wrap: anywhere; }
 .stage-phase.good { border-color: var(--green); color: var(--green); }
 .stage-phase.warn { border-color: var(--violet); color: var(--violet); }
 .stage-phase.running { border-color: var(--blue); color: var(--blue); }

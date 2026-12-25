@@ -59,7 +59,9 @@ are not deleted by the code cleanup.
   Associations are inferred from observed titles, branches and PR references;
   missing or truncated sources mean related work may not be shown.
 - Each Actions or GH-AW run row shows the run title, elapsed state and inline
-  job phases when observed. Per-run AIC and reported input plus output tokens
+  job phases when observed. Phases fit in one row in start order, not elapsed
+  time; they may overlap. Focus or hover a phase to read its full label.
+  Per-run AIC and reported input plus output tokens
   appear when GH-AW usage artifacts are available. Token counts are not
   necessarily cache-inclusive totals. Missing or truncated phase and usage data
   remains explicitly unknown or incomplete. Known conventional workflows are

@@ -529,14 +529,32 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   const projected = phaseProjection || snapshot.worker_jobs?.runs?.find((entry) =>
     entry.run_id === run.id && (entry.attempt ?? null) === (run.run_attempt ?? null));
   const phaseData = projected || (selectedStage !== "learn" ? queuePhases(run) : null);
-  for (const job of phaseData?.jobs || []) {
+  const jobs = (phaseData?.jobs || []).map((job, index) => ({ job, index }));
+  jobs.sort((a, b) => {
+    const first = Date.parse(a.job.started_at);
+    const second = Date.parse(b.job.started_at);
+    return (Number.isFinite(first) ? first : Infinity) - (Number.isFinite(second) ? second : Infinity) || a.index - b.index;
+  });
+  const track = element("ol", undefined, "phase-track");
+  track.setAttribute("aria-label", "Workflow phases in start order; phases may overlap");
+  const phaseDetail = element("p", "Start order · phases may overlap", "phase-detail");
+  for (const { job, index } of jobs) {
     const state = job.status === "completed" ? (job.conclusion || "unknown") : (job.status || "unknown");
     const kind = job.status === "in_progress" ? "running" : statusKind(job.conclusion || job.status);
-    const phase = element("span", `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`, `stage-phase ${kind}`);
-    phase.title = state.replaceAll("_", " ");
-    phase.setAttribute("aria-label", `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`);
-    phases.append(phase);
+    const label = `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`;
+    const phase = element("li", undefined, `stage-phase ${kind}`);
+    const text = element("span", label);
+    phase.dataset.phaseKey = String(index);
+    phase.setAttribute("tabindex", "0");
+    phase.setAttribute("aria-label", label);
+    text.setAttribute("aria-label", label);
+    phase.title = label;
+    for (const event of ["focus", "mouseenter"]) phase.addEventListener(event, () => { phaseDetail.textContent = label; });
+    for (const event of ["blur", "mouseleave"]) phase.addEventListener(event, () => { phaseDetail.textContent = "Start order · phases may overlap"; });
+    phase.append(text);
+    track.append(phase);
   }
+  if (jobs.length) phases.append(track, phaseDetail);
   if (phaseData?.loading) phases.append(element("p", "Loading phases…", "hint"));
   else if (phaseData?.error) phases.append(element("p", `Phase data unavailable: ${phaseData.error}`, "hint"));
   else if (!phaseData?.jobs?.length && !phaseData?.truncated) phases.append(element("p", "Phase data unavailable.", "hint"));
@@ -594,6 +612,9 @@ function stageFocusTarget(container) {
   }
   if (active.tagName === "SELECT") return { type: "select", label: active.getAttribute("aria-label") };
   if (active.tagName === "SUMMARY") return { type: "summary", label: active.getAttribute("aria-label"), ...scope };
+  if (active.tagName === "LI" && active.dataset.phaseKey !== undefined) {
+    return { type: "phase", key: active.dataset.phaseKey, ...scope };
+  }
   return { type: "fallback" };
 }
 
@@ -620,6 +641,9 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
   } else if (target.type === "select" || target.type === "summary") {
     replacement = [...(scope?.querySelectorAll(target.type) || [])]
       .find((item) => item.getAttribute("aria-label") === target.label);
+  } else if (target.type === "phase") {
+    replacement = [...(scope?.querySelectorAll("li") || [])]
+      .find((item) => item.dataset.phaseKey === target.key);
   }
   (replacement || fallback).focus();
 }

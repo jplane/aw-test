@@ -166,6 +166,33 @@ test("unmatched job attempts remain unknown and phase names are literal text", a
   assert.equal(elements["issue-flows"].querySelectorAll("img").length, 0);
 });
 
+test("phase timeline shows start order, status colors and full labels on focus", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].run_attempt = 1;
+  snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
+    { name: "Queued", status: "queued" },
+    { name: "Failed", status: "completed", conclusion: "failure", started_at: "2026-01-01T10:01:00Z" },
+    { name: "Running", status: "in_progress", started_at: "2026-01-01T10:00:00Z" },
+    { name: "Succeeded", status: "completed", conclusion: "success", started_at: "2026-01-01T10:00:30Z" },
+  ] }] };
+  const { elements, document } = await setup(snapshot);
+  const track = elements["issue-flows"].querySelectorAll("ol")[0];
+  assert.match(track.getAttribute("aria-label"), /start order.*may overlap/);
+  const phases = [...track.querySelectorAll("li")];
+  assert.deepEqual(phases.map((phase) => phase.getAttribute("aria-label")), [
+    "Running: in progress", "Succeeded: success", "Failed: failure", "Queued: queued",
+  ]);
+  assert.deepEqual(phases.map((phase) => phase.className), [
+    "stage-phase running", "stage-phase good", "stage-phase bad", "stage-phase warn",
+  ]);
+  assert.equal(phases[0].getAttribute("tabindex"), "0");
+  phases[0].focus();
+  phases[0].events.focus();
+  assert.match(elements["issue-flows"].textContent, /Running: in progress/);
+  await elements.refresh.click();
+  assert.equal(document.activeElement.getAttribute("aria-label"), "Running: in progress");
+});
+
 test("visible run phases load progressively in bounded batches", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs = [];
