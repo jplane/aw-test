@@ -181,6 +181,16 @@ test("run usage is shown only for the matching attempt", async () => {
   assert.match(elements["issue-flows"].textContent, /AIC unknown/);
 });
 
+test("run usage marks missing producer evidence as partial", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].run_attempt = 1;
+  snapshot.ai_usage = { runs: [{ run_id: 11, attempt: 1, aic: 2.5,
+    input_tokens: 10, output_tokens: 5, incomplete: true }] };
+  const { elements } = await setup(snapshot);
+  assert.match(elements["issue-flows"].textContent, /Partial 2\.5 AIC/);
+  assert.match(elements["issue-flows"].textContent, /15 reported input \+ output tokens · Partial/);
+});
+
 test("Learn matches usage to an observed attempt and not an unknown or different attempt", async () => {
   for (const [attempt, expected] of [[1, /3\.0 AIC.*15 reported input \+ output tokens/], [2, /AIC unknown.*Tokens unknown/], [null, /AIC unknown.*Tokens unknown/]]) {
     const snapshot = fixture();

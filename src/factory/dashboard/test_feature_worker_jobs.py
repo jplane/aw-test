@@ -254,6 +254,10 @@ class WorkerJobsTests(unittest.TestCase):
             ({"aic": 1}, {"aic": 1, "input_tokens": 10}),
             ({"aic": 1}, {"aic": "invalid"}),
             ({"aic": "invalid"}, {"aic": 1}),
+            (
+                {"aic": 1, "ai_credits_total": 1},
+                {"aic": 1, "ai_credits_total": 2},
+            ),
         ):
             with self.subTest(records=records):
                 archive = io.BytesIO()
@@ -266,6 +270,62 @@ class WorkerJobsTests(unittest.TestCase):
                         ),
                     )
                 self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
+
+    def test_usage_archive_checks_cumulative_credits_in_timestamp_order(self):
+        for last_total, complete in ((3, True), (2, False)):
+            with self.subTest(last_total=last_total):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr(
+                        "agent/token_usage.jsonl",
+                        "\n".join(
+                            json.dumps(record)
+                            for record in (
+                                {
+                                    "timestamp": "2026-01-02T00:00:00Z",
+                                    "ai_credits_this_response": 2,
+                                    "ai_credits_total": last_total,
+                                },
+                                {
+                                    "timestamp": "2026-01-01T00:00:00Z",
+                                    "ai_credits_this_response": 1,
+                                    "ai_credits_total": 1,
+                                },
+                            )
+                        ),
+                    )
+                parsed = dashboard._parse_usage_archive(archive.getvalue())
+                self.assertEqual(parsed["aic"], 3)
+                self.assertEqual(parsed["_complete"]["aic"], complete)
+
+    def test_usage_archive_marks_missing_or_empty_optional_producers_partial(self):
+        usage = json.dumps(
+            {
+                "aic": 1,
+                "input_tokens": 2,
+                "output_tokens": 3,
+                "cache_read_tokens": 4,
+                "cache_write_tokens": 5,
+            }
+        )
+        for detection, evals, partial in (
+            (usage, usage, False),
+            (None, usage, True),
+            ("", usage, True),
+            (usage, None, True),
+            (usage, " \n", True),
+        ):
+            with self.subTest(detection=detection, evals=evals):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr("agent_usage.json", usage)
+                    if detection is not None:
+                        bundle.writestr("detection/token_usage.jsonl", detection)
+                    if evals is not None:
+                        bundle.writestr("evals/token_usage.jsonl", evals)
+                parsed = dashboard._parse_usage_archive(archive.getvalue())
+                self.assertEqual(parsed["_incomplete"], partial)
+                self.assertTrue(all(parsed["_complete"].values()))
 
     def test_usage_archive_rejects_duplicate_and_ambiguous_usage_files(self):
         for names in (
@@ -397,18 +457,23 @@ class WorkerJobsTests(unittest.TestCase):
                 }
             ]
         }
-        for conflict in (False, True):
-            with self.subTest(conflict=conflict):
+        for case in ("missing agent", "conflicting summary", "conflicting cumulative"):
+            with self.subTest(case=case):
                 archive = io.BytesIO()
                 with zipfile.ZipFile(archive, "w") as bundle:
                     bundle.writestr(
                         "detection_usage.jsonl", json.dumps(complete_record)
                     )
-                    if conflict:
+                    if case == "conflicting summary":
                         bundle.writestr(
                             "agent/token_usage.jsonl", json.dumps(complete_record)
                         )
                         bundle.writestr("agent_usage.json", json.dumps({"aic": 2}))
+                    elif case == "conflicting cumulative":
+                        bundle.writestr(
+                            "agent/token_usage.jsonl",
+                            json.dumps({**complete_record, "ai_credits_total": 2}),
+                        )
 
                 class UsageGitHub:
                     def get(self, path, *, deadline=None):
@@ -470,6 +535,10 @@ class WorkerJobsTests(unittest.TestCase):
                 ]
             }
         }
+        missing_producers = dashboard.gh_aw_usage(github, {"data": WORKFLOWS}, runs)
+        self.assertTrue(missing_producers["incomplete"])
+        self.assertEqual(missing_producers["aic"], 1)
+        self.assertTrue(missing_producers["runs"][0]["incomplete"])
         failed = dashboard.gh_aw_usage(
             github, {"data": None, "error": "HTTP 403"}, runs
         )

@@ -351,6 +351,7 @@ def _parse_usage_archive(archive):
     }
     complete = {key: True for key in totals}
     found = False
+    missing_producers = False
     try:
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
             entries = [
@@ -430,17 +431,22 @@ def _parse_usage_archive(archive):
                     return None
                 if producer == "agent" and not selected:
                     complete = dict.fromkeys(totals, False)
+                elif not selected:
+                    missing_producers = True
                 for name, info in selected:
                     records = read_records(name, info)
                     if records is None:
                         return None
                     if producer == "agent" and not records:
                         complete = dict.fromkeys(totals, False)
+                    elif not records:
+                        missing_producers = True
                     canonical_records = name.rsplit("/", 1)[-1] == "token_usage.jsonl"
                     seen_requests = {}
                     selected_aic = 0
                     selected_aic_complete = bool(records)
-                    for payload in records:
+                    reported_credits = []
+                    for index, payload in enumerate(records):
                         record = _usage_record(payload)
                         if canonical_records and isinstance(payload, dict):
                             request_id = payload.get("request_id")
@@ -457,11 +463,34 @@ def _parse_usage_archive(archive):
                             )
                             if request_id:
                                 request_key = (event, request_id)
+                                identity = (
+                                    record,
+                                    "ai_credits_total" in payload,
+                                    _usage_number(payload.get("ai_credits_total")),
+                                )
                                 if request_key in seen_requests:
-                                    if seen_requests[request_key] != record:
+                                    if seen_requests[request_key] != identity:
                                         return None
                                     continue
-                                seen_requests[request_key] = record
+                                seen_requests[request_key] = identity
+                            cumulative = _usage_number(payload.get("ai_credits_total"))
+                            if "ai_credits_total" in payload and cumulative is None:
+                                complete["aic"] = False
+                            timestamp = payload.get("timestamp")
+                            try:
+                                parsed_timestamp = datetime.fromisoformat(
+                                    timestamp.replace("Z", "+00:00")
+                                )
+                                if parsed_timestamp.tzinfo is None:
+                                    parsed_timestamp = parsed_timestamp.replace(
+                                        tzinfo=UTC
+                                    )
+                                timestamp = parsed_timestamp.timestamp()
+                            except (AttributeError, ValueError, OverflowError, OSError):
+                                timestamp = None
+                            reported_credits.append(
+                                (timestamp, index, record, cumulative)
+                            )
                         if record is None:
                             selected_aic_complete = False
                             complete = dict.fromkeys(totals, False)
@@ -481,6 +510,38 @@ def _parse_usage_archive(archive):
                                 else:
                                     complete[key] = False
                                     totals[key] = None
+                    if (
+                        canonical_records
+                        and selected_aic_complete
+                        and any(item[3] is not None for item in reported_credits)
+                    ):
+                        running = 0
+                        for _, _, record, cumulative in sorted(
+                            reported_credits,
+                            key=lambda item: (
+                                item[0] is None,
+                                item[0] if item[0] is not None else 0,
+                                item[1],
+                            ),
+                        ):
+                            running = (
+                                cumulative
+                                if cumulative is not None
+                                else running + record["aic"]
+                            )
+                        selected_aic_value = _usage_number(selected_aic)
+                        running_value = _usage_number(running)
+                        if (
+                            selected_aic_value is None
+                            or running_value is None
+                            or not math.isclose(
+                                selected_aic_value,
+                                running_value,
+                                rel_tol=1e-6,
+                                abs_tol=(len(reported_credits) + 1) * 0.0000005 + 1e-12,
+                            )
+                        ):
+                            complete["aic"] = False
                     for other_name, other_info in fallback:
                         if (other_name, other_info) in selected:
                             continue
@@ -526,6 +587,7 @@ def _parse_usage_archive(archive):
     if not found:
         return None
     totals["_complete"] = complete
+    totals["_incomplete"] = missing_producers
     return totals
 
 
@@ -636,6 +698,7 @@ def gh_aw_usage(github, workflows, runs):
         "cache_write_tokens": None,
     }
     counter_complete = {key: True for key in totals}
+    producer_incomplete = False
     workflow_totals = {}
     workflow_complete = {}
     workflow_names = {
@@ -692,6 +755,7 @@ def gh_aw_usage(github, workflows, runs):
                 cache[cache_key] = copy.deepcopy(usage)
         if usage is None:
             continue
+        producer_incomplete |= usage.get("_incomplete", False)
         found_count += 1
         workflow_id = run.get("workflow_id")
         name = workflow_names.get(workflow_id, "GH-AW workflow")
@@ -708,6 +772,8 @@ def gh_aw_usage(github, workflows, runs):
             "run_id": run_id,
             "attempt": run["run_attempt"],
             "workflow": name,
+            "incomplete": usage.get("_incomplete", False)
+            or not all(usage.get("_complete", {}).values()),
             "aic": (
                 round(usage["aic"], 3)
                 if usage["aic"] is not None
@@ -741,7 +807,7 @@ def gh_aw_usage(github, workflows, runs):
         }
         result["runs"].append(entry)
         for key, value in usage.items():
-            if key == "_complete":
+            if key in ("_complete", "_incomplete"):
                 continue
             if not usage["_complete"].get(key, True):
                 counter_complete[key] = False
@@ -800,6 +866,7 @@ def gh_aw_usage(github, workflows, runs):
         or capped
         or budget_exhausted
         or checked > found_count
+        or producer_incomplete
         or not all(counter_complete.values())
     )
     if not isinstance(runs_data, dict):

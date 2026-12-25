@@ -472,9 +472,9 @@ function addRunRow(parent, run, snapshot, location = "run") {
   const usage = snapshot.ai_usage?.runs?.find((entry) =>
     entry.run_id === run.id && entry.attempt != null && entry.attempt === run.run_attempt);
   const cost = element("div", undefined, "run-usage");
-  cost.append(element("strong", usage?.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown"));
+  cost.append(element("strong", usage?.aic != null ? `${usage.incomplete ? "Partial " : ""}${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown"));
   const tokens = usage?.input_tokens != null && usage?.output_tokens != null
-    ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens` : "Tokens unknown";
+    ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens${usage.incomplete ? " · Partial" : ""}` : "Tokens unknown";
   cost.append(element("p", tokens));
   row.append(main, phases, cost);
   const number = issueNumber(run.display_title || run.name || "") || issueNumber(run.head_branch || "");

@@ -66,6 +66,7 @@ are not deleted by the code cleanup.
   share an eight-second read budget per snapshot; unfinished usage is partial.
   Ambiguous or over-budget usage archives are treated as unavailable; missing
   agent usage or conflicting spend summaries make spend unknown.
+  Missing detection or eval usage is shown as partial, not assumed to be zero.
   Failed or truncated workflow mappings make usage unavailable or partial.
   The 24-hour window covers run starts; rerun and unknown-attempt usage is
   omitted and marked partial when it may fall within the window, because
