@@ -51,6 +51,7 @@ def create_app(preview_port=None):
     lock = threading.Lock()
     cached = None
     expires = 0.0
+    observed_runs = {}
     status = None
     if origin and os.environ.get("AZURE_TABLE_ENDPOINT"):
         from cloud_status import CloudStatus
@@ -121,6 +122,26 @@ def create_app(preview_port=None):
     def relay():
         return status.relay() if status else {"enabled": False}
 
+    def remember_runs(result, workflows):
+        ids = {
+            item.get("id")
+            for item in (workflows or {}).get("workflows", [])
+            if isinstance(item, dict) and item.get("path") in server.WORKER_JOB_PATHS
+        }
+        now = time.monotonic()
+        for key, (_, deadline) in list(observed_runs.items()):
+            if deadline <= now:
+                del observed_runs[key]
+        for run in (result or {}).get("workflow_runs", []):
+            if not isinstance(run, dict) or run.get("workflow_id") not in ids:
+                continue
+            run_id, attempt = run.get("id"), run.get("run_attempt")
+            if all(
+                type(value) is int and 0 < value <= 9007199254740991
+                for value in (run_id, attempt)
+            ):
+                observed_runs[(run_id, attempt)] = (run, now + 3600)
+
     def snapshot():
         nonlocal cached, expires
         with lock:
@@ -128,6 +149,9 @@ def create_app(preview_port=None):
                 cached = server.snapshot(github)
                 expires = time.monotonic() + 60
             value = copy.deepcopy(cached)
+            workflows = value.get("workflows", {}).get("data")
+            for key in ("runs", "publication_runs"):
+                remember_runs(value.get(key, {}).get("data"), workflows)
             value["relay"] = relay()
             value["deployments"] = deployments.read()
             return value
@@ -168,6 +192,38 @@ def create_app(preview_port=None):
                 return await run_in_threadpool(evidence)
             except ValueError:
                 return Response(status_code=400)
+        if kind == "run-phases":
+            values = query.getlist("run")
+            if set(query) != {"run"} or not 1 <= len(values) <= 5:
+                return Response(status_code=400)
+            if any(
+                not re.fullmatch(r"[1-9][0-9]{0,15}:[1-9][0-9]{0,15}", value)
+                for value in values
+            ):
+                return Response(status_code=400)
+            keys = [tuple(map(int, value.split(":"))) for value in values]
+            if len(set(keys)) != len(keys) or any(
+                value > 9007199254740991 for key in keys for value in key
+            ):
+                return Response(status_code=400)
+
+            def phases():
+                with lock:
+                    now = time.monotonic()
+                    if cached is None or any(
+                        key not in observed_runs or observed_runs[key][1] <= now
+                        for key in keys
+                    ):
+                        return None
+                    runs = [observed_runs[key][0] for key in keys]
+                    return server.worker_jobs(
+                        github,
+                        cached.get("workflows", {}).get("data"),
+                        {"workflow_runs": runs},
+                    )
+
+            result = await run_in_threadpool(phases)
+            return result if result is not None else Response(status_code=400)
         if kind not in ("runs", "publication-runs"):
             return Response(status_code=404)
         if set(query) != {"page"} or len(query.getlist("page")) != 1:
@@ -180,9 +236,14 @@ def create_app(preview_port=None):
 
         def page():
             with lock:
-                return server.run_page(
+                result = server.run_page(
                     github, int(query["page"]), kind == "publication-runs"
                 )
+                if cached:
+                    remember_runs(
+                        result.get("data"), cached.get("workflows", {}).get("data")
+                    )
+                return result
 
         return await run_in_threadpool(page)
 

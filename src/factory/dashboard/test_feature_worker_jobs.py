@@ -1249,7 +1249,7 @@ class WorkerJobsTests(unittest.TestCase):
             self.assertIn("error", dashboard.worker_jobs(github, workflows, runs))
         self.assertEqual(github.paths, [])
 
-    def test_snapshot_includes_worker_job_projection(self):
+    def test_snapshot_defers_worker_job_projection(self):
         class SnapshotGitHub(FakeGitHub):
             token = None
 
@@ -1283,9 +1283,8 @@ class WorkerJobsTests(unittest.TestCase):
             result = dashboard.snapshot(github)
         self.assertIs(usage.call_args.args[1], result["workflows"])
         self.assertTrue(usage.call_args.args[1]["truncated"])
-        self.assertEqual(github.paths, ["/actions/runs/4/attempts/3/jobs?per_page=100"])
-        self.assertEqual(result["worker_jobs"]["runs"][0]["jobs"][0]["name"], "agent")
-        self.assertNotIn("steps", result["worker_jobs"]["runs"][0]["jobs"][0])
+        self.assertEqual(github.paths, [])
+        self.assertEqual(result["worker_jobs"]["runs"], [])
 
 
 if __name__ == "__main__":

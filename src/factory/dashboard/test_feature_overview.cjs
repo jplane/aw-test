@@ -166,6 +166,93 @@ test("unmatched job attempts remain unknown and phase names are literal text", a
   assert.equal(elements["issue-flows"].querySelectorAll("img").length, 0);
 });
 
+test("visible run phases load progressively in bounded batches", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs = [];
+  snapshot.workflows.data.workflows.push({ id: 4, path: ".github/workflows/factory-review-gate.yml" });
+  const { elements, stages, setFetch } = await setup(snapshot);
+  stages[4].click();
+  snapshot.runs.data.workflow_runs = Array.from({ length: 11 }, (_, index) => ({
+    id: index + 100, workflow_id: 4, run_attempt: 1, status: "completed", conclusion: "success",
+  }));
+  const pending = [];
+  setFetch(async (url) => {
+    if (url === "/api/snapshot") return { ok: true, json: async () => snapshot };
+    if (url.startsWith("/api/run-phases?")) {
+      return new Promise((resolve) => pending.push({ url, resolve }));
+    }
+    return { ok: true, json: async () => ({ enabled: false }) };
+  });
+  await elements.refresh.click();
+  assert.equal(pending.length, 1);
+  assert.equal((pending[0].url.match(/run=/g) || []).length, 5);
+  assert.match(elements["issue-flows"].textContent, /Loading phases/);
+  pending[0].resolve({ ok: true, json: async () => ({
+    runs: Array.from({ length: 5 }, (_, i) => ({
+      run_id: i + 100, attempt: 1, jobs: [{ name: `job-${i}`, status: "completed", conclusion: "success" }],
+    })),
+  }) });
+  await new Promise(setImmediate);
+  assert.match(elements["issue-flows"].textContent, /job-0: success/);
+  assert.equal(pending.length, 2);
+  pending[1].resolve({ ok: true, json: async () => ({
+    runs: Array.from({ length: 5 }, (_, i) => ({
+      run_id: i + 105, attempt: 1, jobs: [{ name: `job-${i + 5}`, status: "completed", conclusion: "success" }],
+    })),
+  }) });
+  await new Promise(setImmediate);
+  assert.match(elements["issue-flows"].textContent, /job-9: success/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Loading phases/);
+  assert.equal(pending.length, 2);
+  const next = [...elements["issue-flows"].querySelectorAll("button")]
+    .find((button) => button.getAttribute("aria-label") === "Next page of workflow runs");
+  next.click();
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 3);
+  assert.match(pending[2].url, /run=110%3A1/);
+  pending[2].resolve({ ok: true, json: async () => ({
+    runs: [{ run_id: 110, attempt: 1, jobs: [{ name: "older-job", status: "completed", conclusion: "success" }] }],
+  }) });
+  await new Promise(setImmediate);
+  assert.match(elements["issue-flows"].textContent, /older-job: success/);
+});
+
+test("phase reads retry budget omissions and discard results from before refresh", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs = [];
+  const { elements, setFetch } = await setup(snapshot);
+  snapshot.runs.data.workflow_runs = [{
+    id: 11, workflow_id: 2, run_attempt: 1, status: "in_progress",
+  }];
+  const pending = [];
+  setFetch(async (url) => {
+    if (url === "/api/snapshot") return { ok: true, json: async () => snapshot };
+    if (url.startsWith("/api/run-phases?")) {
+      return new Promise((resolve) => pending.push(resolve));
+    }
+    return { ok: true, json: async () => ({ enabled: false }) };
+  });
+  await elements.refresh.click();
+  assert.equal(pending.length, 1);
+  await elements.refresh.click();
+  pending[0]({ ok: true, json: async () => ({
+    runs: [{ run_id: 11, attempt: 1, jobs: [{ name: "stale", status: "completed", conclusion: "success" }] }],
+  }) });
+  await new Promise(setImmediate);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /stale: success/);
+  assert.equal(pending.length, 2);
+  pending[1]({ ok: true, json: async () => ({
+    runs: [{ run_id: 11, attempt: 1, error: "Job read budget exhausted." }],
+  }) });
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 3);
+  pending[2]({ ok: true, json: async () => ({
+    runs: [{ run_id: 11, attempt: 1, jobs: [{ name: "fresh", status: "completed", conclusion: "success" }] }],
+  }) });
+  await new Promise(setImmediate);
+  assert.match(elements["issue-flows"].textContent, /fresh: success/);
+});
+
 test("elapsed time uses the observed attempt start, not an earlier run creation", async () => {
   const snapshot = fixture();
   const run = snapshot.runs.data.workflow_runs[0];
@@ -237,6 +324,20 @@ test("run usage marks missing producer evidence as partial", async () => {
   const { elements } = await setup(snapshot);
   assert.match(elements["issue-flows"].textContent, /Partial 2\.5 AIC/);
   assert.match(elements["issue-flows"].textContent, /15 reported input \+ output tokens · Partial/);
+});
+
+test("known conventional workflows show that GH-AW usage is not tracked", async () => {
+  const snapshot = fixture();
+  snapshot.workflows.data.workflows.push({ id: 4, path: ".github/workflows/factory-review-gate.yml" });
+  snapshot.runs.data.workflow_runs.push({
+    id: 12, workflow_id: 4, run_attempt: 1, status: "completed", conclusion: "success",
+  });
+  const { elements, stages } = await setup(snapshot);
+  stages[4].click();
+  assert.match(elements["issue-flows"].textContent, /Non-GH-AW workflow.*AI usage not tracked/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /AIC unknown|Tokens unknown/);
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /AIC unknown.*Tokens unknown/);
 });
 
 test("Learn matches usage to an observed attempt and not an unknown or different attempt", async () => {
