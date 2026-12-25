@@ -115,6 +115,7 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertEqual(parsed["aic"], 4.0)
         self.assertEqual(parsed["input_tokens"], 2000)
         self.assertEqual(parsed["output_tokens"], 500)
+        self.assertFalse(parsed["_complete"]["aic"])
 
     def test_usage_archive_rejects_nonfinite_and_preserves_unknown_counters(self):
         archive = io.BytesIO()
@@ -178,7 +179,52 @@ class WorkerJobsTests(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as bundle:
             bundle.writestr("detection/token_usage.jsonl", json.dumps({"aic": 3}))
             bundle.writestr("detection_usage.jsonl", json.dumps({"aic": 5}))
-        self.assertEqual(dashboard._parse_usage_archive(archive.getvalue())["aic"], 3)
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 3)
+        self.assertFalse(parsed["_complete"]["aic"])
+
+    def test_usage_archive_compares_fallback_and_canonical_credits_with_rounding(self):
+        for summary, expected in ((1.235, True), (1.24, False)):
+            with self.subTest(summary=summary):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr(
+                        "agent/token_usage.jsonl",
+                        json.dumps({"ai_credits_this_response": 1.23456}),
+                    )
+                    bundle.writestr(
+                        "agent_usage.json", json.dumps({"ai_credits": summary})
+                    )
+                parsed = dashboard._parse_usage_archive(archive.getvalue())
+                self.assertEqual(parsed["_complete"]["aic"], expected)
+
+    def test_usage_archive_marks_conflicting_agent_summary_files_incomplete(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("agent_usage.json", json.dumps({"aic": 1}))
+            bundle.writestr("agent_usage.jsonl", json.dumps({"aic": 2}))
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 1)
+        self.assertFalse(parsed["_complete"]["aic"])
+
+    def test_missing_or_empty_agent_usage_does_not_make_other_usage_complete(self):
+        usage = {
+            "aic": 1,
+            "input_tokens": 2,
+            "output_tokens": 3,
+            "cache_read_tokens": 4,
+            "cache_write_tokens": 5,
+        }
+        for agent in (None, "", " \n"):
+            with self.subTest(agent=agent):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    if agent is not None:
+                        bundle.writestr("agent/token_usage.jsonl", agent)
+                    bundle.writestr("detection_usage.jsonl", json.dumps(usage))
+                parsed = dashboard._parse_usage_archive(archive.getvalue())
+                self.assertEqual(parsed["aic"], 1)
+                self.assertFalse(any(parsed["_complete"].values()))
 
     def test_usage_archive_deduplicates_canonical_requests_per_producer_and_event(self):
         archive = io.BytesIO()
@@ -329,6 +375,60 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertFalse(result["available"])
         self.assertTrue(result["incomplete"])
         self.assertIn("Usage", result["error"] or "")
+
+    def test_usage_projection_suppresses_spend_for_conflicting_or_missing_agent_usage(
+        self,
+    ):
+        complete_record = {
+            "aic": 1,
+            "input_tokens": 2,
+            "output_tokens": 3,
+            "cache_read_tokens": 4,
+            "cache_write_tokens": 5,
+        }
+        runs = {
+            "workflow_runs": [
+                {
+                    "id": 5,
+                    "workflow_id": 2,
+                    "run_attempt": 1,
+                    "status": "completed",
+                    "created_at": datetime.now(UTC).isoformat(),
+                }
+            ]
+        }
+        for conflict in (False, True):
+            with self.subTest(conflict=conflict):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr(
+                        "detection_usage.jsonl", json.dumps(complete_record)
+                    )
+                    if conflict:
+                        bundle.writestr(
+                            "agent/token_usage.jsonl", json.dumps(complete_record)
+                        )
+                        bundle.writestr("agent_usage.json", json.dumps({"aic": 2}))
+
+                class UsageGitHub:
+                    def get(self, path, *, deadline=None):
+                        return {
+                            "data": {
+                                "artifacts": [
+                                    {"name": "usage", "archive_download_url": "url"}
+                                ]
+                            }
+                        }
+
+                    def download_artifact(self, archive_url, *, deadline=None):
+                        return {"data": archive.getvalue()}
+
+                result = dashboard.gh_aw_usage(UsageGitHub(), WORKFLOWS, runs)
+                self.assertTrue(result["available"])
+                self.assertTrue(result["incomplete"])
+                self.assertIsNone(result["aic"])
+                self.assertIsNone(result["runs"][0]["aic"])
+                self.assertIsNone(result["by_workflow"][0]["aic"])
 
     def test_usage_projection_handles_failed_and_truncated_workflow_mappings(self):
         archive = io.BytesIO()

@@ -369,6 +369,24 @@ def _parse_usage_archive(archive):
             if len({name for name, _ in normalized}) != len(normalized):
                 return None
             expanded = 0
+
+            def read_records(name, info):
+                nonlocal expanded
+                if (
+                    info.file_size > 512 * 1024
+                    or expanded + info.file_size > 1024 * 1024
+                ):
+                    return None
+                expanded += info.file_size
+                text = bundle.read(info).decode("utf-8")
+                return (
+                    [json.loads(text)]
+                    if name.endswith(".json")
+                    else [
+                        json.loads(line) for line in text.splitlines() if line.strip()
+                    ]
+                )
+
             for producer in ("agent", "detection", "evals"):
                 canonical = [
                     (name, info)
@@ -410,31 +428,18 @@ def _parse_usage_archive(archive):
                     ]
                 if len(selected) > 1:
                     return None
-                if (
-                    producer == "agent"
-                    and canonical
-                    and not any(info.file_size for _, info in canonical)
-                ):
+                if producer == "agent" and not selected:
                     complete = dict.fromkeys(totals, False)
                 for name, info in selected:
-                    if (
-                        info.file_size > 512 * 1024
-                        or expanded + info.file_size > 1024 * 1024
-                    ):
+                    records = read_records(name, info)
+                    if records is None:
                         return None
-                    expanded += info.file_size
-                    text = bundle.read(info).decode("utf-8")
-                    records = (
-                        [json.loads(text)]
-                        if name.endswith(".json")
-                        else [
-                            json.loads(line)
-                            for line in text.splitlines()
-                            if line.strip()
-                        ]
-                    )
+                    if producer == "agent" and not records:
+                        complete = dict.fromkeys(totals, False)
                     canonical_records = name.rsplit("/", 1)[-1] == "token_usage.jsonl"
                     seen_requests = {}
+                    selected_aic = 0
+                    selected_aic_complete = bool(records)
                     for payload in records:
                         record = _usage_record(payload)
                         if canonical_records and isinstance(payload, dict):
@@ -458,8 +463,13 @@ def _parse_usage_archive(archive):
                                     continue
                                 seen_requests[request_key] = record
                         if record is None:
+                            selected_aic_complete = False
                             complete = dict.fromkeys(totals, False)
                             continue
+                        if record["aic"] is None:
+                            selected_aic_complete = False
+                        else:
+                            selected_aic += record["aic"]
                         found = True
                         for key, value in record.items():
                             if value is None:
@@ -471,6 +481,39 @@ def _parse_usage_archive(archive):
                                 else:
                                     complete[key] = False
                                     totals[key] = None
+                    for other_name, other_info in fallback:
+                        if (other_name, other_info) in selected:
+                            continue
+                        alternative = read_records(other_name, other_info)
+                        if alternative is None:
+                            return None
+                        alternative_records = [
+                            _usage_record(item) for item in alternative
+                        ]
+                        if (
+                            selected_aic_complete
+                            and alternative_records
+                            and all(
+                                item is not None and item["aic"] is not None
+                                for item in alternative_records
+                            )
+                        ):
+                            selected_aic_value = _usage_number(selected_aic)
+                            alternative_aic = _usage_number(
+                                sum(item["aic"] for item in alternative_records)
+                            )
+                            # GH-AW summaries can round credits to three decimals.
+                            if (
+                                selected_aic_value is None
+                                or alternative_aic is None
+                                or not math.isclose(
+                                    selected_aic_value,
+                                    alternative_aic,
+                                    rel_tol=0,
+                                    abs_tol=0.000501,
+                                )
+                            ):
+                                complete["aic"] = False
     except (
         zipfile.BadZipFile,
         UnicodeDecodeError,

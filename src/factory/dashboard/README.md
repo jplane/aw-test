@@ -64,7 +64,8 @@ are not deleted by the code cleanup.
   necessarily cache-inclusive totals. Missing or truncated phase and usage data
   remains explicitly unknown or incomplete. Usage artifact listing and downloads
   share an eight-second read budget per snapshot; unfinished usage is partial.
-  Ambiguous or over-budget usage archives are treated as unavailable.
+  Ambiguous or over-budget usage archives are treated as unavailable; missing
+  agent usage or conflicting spend summaries make spend unknown.
   Failed or truncated workflow mappings make usage unavailable or partial.
   The 24-hour window covers run starts; rerun and unknown-attempt usage is
   omitted and marked partial when it may fall within the window, because
