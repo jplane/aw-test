@@ -449,7 +449,8 @@ function addRunRow(parent, run, snapshot) {
   if (projected?.error) phases.append(element("p", `Phase data unavailable: ${projected.error}`, "hint"));
   else if (!projected?.jobs?.length && !projected?.truncated) phases.append(element("p", "Phase data unavailable or omitted by the run limit.", "hint"));
   if (projected?.truncated) phases.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
-  const usage = snapshot.ai_usage?.runs?.find((entry) => entry.run_id === run.id);
+  const usage = snapshot.ai_usage?.runs?.find((entry) =>
+    entry.run_id === run.id && entry.attempt != null && entry.attempt === run.run_attempt);
   const cost = element("div", undefined, "run-usage");
   cost.append(element("strong", usage?.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown"));
   const tokens = usage?.input_tokens != null && usage?.output_tokens != null

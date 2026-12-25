@@ -135,3 +135,17 @@ test("unmatched job attempts remain unknown and phase names are literal text", a
   assert.match(elements["issue-flows"].textContent, /<unsafe>/);
   assert.equal(elements["issue-flows"].querySelectorAll("img").length, 0);
 });
+
+test("run usage is shown only for the matching attempt", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].run_attempt = 1;
+  snapshot.ai_usage = { runs: [{ run_id: 11, attempt: 2, aic: 2.5, input_tokens: 10, output_tokens: 5 }] };
+  const { elements } = await setup(snapshot);
+  assert.match(elements["issue-flows"].textContent, /AIC unknown/);
+  snapshot.ai_usage.runs[0].attempt = 1;
+  await elements.refresh.click();
+  assert.match(elements["issue-flows"].textContent, /2\.5 AIC/);
+  snapshot.runs.data.workflow_runs[0].run_attempt = 2;
+  await elements.refresh.click();
+  assert.match(elements["issue-flows"].textContent, /AIC unknown/);
+});

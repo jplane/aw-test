@@ -271,6 +271,7 @@ def sanitize_runs(result):
                         "conclusion",
                         "created_at",
                         "run_started_at",
+                        "updated_at",
                         "html_url",
                         "head_branch",
                         "head_sha",
@@ -500,7 +501,9 @@ def gh_aw_usage(github, workflows, runs):
     runs_error = runs_result.get("error") if runs_result else None
     runs_truncated = bool(runs_result and runs_result.get("truncated"))
     runs_data = runs_result.get("data") if runs_result else runs
-    source_complete = not runs_error and not runs_truncated
+    source_complete = (
+        not runs_error and not runs_truncated and isinstance(runs_data, dict)
+    )
     workflow_items = (workflows or {}).get("workflows", [])
     gh_aw_ids = {
         workflow["id"]
@@ -514,18 +517,44 @@ def gh_aw_usage(github, workflows, runs):
         runs_data.get("workflow_runs", []) if isinstance(runs_data, dict) else []
     )
     now_time = datetime.now(UTC)
+    cutoff = now_time.timestamp() - 24 * 60 * 60
     eligible = []
+    ambiguous_runs = False
+
+    def timestamp(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.utcoffset() is None or parsed > now_time:
+                return None
+            return parsed.timestamp()
+        except (ValueError, OverflowError, OSError):
+            return None
+
     for run in run_items:
         if not isinstance(run, dict) or run.get("workflow_id") not in gh_aw_ids:
             continue
-        timestamp = run.get("run_started_at") or run.get("created_at")
-        if not isinstance(timestamp, str):
+        start = timestamp(run.get("run_started_at") or run.get("created_at"))
+        attempt = run.get("run_attempt")
+        if type(attempt) is not int or attempt != 1:
+            updated = timestamp(run.get("updated_at"))
+            if (
+                run.get("status") == "completed"
+                and updated is not None
+                and updated < cutoff
+                and start is not None
+                and start <= updated
+            ):
+                continue
+            source_complete = False
+            ambiguous_runs = True
             continue
-        try:
-            run_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-        except ValueError:
+        if start is None:
+            source_complete = False
+            ambiguous_runs = True
             continue
-        if (now_time - run_time).total_seconds() <= 24 * 60 * 60:
+        if start >= cutoff:
             eligible.append(run)
     eligible.sort(
         key=lambda run: run.get("run_started_at") or run.get("created_at") or "",
@@ -557,7 +586,8 @@ def gh_aw_usage(github, workflows, runs):
             budget_exhausted = True
             break
         run_id = run.get("id")
-        if type(run_id) is not int:
+        if type(run_id) is not int or run_id <= 0:
+            source_complete = False
             continue
         checked += 1
         artifact_path = f"/actions/runs/{run_id}/artifacts?per_page=100"
@@ -565,18 +595,16 @@ def gh_aw_usage(github, workflows, runs):
         payload = artifacts.get("data")
         if artifacts.get("error") or artifacts.get("truncated"):
             continue
-        usage_artifact = next(
-            (
-                artifact
-                for artifact in (
-                    payload.get("artifacts", []) if isinstance(payload, dict) else []
-                )
-                if isinstance(artifact, dict) and artifact.get("name") == "usage"
-            ),
-            None,
-        )
-        if usage_artifact is None:
+        usage_artifacts = [
+            artifact
+            for artifact in (
+                payload.get("artifacts", []) if isinstance(payload, dict) else []
+            )
+            if isinstance(artifact, dict) and artifact.get("name") == "usage"
+        ]
+        if len(usage_artifacts) != 1:
             continue
+        usage_artifact = usage_artifacts[0]
         archive_url = usage_artifact.get("archive_download_url")
         artifact_id = usage_artifact.get("id")
         cache = getattr(github, "usage_cache", None)
@@ -612,6 +640,7 @@ def gh_aw_usage(github, workflows, runs):
             workflow_complete[name] = dict.fromkeys(totals, True)
         entry = {
             "run_id": run_id,
+            "attempt": run["run_attempt"],
             "workflow": name,
             "aic": (
                 round(usage["aic"], 3)
@@ -707,7 +736,11 @@ def gh_aw_usage(github, workflows, runs):
         or checked > found_count
         or not all(counter_complete.values())
     )
-    if eligible_count == 0:
+    if not isinstance(runs_data, dict):
+        result["error"] = "GH-AW run history is unavailable."
+    elif eligible_count == 0 and ambiguous_runs:
+        result["error"] = "Usage could not be attributed to an observed run attempt."
+    elif eligible_count == 0:
         result["error"] = "No GH-AW runs were observed in the 24-hour window."
     elif found_count == 0:
         result["error"] = "Usage artifacts were unavailable for observed GH-AW runs."

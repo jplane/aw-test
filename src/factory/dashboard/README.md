@@ -64,6 +64,9 @@ are not deleted by the code cleanup.
   explicitly unknown or incomplete. Usage artifact listing and downloads share
   an eight-second read budget per snapshot; unfinished usage is partial.
   Ambiguous or over-budget usage archives are treated as unavailable.
+  The 24-hour window covers run starts; rerun and unknown-attempt usage is
+  omitted and marked partial when it may fall within the window, because
+  GitHub's artifact listing does not identify the producing attempt.
 - The header retains manual and timed GitHub refresh plus relay status, and
   offers persisted light/dark themes. Light is the first-visit default.
 - The attention queue summarizes observed data, not a complete health or

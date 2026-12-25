@@ -262,6 +262,7 @@ class WorkerJobsTests(unittest.TestCase):
                 {
                     "id": 5,
                     "workflow_id": 2,
+                    "run_attempt": 1,
                     "status": "completed",
                     "created_at": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
                 }
@@ -311,6 +312,7 @@ class WorkerJobsTests(unittest.TestCase):
                 {
                     "id": run_id,
                     "workflow_id": 2,
+                    "run_attempt": 1,
                     "created_at": datetime.now(UTC).isoformat(),
                 }
                 for run_id in (1, 2)
@@ -320,6 +322,136 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertTrue(result["available"])
         self.assertTrue(result["incomplete"])
         self.assertEqual(result["aic"], 1)
+
+    def test_usage_projection_excludes_ambiguous_attempts_and_keeps_totals_partial(
+        self,
+    ):
+        now = datetime.now(UTC)
+        recent = (now - timedelta(hours=1)).isoformat()
+        old = (now - timedelta(days=2)).isoformat()
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "agent_usage.json",
+                json.dumps(
+                    {
+                        "aic": 1,
+                        "input_tokens": 2,
+                        "output_tokens": 3,
+                        "cache_read_tokens": 4,
+                        "cache_write_tokens": 5,
+                    }
+                ),
+            )
+
+        class UsageGitHub:
+            def __init__(self):
+                self.paths = []
+
+            def get(self, path, *, deadline):
+                self.paths.append(path)
+                return {
+                    "data": {
+                        "artifacts": [{"name": "usage", "archive_download_url": "url"}]
+                    }
+                }
+
+            def download_artifact(self, url, *, deadline):
+                return {"data": archive.getvalue()}
+
+        github = UsageGitHub()
+        runs = {
+            "workflow_runs": [
+                {"id": 1, "workflow_id": 2, "run_attempt": 1, "created_at": recent},
+                {
+                    "id": 2,
+                    "workflow_id": 2,
+                    "run_attempt": 2,
+                    "created_at": old,
+                    "run_started_at": recent,
+                    "updated_at": recent,
+                    "status": "completed",
+                },
+                {
+                    "id": 3,
+                    "workflow_id": 2,
+                    "run_attempt": 2,
+                    "created_at": old,
+                    "run_started_at": old,
+                    "updated_at": recent,
+                    "status": "completed",
+                },
+                {"id": 4, "workflow_id": 2, "created_at": recent},
+            ]
+        }
+        result = dashboard.gh_aw_usage(github, WORKFLOWS, runs)
+        self.assertEqual(github.paths, ["/actions/runs/1/artifacts?per_page=100"])
+        self.assertEqual(result["aic"], 1)
+        self.assertEqual(
+            [(run["run_id"], run["attempt"]) for run in result["runs"]], [(1, 1)]
+        )
+        self.assertTrue(result["incomplete"])
+
+    def test_usage_projection_ignores_only_provably_old_completed_reruns(self):
+        now = datetime.now(UTC)
+        old = (now - timedelta(days=3)).isoformat()
+        last_updated = (now - timedelta(days=2)).isoformat()
+        run = {
+            "id": 2,
+            "workflow_id": 2,
+            "run_attempt": 2,
+            "created_at": old,
+            "updated_at": last_updated,
+            "status": "completed",
+        }
+
+        class UsageGitHub:
+            def get(self, path, *, deadline):
+                raise AssertionError("Rerun artifacts must not be fetched")
+
+            def download_artifact(self, url, *, deadline):
+                raise AssertionError("Rerun artifacts must not be downloaded")
+
+        github = UsageGitHub()
+        result = dashboard.gh_aw_usage(github, WORKFLOWS, {"workflow_runs": [run]})
+        self.assertFalse(result["incomplete"])
+        self.assertFalse(result["available"])
+        run["status"] = "in_progress"
+        result = dashboard.gh_aw_usage(github, WORKFLOWS, {"workflow_runs": [run]})
+        self.assertTrue(result["incomplete"])
+        run["status"] = "completed"
+        run["run_started_at"] = "invalid"
+        result = dashboard.gh_aw_usage(github, WORKFLOWS, {"workflow_runs": [run]})
+        self.assertTrue(result["incomplete"])
+
+    def test_usage_projection_rejects_multiple_same_name_artifacts(self):
+        class UsageGitHub:
+            def get(self, path, *, deadline):
+                return {
+                    "data": {
+                        "artifacts": [
+                            {"name": "usage", "archive_download_url": "old"},
+                            {"name": "usage", "archive_download_url": "new"},
+                        ]
+                    }
+                }
+
+            def download_artifact(self, url, *, deadline):
+                raise AssertionError("Ambiguous artifacts must not be downloaded")
+
+        runs = {
+            "workflow_runs": [
+                {
+                    "id": 1,
+                    "workflow_id": 2,
+                    "run_attempt": 1,
+                    "created_at": datetime.now(UTC).isoformat(),
+                }
+            ]
+        }
+        result = dashboard.gh_aw_usage(UsageGitHub(), WORKFLOWS, runs)
+        self.assertTrue(result["incomplete"])
+        self.assertFalse(result["available"])
 
     def test_usage_completeness_is_independent_per_workflow_and_run_order(self):
         workflows = {
@@ -360,6 +492,7 @@ class WorkerJobsTests(unittest.TestCase):
                         {
                             "id": run_id,
                             "workflow_id": 3 if run_id == 3 else 2,
+                            "run_attempt": 1,
                             "created_at": (
                                 datetime.now(UTC) - timedelta(minutes=index)
                             ).isoformat(),
@@ -418,6 +551,7 @@ class WorkerJobsTests(unittest.TestCase):
                 {
                     "id": run_id,
                     "workflow_id": 2,
+                    "run_attempt": 1,
                     "created_at": datetime.now(UTC).isoformat(),
                 }
                 for run_id in (1, 2)
