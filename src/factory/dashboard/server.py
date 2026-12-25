@@ -12,6 +12,7 @@ import subprocess
 import time
 import zipfile
 from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -100,7 +101,7 @@ class GitHub:
             else:
                 message = f"GitHub returned HTTP {error.code}."
             return {"data": None, "checked_at": now(), "error": message}
-        except (URLError, TimeoutError, OSError, ValueError):
+        except (HTTPException, URLError, TimeoutError, OSError, ValueError):
             return {
                 "data": None,
                 "checked_at": now(),
@@ -169,9 +170,9 @@ class GitHub:
                         if deadline is None
                         else read_bytes(response, deadline)
                     )
-            except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+            except (HTTPException, URLError, TimeoutError, OSError, ValueError):
                 return {"data": None, "error": "Could not download usage artifact."}
-        except (URLError, TimeoutError, OSError, ValueError):
+        except (HTTPException, URLError, TimeoutError, OSError, ValueError):
             return {"data": None, "error": "Could not download usage artifact."}
         if len(data) > 1024 * 1024:
             return {"data": None, "error": "Usage artifact exceeds read budget."}

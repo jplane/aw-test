@@ -1,13 +1,18 @@
 import importlib.util
 import io
 import json
+import time
 import unittest
 import warnings
 import zipfile
 from datetime import UTC, datetime, timedelta
+from http.client import IncompleteRead
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
+
+import hosted
+from fastapi.testclient import TestClient
 
 spec = importlib.util.spec_from_file_location(
     "dashboard_jobs", Path(__file__).with_name("server.py")
@@ -690,6 +695,114 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertIsNone(result["data"])
         self.assertIn("error", result)
         self.assertEqual(response.read1.call_count, 3)
+
+    def test_artifact_listing_protocol_errors_are_reported_without_caching(self):
+        for deadline in (None, time.monotonic() + 60):
+            with self.subTest(deadline=deadline):
+                github = dashboard.GitHub("not-a-real-token")
+                opener = MagicMock()
+                github.opener = opener
+                response = opener.open.return_value.__enter__.return_value
+                response.read.side_effect = IncompleteRead(b"partial")
+                response.read1.side_effect = IncompleteRead(b"partial")
+                with patch.object(dashboard, "build_opener", return_value=opener):
+                    result = github.get("/actions/runs/1/artifacts", deadline=deadline)
+                self.assertIsNone(result["data"])
+                self.assertIn("error", result)
+                self.assertEqual(github.cache, {})
+
+    def test_artifact_download_protocol_errors_are_reported_on_both_paths(self):
+        for deadline in (None, time.monotonic() + 60):
+            for redirect in (False, True):
+                with self.subTest(deadline=deadline, redirect=redirect):
+                    github = dashboard.GitHub("not-a-real-token")
+                    first, second = MagicMock(), MagicMock()
+                    github.opener = first
+                    if redirect:
+                        first.open.side_effect = HTTPError(
+                            "https://api.github.com/artifact",
+                            302,
+                            "redirect",
+                            {
+                                "Location": "https://example.blob.core.windows.net/artifact"
+                            },
+                            None,
+                        )
+                    response = (
+                        second if redirect else first
+                    ).open.return_value.__enter__.return_value
+                    response.read.side_effect = IncompleteRead(b"partial")
+                    response.read1.side_effect = IncompleteRead(b"partial")
+                    openers = [first, second] if deadline is not None else [second]
+                    with patch.object(dashboard, "build_opener", side_effect=openers):
+                        result = github.download_artifact(
+                            "https://api.github.com/artifact", deadline=deadline
+                        )
+                    self.assertIsNone(result["data"])
+                    self.assertIn("error", result)
+                    self.assertNotIn("partial", result["error"])
+
+    def test_snapshot_remains_available_when_usage_download_is_truncated(self):
+        class SnapshotGitHub(dashboard.GitHub):
+            def get(self, path, *, deadline=None):
+                if path == "/actions/workflows?per_page=100":
+                    return {"data": WORKFLOWS}
+                if path == "/actions/runs?per_page=100":
+                    return {
+                        "data": {
+                            "workflow_runs": [
+                                {
+                                    "id": 1,
+                                    "workflow_id": 2,
+                                    "run_attempt": 1,
+                                    "status": "completed",
+                                    "created_at": datetime.now(UTC).isoformat(),
+                                }
+                            ]
+                        }
+                    }
+                if path.startswith("/actions/runs/1/artifacts?"):
+                    return {
+                        "data": {
+                            "artifacts": [
+                                {
+                                    "id": 2,
+                                    "name": "usage",
+                                    "archive_download_url": "https://api.github.com/artifact",
+                                }
+                            ]
+                        }
+                    }
+                if "/jobs?" in path:
+                    return {"data": {"jobs": []}}
+                if path in (
+                    "/issues?state=open&per_page=100",
+                    "/pulls?state=open&per_page=100",
+                ):
+                    return {"data": []}
+                raise AssertionError(f"Unexpected path: {path}")
+
+        github = SnapshotGitHub()
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value.read1.side_effect = (
+            IncompleteRead(b"partial")
+        )
+        with (
+            patch.object(hosted, "server", dashboard),
+            patch.object(dashboard, "GitHub", return_value=github),
+            patch.object(dashboard, "build_opener", return_value=opener),
+            TestClient(
+                hosted.create_app(preview_port=8766), base_url="http://127.0.0.1:8766"
+            ) as client,
+        ):
+            response = client.get("/api/snapshot")
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["issues"]["data"], [])
+        self.assertEqual(result["runs"]["data"]["workflow_runs"][0]["id"], 1)
+        self.assertFalse(result["ai_usage"]["available"])
+        self.assertTrue(result["ai_usage"]["incomplete"])
+        self.assertEqual(github.usage_cache, {})
 
     def test_artifact_redirect_does_not_start_after_deadline(self):
         github = dashboard.GitHub("not-a-real-token")
