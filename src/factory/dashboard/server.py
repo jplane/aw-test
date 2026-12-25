@@ -11,6 +11,7 @@ import re
 import subprocess
 import time
 import zipfile
+import zlib
 from datetime import UTC, datetime
 from http.client import HTTPException
 from pathlib import Path
@@ -474,6 +475,7 @@ def _parse_usage_archive(archive):
         ValueError,
         OSError,
         RuntimeError,
+        zlib.error,
     ):
         return None
     if not found:

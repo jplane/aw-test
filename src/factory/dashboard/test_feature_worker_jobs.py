@@ -5,6 +5,7 @@ import time
 import unittest
 import warnings
 import zipfile
+import zlib
 from datetime import UTC, datetime, timedelta
 from http.client import IncompleteRead
 from pathlib import Path
@@ -23,6 +24,19 @@ spec.loader.exec_module(dashboard)
 WORKFLOWS = {
     "workflows": [{"id": 2, "path": ".github/workflows/factory-coding-worker.lock.yml"}]
 }
+
+
+def corrupt_usage_archive():
+    archive = io.BytesIO()
+    name = "agent/token_usage.jsonl"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr(name, json.dumps({"aic": 1}))
+    with zipfile.ZipFile(archive) as bundle:
+        info = bundle.getinfo(name)
+        offset = info.header_offset + 30 + len(name.encode()) + len(info.extra)
+    content = bytearray(archive.getvalue())
+    content[offset] = 0x06
+    return bytes(content)
 
 
 class FakeGitHub:
@@ -267,6 +281,13 @@ class WorkerJobsTests(unittest.TestCase):
                 "x" * (600 * 1024),
             )
         self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
+
+    def test_usage_archive_rejects_corrupt_deflate_data(self):
+        archive = corrupt_usage_archive()
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            with self.assertRaises(zlib.error):
+                bundle.read("agent/token_usage.jsonl")
+        self.assertIsNone(dashboard._parse_usage_archive(archive))
 
     def test_usage_projection_marks_missing_artifacts_incomplete(self):
         class UsageGitHub(FakeGitHub):
@@ -742,7 +763,7 @@ class WorkerJobsTests(unittest.TestCase):
                     self.assertIn("error", result)
                     self.assertNotIn("partial", result["error"])
 
-    def test_snapshot_remains_available_when_usage_download_is_truncated(self):
+    def test_snapshot_remains_available_when_usage_download_or_archive_is_corrupt(self):
         class SnapshotGitHub(dashboard.GitHub):
             def get(self, path, *, deadline=None):
                 if path == "/actions/workflows?per_page=100":
@@ -782,27 +803,34 @@ class WorkerJobsTests(unittest.TestCase):
                     return {"data": []}
                 raise AssertionError(f"Unexpected path: {path}")
 
-        github = SnapshotGitHub()
-        opener = MagicMock()
-        opener.open.return_value.__enter__.return_value.read1.side_effect = (
-            IncompleteRead(b"partial")
-        )
-        with (
-            patch.object(hosted, "server", dashboard),
-            patch.object(dashboard, "GitHub", return_value=github),
-            patch.object(dashboard, "build_opener", return_value=opener),
-            TestClient(
-                hosted.create_app(preview_port=8766), base_url="http://127.0.0.1:8766"
-            ) as client,
-        ):
-            response = client.get("/api/snapshot")
-        self.assertEqual(response.status_code, 200)
-        result = response.json()
-        self.assertEqual(result["issues"]["data"], [])
-        self.assertEqual(result["runs"]["data"]["workflow_runs"][0]["id"], 1)
-        self.assertFalse(result["ai_usage"]["available"])
-        self.assertTrue(result["ai_usage"]["incomplete"])
-        self.assertEqual(github.usage_cache, {})
+        cases = {
+            "truncated download": IncompleteRead(b"partial"),
+            "corrupt deflate": [corrupt_usage_archive(), b""],
+        }
+        for case, chunks in cases.items():
+            with self.subTest(case=case):
+                github = SnapshotGitHub()
+                opener = MagicMock()
+                opener.open.return_value.__enter__.return_value.read1.side_effect = (
+                    chunks
+                )
+                with (
+                    patch.object(hosted, "server", dashboard),
+                    patch.object(dashboard, "GitHub", return_value=github),
+                    patch.object(dashboard, "build_opener", return_value=opener),
+                    TestClient(
+                        hosted.create_app(preview_port=8766),
+                        base_url="http://127.0.0.1:8766",
+                    ) as client,
+                ):
+                    response = client.get("/api/snapshot")
+                self.assertEqual(response.status_code, 200)
+                result = response.json()
+                self.assertEqual(result["issues"]["data"], [])
+                self.assertEqual(result["runs"]["data"]["workflow_runs"][0]["id"], 1)
+                self.assertFalse(result["ai_usage"]["available"])
+                self.assertTrue(result["ai_usage"]["incomplete"])
+                self.assertEqual(github.usage_cache, {})
 
     def test_artifact_redirect_does_not_start_after_deadline(self):
         github = dashboard.GitHub("not-a-real-token")
