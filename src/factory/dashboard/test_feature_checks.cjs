@@ -42,14 +42,14 @@ test("missing and blank failed check names do not produce undefined or blank ent
     { name: "tests", status: "completed", conclusion: "failure" },
   ]);
   const { detail } = await prDetail(snapshot);
-  assert.match(detail, /4 failed \/ 0 pending checks: tests \(check runs only\) · PR head: unknown$/);
+  assert.match(detail, /4 failed \/ 0 pending checks: tests \(check runs only\)$/);
   assert.doesNotMatch(detail, /undefined|: ,|, ,/);
 });
 
 test("failed checks without usable names keep the counts and omit the name list", async () => {
   const snapshot = snapshotWithChecks([{ status: "completed", conclusion: "failure" }]);
   const { detail } = await prDetail(snapshot);
-  assert.match(detail, /1 failed \/ 0 pending checks \(check runs only\) · PR head: unknown$/);
+  assert.match(detail, /1 failed \/ 0 pending checks \(check runs only\)$/);
 });
 
 test("truncated and unknown check evidence is not presented as complete", async () => {
@@ -70,5 +70,5 @@ test("check names render as literal text, not markup", async () => {
   stages[3].click();
   const detailNode = elements["issue-flows"].children[0].children[0].children[1].children[1];
   assert.equal(detailNode.children.length, 0);
-  assert.match(detailNode.textContent, new RegExp(`: ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(check runs only\\) · PR head: unknown$`));
+  assert.match(detailNode.textContent, new RegExp(`: ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(check runs only\\)$`));
 });

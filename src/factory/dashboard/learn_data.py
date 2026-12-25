@@ -33,7 +33,8 @@ def read(github):
     deadline = time.monotonic() + 12
     result = {"checked_at": checked_at, "issues": [], "incomplete": False}
     page = github.get(
-        "/issues?state=all&labels=learn&sort=updated&direction=desc&per_page=100&page=1"
+        "/issues?state=all&labels=learn&sort=updated&direction=desc&per_page=100&page=1",
+        deadline=deadline,
     )
     if not isinstance(page.get("data"), list):
         result.update(issues=None, incomplete=True)
@@ -58,7 +59,10 @@ def read(github):
                 result["incomplete"] = True
                 continue
             comments = (
-                github.get(f"/issues/{number}/comments?per_page=100&page=1")
+                github.get(
+                    f"/issues/{number}/comments?per_page=100&page=1",
+                    deadline=deadline,
+                )
                 if time.monotonic() < deadline
                 else {"data": None}
             )
@@ -93,7 +97,8 @@ def read(github):
             )
     runs = (
         github.get(
-            "/actions/workflows/factory-learn.lock.yml/runs?branch=main&per_page=10&page=1"
+            "/actions/workflows/factory-learn.lock.yml/runs?branch=main&per_page=10&page=1",
+            deadline=deadline,
         )
         if time.monotonic() < deadline
         else {"data": None}
@@ -105,24 +110,76 @@ def read(github):
         result["runs"] = None
     else:
         result["runs"] = [
-            {key: run.get(key) for key in ("id", "status", "conclusion", "created_at")}
+            {
+                **{
+                    key: run.get(key)
+                    for key in (
+                        "id",
+                        "status",
+                        "conclusion",
+                        "created_at",
+                        "run_started_at",
+                    )
+                },
+                "run_attempt": (
+                    run["run_attempt"]
+                    if type(run.get("run_attempt")) is int
+                    and 0 < run["run_attempt"] <= 9007199254740991
+                    else None
+                ),
+            }
             for run in run_data["workflow_runs"]
             if isinstance(run, dict)
             and type(run.get("id")) is int
-            and run["id"] > 0
+            and 0 < run["id"] <= 9007199254740991
             and run.get("head_branch") == "main"
         ]
     result["collection"] = {"state": "unknown", "completed_at": None}
+    result["worker_job"] = None
     if result["runs"] and time.monotonic() < deadline:
-        run_id = result["runs"][0]["id"]
-        jobs = github.get(
-            f"/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page=1"
+        run = result["runs"][0]
+        run_id, attempt = run["id"], run["run_attempt"]
+        path = (
+            f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100&page=1"
+            if attempt is not None
+            else f"/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page=1"
         )
+        jobs = github.get(path, deadline=deadline)
         payload = jobs.get("data")
+        if (
+            attempt is not None
+            and isinstance(payload, dict)
+            and isinstance(payload.get("jobs"), list)
+        ):
+            result["worker_job"] = {
+                "run_id": run_id,
+                "attempt": attempt,
+                "jobs": [
+                    {
+                        key: job[key][:256] if isinstance(job.get(key), str) else None
+                        for key in (
+                            "name",
+                            "status",
+                            "conclusion",
+                            "started_at",
+                            "completed_at",
+                        )
+                    }
+                    for job in payload["jobs"][:100]
+                    if isinstance(job, dict)
+                ],
+                "truncated": bool(
+                    jobs.get("error")
+                    or jobs.get("truncated")
+                    or len(payload["jobs"]) > 100
+                ),
+            }
         if (
             isinstance(payload, dict)
             and isinstance(payload.get("jobs"), list)
+            and not jobs.get("error")
             and not jobs.get("truncated")
+            and len(payload["jobs"]) <= 100
         ):
             matches = [
                 job

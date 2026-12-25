@@ -89,6 +89,35 @@ class FakeGitHub:
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_azure_links_are_fixed_to_configured_resources(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "DASHBOARD_AZURE_SUBSCRIPTION_ID": "sub-id",
+                "DASHBOARD_AZURE_RESOURCE_PREFIX": "aw-test-dev",
+                "DASHBOARD_AZURE_TENANT_ID": "tenant-id",
+            },
+            clear=False,
+        ):
+            result = dashboard.azure_portal_links()
+        self.assertTrue(result["available"])
+        self.assertIn("aw-test-dev-insights", result["links"]["application_insights"])
+        self.assertIn("aw-test-dev-logs", result["links"]["log_analytics"])
+        self.assertIn("tenant-id", result["links"]["container_apps"])
+
+    def test_publication_metric_is_unknown_for_truncated_history(self):
+        result = dashboard.factory_metrics(
+            {
+                "issues": {"data": []},
+                "runs": {"data": {"workflow_runs": []}},
+                "publication_runs": {
+                    "data": {"workflow_runs": []},
+                    "truncated": True,
+                },
+            }
+        )
+        self.assertIsNone(result["deploys_24h"])
+
     def test_feature_receives_sanitized_snapshot_and_trigger_lookup(self):
         github = FakeGitHub("not-a-real-token")
         github.responses["/actions/workflows?per_page=100"]["workflows"][0][

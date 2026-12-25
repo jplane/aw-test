@@ -277,6 +277,7 @@ class AzureObserve:
         self.tokens.clear()
 
     def _query(self, source, query, deadline, timestamp):
+        remaining(deadline)
         metrics = source == "metrics"
         scope = (
             "https://prometheus.monitor.azure.com/.default"
@@ -319,13 +320,13 @@ class AzureObserve:
         finally:
             connection.close()
 
-    def read(self, window="15m", trace_id=None):
+    def read(self, window="15m", trace_id=None, *, metrics_only=False):
         if window not in WINDOWS:
             raise ValueError("Invalid Observe window")
         if trace_id is not None:
             _trace(trace_id)
         with self.lock:
-            key = (window, trace_id)
+            key = (window, trace_id, metrics_only)
             cached = self.cache.get(key)
             if cached and time.monotonic() < cached[0]:
                 self.cache.move_to_end(key)
@@ -344,7 +345,7 @@ class AzureObserve:
                 return result
             deadline = time.monotonic() + READ_BUDGET
             start = end - timedelta(seconds=WINDOWS[window])
-            for name in ("traces", "metrics", "logs"):
+            for name in ("metrics",) if metrics_only else ("traces", "metrics", "logs"):
                 source = {"checked_at": end.isoformat(), "available": False}
                 result["sources"][name] = source
                 if not (

@@ -49,13 +49,13 @@ test("deploy separates latest failure from tags for the last observed successful
   assert.equal(elements["map-deploy"].textContent, "failure");
   stages[5].click();
   const [runs, images] = elements["issue-flows"].children[0].children;
-  assert.match(runs.textContent, new RegExp(`Latest observed runfailure.*${otherSha}`));
-  assert.match(images.textContent, new RegExp(`Latest observed successful publication: ${sha}`));
+  assert.match(runs.textContent, /Latest observed runfailure/);
+  assert.match(images.textContent, /Latest observed successful publication:/);
   for (const name of ["app-frontend", "app-backend", "factory-dashboard", "factory-relay"]) {
-    assert.match(images.textContent, new RegExp(`ghcr.io/jplane/aw-test-${name}@sha256:${digest}`));
+    assert.match(images.textContent, new RegExp(`${name}Published`));
   }
-  assert.doesNotMatch(images.textContent, new RegExp(otherSha));
-  assert.match(images.textContent, /Release manifest: sha256:.*Publication does not prove active deployment/);
+  assert.doesNotMatch(images.textContent, /sha256:/);
+  assert.match(images.textContent, /Publication does not prove active deployment/);
   assert.match([...runs.querySelectorAll("a")].map((link) => link.href).join(" "), /actions\/runs\/81/);
 });
 
@@ -72,8 +72,8 @@ test("active Azure revisions remain separate from a newer failed publication", a
   stages[5].click();
   const [runs] = elements["issue-flows"].children[0].children;
   assert.match(runs.textContent, /Azure relayReady revisions/);
-  assert.match(runs.textContent, new RegExp(`aw-test-dev-relay--previous.*Source ${sha}`));
-  assert.match(runs.textContent, new RegExp(`Latest observed runfailure.*${otherSha}`));
+  assert.match(runs.textContent, /aw-test-dev-relay--previous/);
+  assert.match(runs.textContent, /Latest observed runfailure/);
   assert.match(runs.textContent, /Azure appUnknown/);
 });
 
@@ -84,7 +84,8 @@ test("publication order uses the latest attempt start for reruns", async () => {
   success.run_attempt = 2;
   const { elements, stages } = await setup(snapshot);
   stages[5].click();
-  assert.match(elements["issue-flows"].textContent, new RegExp(`Latest observed runsuccess.*${sha}`));
+  assert.match(elements["issue-flows"].textContent, /Latest observed runsuccess/);
+  assert.match([...elements["issue-flows"].querySelectorAll("a")].map((link) => link.href).join(" "), /actions\/runs\/80/);
 });
 
 test("incomplete loaded history is labelled even when a success was observed", async () => {
@@ -149,4 +150,34 @@ test("truncated publication history loads its own pages without inventing a rele
   assert.ok(more);
   await more.click();
   assert.match(elements["issue-flows"].textContent, /Release manifest unavailable/);
+});
+
+test("publication metric reflects complete loaded pages rather than the initial snapshot", async () => {
+  const snapshot = publicationSnapshot();
+  snapshot.factory_metrics = { deploys_24h: 99 };
+  snapshot.publication_runs.data.workflow_runs = [{
+    id: 81, head_branch: "main", status: "completed", conclusion: "failure",
+    created_at: new Date().toISOString(),
+  }];
+  snapshot.publication_runs.truncated = true;
+  const { elements, stages, setFetch } = await setup(snapshot);
+  assert.equal(elements["metric-deploys"].textContent, "Unknown");
+  stages[5].click();
+  setFetch(async () => ({
+    ok: true, json: async () => ({
+      data: { workflow_runs: [
+        { id: 80, head_branch: "main", status: "completed", conclusion: "success",
+          created_at: new Date().toISOString() },
+        { id: 82, head_branch: "feature", status: "completed", conclusion: "success",
+          created_at: new Date().toISOString() },
+        { id: 83, head_branch: "main", status: "completed", conclusion: "success",
+          created_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() },
+      ] }, page: 2, truncated: false,
+    }),
+  }));
+  const more = [...elements["issue-flows"].querySelectorAll("button")]
+    .find((button) => button.className === "load-more");
+  await more.click();
+  assert.equal(elements["metric-deploys"].textContent, "1 publication");
+  assert.equal(elements["metric-deploys-detail"].textContent, "Successful main runs");
 });

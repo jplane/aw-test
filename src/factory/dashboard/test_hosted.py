@@ -132,10 +132,39 @@ class HostedTests(unittest.TestCase):
                 self.assertEqual(
                     client.get("/api/observe?url=https://other").status_code, 400
                 )
+                self.assertEqual(
+                    client.get("/api/observe?source=logs").status_code, 400
+                )
+                self.assertEqual(
+                    client.get(
+                        "/api/observe?source=metrics&source=metrics"
+                    ).status_code,
+                    400,
+                )
+                self.assertEqual(
+                    client.get("/api/observe?source=metrics&trace_id=abc").status_code,
+                    400,
+                )
+                self.assertEqual(
+                    client.get("/api/observe?source=metrics").status_code, 200
+                )
                 response = client.get("/api/observe")
                 self.assertEqual(response.status_code, 200)
                 self.assertFalse(response.json()["enabled"])
                 self.assertEqual(response.json()["relay"], {"enabled": False})
+
+    def test_metrics_only_request_passes_fixed_selection_to_observe(self):
+        with patch.object(
+            hosted.AzureObserve,
+            "read",
+            return_value={"enabled": True, "window": "15m", "sources": {}},
+        ) as read:
+            with TestClient(self.app(), base_url="http://127.0.0.1:8765") as client:
+                self.assertEqual(
+                    client.get("/api/observe?window=15m&source=metrics").status_code,
+                    200,
+                )
+            read.assert_called_once_with(window="15m", trace_id=None, metrics_only=True)
 
     def test_cloud_configuration_cannot_silently_use_an_http_or_arbitrary_origin(self):
         with patch.dict(

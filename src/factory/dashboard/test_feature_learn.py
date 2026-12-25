@@ -16,7 +16,7 @@ class LearnProjectionTests(unittest.TestCase):
         )
 
         class GitHub:
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 if path.startswith("/issues?"):
                     return {
                         "data": [
@@ -68,7 +68,7 @@ class LearnProjectionTests(unittest.TestCase):
             def __init__(self, comments):
                 self.comments = comments
 
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 if path.startswith("/issues?"):
                     return {"data": [issue]}
                 if "/comments?" in path:
@@ -93,7 +93,7 @@ class LearnProjectionTests(unittest.TestCase):
 
     def test_missing_sources_are_unknown_not_empty(self):
         class GitHub:
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 return {"data": None, "error": "unavailable"}
 
         result = learn.read(GitHub())
@@ -101,9 +101,90 @@ class LearnProjectionTests(unittest.TestCase):
         self.assertIsNone(result["runs"])
         self.assertTrue(result["incomplete"])
 
+    def test_learn_run_projection_preserves_only_valid_observed_attempts(self):
+        attempts = [1, 2, None, 0, -1, True, 1.0, "1", 9007199254740992]
+
+        class GitHub:
+            def get(self, path, *, deadline=None):
+                if path.startswith("/issues?"):
+                    return {"data": []}
+                if "/jobs?" in path:
+                    return {"data": None}
+                return {
+                    "data": {
+                        "workflow_runs": [
+                            {
+                                "id": index + 1,
+                                "head_branch": "main",
+                                "run_attempt": attempt,
+                                "run_started_at": "2026-01-02T00:00:00Z",
+                            }
+                            for index, attempt in enumerate(attempts)
+                        ]
+                        + [{"id": 20, "head_branch": "main"}]
+                    }
+                }
+
+        runs = learn.read(GitHub())["runs"]
+        self.assertEqual(
+            [run["run_attempt"] for run in runs],
+            [1, 2, None, None, None, None, None, None, None, None],
+        )
+        self.assertEqual(runs[1]["run_started_at"], "2026-01-02T00:00:00Z")
+
+    def test_learn_reuses_attempt_jobs_for_sanitized_phases_and_collection(self):
+        class GitHub:
+            def __init__(self):
+                self.calls = []
+
+            def get(self, path, *, deadline=None):
+                self.calls.append((path, deadline))
+                if path.startswith("/issues?"):
+                    return {"data": []}
+                if "/jobs?" in path:
+                    return {
+                        "data": {
+                            "jobs": [
+                                {
+                                    "name": "collect",
+                                    "status": "completed",
+                                    "conclusion": "success",
+                                    "steps": [
+                                        {
+                                            "name": "Gather and admit evidence",
+                                            "status": "completed",
+                                            "conclusion": "success",
+                                        }
+                                    ],
+                                    "html_url": "https://example.invalid",
+                                }
+                            ]
+                        }
+                    }
+                return {
+                    "data": {
+                        "workflow_runs": [
+                            {"id": 5, "head_branch": "main", "run_attempt": 2}
+                        ]
+                    }
+                }
+
+        github = GitHub()
+        with patch.object(learn.time, "monotonic", return_value=0):
+            result = learn.read(github)
+        self.assertEqual(
+            github.calls[-1][0], "/actions/runs/5/attempts/2/jobs?per_page=100&page=1"
+        )
+        self.assertEqual([deadline for _, deadline in github.calls], [12, 12, 12])
+        self.assertEqual(result["collection"]["state"], "executed")
+        self.assertEqual(result["worker_job"]["attempt"], 2)
+        self.assertEqual(result["worker_job"]["jobs"][0]["name"], "collect")
+        self.assertNotIn("steps", result["worker_job"]["jobs"][0])
+        self.assertNotIn("html_url", result["worker_job"]["jobs"][0])
+
     def test_collection_step_is_independent_of_run_conclusion(self):
         class GitHub:
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 if path.startswith("/issues?"):
                     return {"data": []}
                 if "/jobs?" in path:
@@ -151,7 +232,7 @@ class LearnProjectionTests(unittest.TestCase):
             def __init__(self, jobs):
                 self.jobs = jobs
 
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 if path.startswith("/issues?"):
                     return {"data": []}
                 if "/jobs?" in path:
@@ -194,7 +275,7 @@ class LearnProjectionTests(unittest.TestCase):
 
     def test_deadline_leaves_unqueried_history_unknown(self):
         class GitHub:
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 self.assert_path(path)
                 return {"data": []}
 

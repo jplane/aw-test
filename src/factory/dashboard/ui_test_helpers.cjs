@@ -30,6 +30,7 @@ class Element {
     this.classList = {
       toggle: (name, enabled) => enabled ? this.classes.add(name) : this.classes.delete(name),
       add: (name) => this.classes.add(name),
+      remove: (name) => this.classes.delete(name),
     };
   }
   set textContent(value) { this.text = value; this.children = []; }
@@ -57,6 +58,14 @@ function fixture() {
   const result = (data) => ({ data, checked_at: "2026-01-01T00:00:00Z", truncated: false });
   return {
     authenticated: false,
+    azure_links: {
+      available: true,
+      links: {
+        application_insights: "https://portal.azure.com/app-insights",
+        log_analytics: "https://portal.azure.com/log-analytics",
+        container_apps: "https://portal.azure.com/container-apps",
+      },
+    },
     generated_at: "2026-01-01T00:00:00Z",
     checkout_revision: "abc123",
     workflows: result({ workflows: [
@@ -86,13 +95,14 @@ async function setup(snapshot = fixture()) {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
-  const stages = ["find", "triage", "build", "verify", "review", "deploy", "observe", "learn"].map((stage) => {
+  const stages = ["find", "triage", "build", "verify", "review", "deploy", "learn"].map((stage) => {
     const node = new Element("button");
     node.dataset.stage = stage;
     return node;
   });
   const intervals = [];
-  let fetchImpl = async () => ({ ok: true, json: async () => snapshot });
+  let fetchImpl = async (url) => ({ ok: true, json: async () => url.startsWith("/api/observe")
+    ? { enabled: false, window: "15m" } : snapshot });
   const document = {
     getElementById: (id) => elements[id],
     createElement: (tag) => { const node = new Element(tag); node.ownerDocument = document; return node; },

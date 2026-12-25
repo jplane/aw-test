@@ -6,42 +6,17 @@ const path = require("node:path");
 const test = require("node:test");
 const { fixture, setup } = require("./ui_test_helpers.cjs");
 
-test("dashboard omits the header subtitle and flow section heading", () => {
+test("dashboard uses a compact factory flow heading", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   assert.doesNotMatch(html, /A read-only view of the automation and the people in its loop/);
-  assert.doesNotMatch(html, /THE BIG PICTURE|Factory flow<\/h2>|Choose a stage to inspect its evidence/);
+  assert.match(html, /Factory flow<\/h2>/);
 });
 
-test("stages are connected to triage and review", () => {
+test("the seven stages follow the factory flow", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  const stages = [...html.matchAll(/<button class="stage(?: future-stage)?" data-stage="(find|triage|build|verify|review|deploy|observe|learn)"/g)];
+  const stages = [...html.matchAll(/<button class="stage(?: selected)?" data-stage="([^"]+)"/g)];
   assert.deepEqual(stages.map((match) => match[1]),
-    ["find", "triage", "build", "verify", "review", "deploy", "observe", "learn"]);
-  const plannedStages = [...html.matchAll(/<button class="stage future-stage" data-stage="(deploy|observe|learn)"[^>]*disabled>/g)];
-  assert.deepEqual(plannedStages.map((match) => match[1]), []);
-  assert.match(html, /data-flow-link="observe-learn" aria-hidden="true">←<\/span>/);
-  assert.match(html, /data-flow-link="deploy-observe" aria-hidden="true">←<\/span>/);
-  assert.match(html, /data-flow-link="learn-triage" aria-hidden="true">↑<\/span>/);
-  assert.match(html, /data-flow-link="review-deploy" aria-hidden="true">↓<\/span>/);
-  assert.doesNotMatch(html, /flow-scroll|flow-elbow/);
-
-  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
-  assert.match(css, /\.map\{--flow-arrow:clamp\(10px,2vw,24px\);--flow-gap:clamp\(3px,1vw,8px\);--flow-row-gap:28px;position:relative;display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\) var\(--flow-arrow\)\) minmax\(0,1fr\);/);
-  assert.match(css, /\.map \[data-stage="learn"\]\{grid-column:3 \/ 6;grid-row:2;justify-self:center;width:calc\(/);
-  assert.match(css, /\.map \[data-stage="observe"\]\{grid-column:5 \/ 8;grid-row:2;justify-self:center;width:calc\(/);
-  assert.match(css, /\.map \[data-stage="deploy"\]\{grid-column:7 \/ 10;grid-row:2;justify-self:center;width:calc\(/);
-  assert.match(css, /\.map \[data-flow-link="observe-learn"\]\{grid-column:5;grid-row:2;justify-self:center;z-index:1\}/);
-  assert.match(css, /\.map \[data-flow-link="deploy-observe"\]\{grid-column:7;grid-row:2;justify-self:center;z-index:1\}/);
-  assert.match(css, /\.map \[data-flow-link="learn-triage"\]\{position:relative;grid-column:3;grid-row:2;justify-self:center;align-self:start;top:calc\(2px - var\(--flow-row-gap\)\);left:25%;/);
-  assert.match(css, /\.map \[data-flow-link="review-deploy"\]\{position:relative;grid-column:9;grid-row:2;justify-self:center;align-self:start;top:calc\(2px - var\(--flow-row-gap\)\);left:-25%;/);
-  assert.match(css, /\.map \.vertical-arrow\{line-height:24px\}/);
-  assert.match(css, /width:100%;overflow:visible;padding:0/);
-  assert.doesNotMatch(css, /min-width:1010px/);
-  assert.match(css, /@media\(max-width:700px\)\{\.map\{display:flex;flex-direction:column;gap:4px;grid-template-columns:none;grid-template-rows:none\}/);
-  assert.match(css, /\.map \.stage\{width:100%;min-height:0;flex:none;padding:12px\}/);
-  assert.match(css, /\.map \.stage strong\{font-size:17px;overflow-wrap:anywhere\}/);
-  assert.match(css, /\.map \[data-flow-link="find-triage"\][\s\S]*?transform:rotate\(90deg\)/);
-  assert.match(css, /\.map \[data-flow-link="observe-learn"\]\{transform:rotate\(-90deg\)\}/);
+    ["find", "triage", "build", "verify", "review", "deploy", "learn"]);
 });
 
 test("renders actual statuses", async () => {
@@ -58,12 +33,11 @@ test("renders actual statuses", async () => {
   assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
 });
 
-test("hides the delivery header and description in every stage detail view", async () => {
+test("shows the delivery heading in each stage detail view", async () => {
   const { elements, stages } = await setup();
   for (const stage of stages) {
     stage.click();
-    assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), true);
-    assert.equal(elements["issue-flows-hint"].classes.has("visually-hidden"), true);
+    assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), false);
   }
 });
 
@@ -113,7 +87,7 @@ test("factory stages show their matching delivery lists", async () => {
   assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
   assert.match(elements["issue-flows"].textContent, /Finished worker/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Researcher/);
-  assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
+  assert.notEqual(elements["issue-flows"].children[0].className, "columns stage-columns");
 
   stages[3].click();
   assert.match(elements["issue-flows-title"].textContent, /awaiting verification/);
@@ -199,7 +173,7 @@ test("run columns load the next GitHub page on demand", async () => {
     ok: true,
     json: async () => ({
       data: { workflow_runs: [{
-        id: 21, workflow_id: 1, name: "Older Research", status: "completed", conclusion: "success",
+        id: 21, workflow_id: 1, name: "Older Research", status: "queued",
       }] },
       page: 2,
       truncated: false,
@@ -207,6 +181,8 @@ test("run columns load the next GitHub page on demand", async () => {
   });
   await request;
   assert.match(elements["issue-flows"].textContent, /Older Research/);
+  assert.equal(elements["metric-active"].textContent, "2 runs");
+  assert.doesNotMatch(elements["metric-active-detail"].textContent, /incomplete/);
   assert.match(elements.provenance.textContent, /2 loaded/);
   assert.equal([...elements["issue-flows"].querySelectorAll("button")]
     .some((button) => button.className === "load-more"), false);

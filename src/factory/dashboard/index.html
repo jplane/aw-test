@@ -8,59 +8,61 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header>
-    <div><p class="eyebrow">JPLANE / AW-TEST</p><h1>Factory dashboard</h1></div>
+  <header class="topbar">
+    <h1 class="brand">AW<span>//</span>FACTORY</h1>
+    <span id="relay-state" class="pill" role="status" aria-label="Relay: Unknown. Status has not been checked." title="Relay status has not been checked.">Relay: Unknown</span>
     <div class="controls">
+      <span class="range">Rolling · 24 hours</span>
+      <a id="azure-portal" class="top-link" href="https://portal.azure.com/" target="_blank" rel="noopener noreferrer">Azure Portal ↗</a>
+      <button id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">Theme: Light</button>
       <label for="interval">Auto-refresh</label>
       <select id="interval"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
-      <span id="relay-state" class="pill" role="status" aria-label="Relay: Unknown. Status has not been checked." title="Relay status has not been checked.">Relay: Unknown</span>
       <button id="refresh" type="button">Refresh now</button>
     </div>
   </header>
   <main>
     <div id="notice" class="notice" role="status" hidden></div>
-    <section class="flow-section" aria-label="Factory flow stages">
-      <div class="flow-heading"><div><p class="eyebrow">THE FACTORY AT A GLANCE</p><p class="flow-intro">Follow the work, from idea to production.</p></div><span class="flow-hint">Select a stage to explore</span></div>
-      <div class="map" aria-label="Factory flow">
-        <button class="stage" data-stage="find"><span class="stage-number">01</span><strong>Find</strong><span>Open issues</span><small id="map-find">Loading</small></button>
-        <span class="arrow" data-flow-link="find-triage" aria-hidden="true">→</span>
-        <button class="stage" data-stage="triage"><span class="stage-number">02</span><strong>Triage</strong><span>Issues marked factory:ready</span><small id="map-triage">Loading</small></button>
-        <span class="arrow" data-flow-link="triage-build" aria-hidden="true">→</span>
-        <button class="stage" data-stage="build"><span class="stage-number">03</span><strong>Build</strong><span>Active Factory Coding Worker runs</span><small id="map-build">Loading</small></button>
-        <span class="arrow" data-flow-link="build-verify" aria-hidden="true">→</span>
-        <button class="stage" data-stage="verify"><span class="stage-number">04</span><strong>Verify</strong><span>PRs needing verification</span><small id="map-verify">Loading</small></button>
-        <span class="arrow" data-flow-link="verify-review" aria-hidden="true">→</span>
-        <button class="stage" data-stage="review"><span class="stage-number">05</span><strong>Review</strong><span>Verified PRs ready for human approval</span><small id="map-review">Loading</small></button>
-        <span class="arrow vertical-arrow" data-flow-link="review-deploy" aria-hidden="true">↓</span>
-        <button class="stage" data-stage="deploy"><span class="stage-number">06</span><strong>Deploy</strong><span>GHCR image publication</span><small id="map-deploy">Loading</small></button>
-        <span class="arrow future-arrow" data-flow-link="deploy-observe" aria-hidden="true">←</span>
-        <button class="stage" data-stage="observe" type="button"><span class="stage-number">07</span><strong>Observe</strong><span>Backend runtime telemetry</span><small id="map-observe">Select to connect</small></button>
-        <span class="arrow future-arrow" data-flow-link="observe-learn" aria-hidden="true">←</span>
-        <button class="stage" data-stage="learn" type="button"><span class="stage-number">08</span><strong>Learn</strong><span>Evidence-backed findings</span><small>Select to connect</small></button>
-        <span class="arrow vertical-arrow" data-flow-link="learn-triage" aria-hidden="true">↑</span>
-      </div>
-      <div class="status-strip" aria-label="Observed factory status">
-        <div><span>Workers</span><strong id="summary-workers">Loading</strong></div>
-        <div><span>Ready for review</span><strong id="summary-review">Loading</strong></div>
-        <div><span>Attention</span><strong id="summary-attention">Loading</strong></div>
-        <div><span>Snapshot</span><strong id="summary-freshness">Loading</strong></div>
+    <section class="metric-strip" aria-label="Factory metrics">
+      <div class="metric-card"><span>AI spend · 24h</span><strong id="metric-ai">Unknown</strong><small id="metric-ai-detail">Loading</small></div>
+      <div class="metric-card"><span>Publications · 24h</span><strong id="metric-deploys">Unknown</strong><small id="metric-deploys-detail">Loading</small></div>
+      <div class="metric-card"><span>Median cycle time</span><strong id="metric-cycle">Unknown</strong><small id="metric-cycle-detail">Issue → merged PR</small></div>
+      <div class="metric-card"><span>Factory queue</span><strong id="metric-ready">Unknown</strong><small id="metric-ready-detail">Loading</small></div>
+      <div class="metric-card"><span>Active work</span><strong id="metric-active">Unknown</strong><small id="metric-active-detail">Loading</small></div>
+    </section>
+    <section class="flow-section" aria-label="Factory flow">
+      <div class="panel-header"><h2>Factory flow</h2><a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">View all runs →</a></div>
+      <div class="flow-content">
+        <nav class="map" aria-label="Factory stages">
+          <button class="stage" data-stage="find" type="button" aria-pressed="false"><span class="stage-number">01</span><strong>Find</strong><small id="map-find">Loading</small></button>
+          <button class="stage" data-stage="triage" type="button" aria-pressed="false"><span class="stage-number">02</span><strong>Triage</strong><small id="map-triage">Loading</small></button>
+          <button class="stage selected" data-stage="build" type="button" aria-pressed="true"><span class="stage-number">03</span><strong>Build</strong><small id="map-build">Loading</small></button>
+          <button class="stage" data-stage="verify" type="button" aria-pressed="false"><span class="stage-number">04</span><strong>Verify</strong><small id="map-verify">Loading</small></button>
+          <button class="stage" data-stage="review" type="button" aria-pressed="false"><span class="stage-number">05</span><strong>Review</strong><small id="map-review">Loading</small></button>
+          <button class="stage" data-stage="deploy" type="button" aria-pressed="false"><span class="stage-number">06</span><strong>Deploy</strong><small id="map-deploy">Loading</small></button>
+          <button class="stage" data-stage="learn" type="button" aria-pressed="false"><span class="stage-number">07</span><strong>Learn</strong><small id="map-learn">Select to load</small></button>
+        </nav>
+        <div id="factory-delivery" aria-labelledby="issue-flows-title">
+          <div id="factory-delivery-heading" class="detail-header"><h3 id="issue-flows-title" tabindex="-1">Build</h3><span id="issue-flows-count">Loading</span></div>
+          <p id="issue-flows-hint" class="hint"></p>
+          <div id="issue-flows" class="issue-flows"><p class="empty">Loading factory activity…</p></div>
+        </div>
       </div>
     </section>
-    <section id="attention-panel" class="attention-panel live-section" aria-labelledby="attention-title">
-      <div><p class="eyebrow">FACTORY SIGNALS</p><h2 id="attention-title" tabindex="-1">Needs attention</h2></div>
+    <aside id="attention-panel" class="attention-panel" aria-labelledby="attention-title">
+      <div class="panel-header"><h2 id="attention-title" tabindex="-1">Attention queue</h2><span id="attention-count">Unknown</span></div>
       <div id="attention-summary" role="status">Loading observed activity...</div>
-    </section>
-    <div class="view-navigation"><button id="journeys-view" type="button" aria-pressed="true">Issue journeys</button><span>Explore work across stages, or select a stage above.</span></div>
-    <section id="worker-timeline" class="live-section" aria-labelledby="worker-timeline-title">
-      <div class="section-title"><div><p class="eyebrow">LIVE ACTIVITY</p><h2 id="worker-timeline-title" tabindex="-1">Worker activity</h2></div><span class="hint">Observed jobs · up to five active runs</span></div>
-      <div id="worker-timeline-content" class="worker-timeline"><p class="empty">Loading worker activity...</p></div>
-    </section>
-    <section id="factory-delivery" class="live-section" aria-labelledby="issue-flows-title">
-      <div id="factory-delivery-heading" class="section-title"><div><p class="eyebrow">FACTORY DELIVERY</p><h2 id="issue-flows-title" class="visually-hidden" tabindex="-1">Issue flows</h2></div><span id="issue-flows-count" class="pill">—</span></div>
-      <p id="issue-flows-hint" class="hint">Open issues with their associated workers, runs, pull requests and checks.</p>
-      <div id="issue-flows" class="issue-flows"></div>
-    </section>
-    <footer><span id="provenance"></span> <a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">Open GitHub Actions ↗</a></footer>
+      <section class="health-block" aria-labelledby="health-title">
+        <h3 id="health-title" tabindex="-1">Application health</h3>
+        <p id="health-status" class="health-status" role="status">Loading telemetry...</p>
+        <div class="health-grid">
+          <div><strong id="health-rate">—</strong><span>Req/s</span></div>
+          <div><strong id="health-errors">—</strong><span>5xx</span></div>
+          <div><strong id="health-p95">—</strong><span>P95</span></div>
+        </div>
+        <div id="health-links" class="health-links"></div>
+      </section>
+    </aside>
+    <footer><span id="provenance"></span><a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">Open GitHub Actions ↗</a></footer>
   </main>
 </body>
 </html>

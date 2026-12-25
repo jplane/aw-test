@@ -3,15 +3,24 @@
 
 import argparse
 import copy
+import io
 import json
+import math
+import os
 import re
 import subprocess
+import time
+import zipfile
+import zlib
 from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
+from http_reads import DeadlineHTTPSHandler, read_body, read_bytes, remaining
 from release_registry import SHA, fetch_release
 
 ROOT = Path(__file__).resolve().parent
@@ -31,6 +40,8 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
+USAGE_READ_SECONDS = 8
+WORKER_JOBS_READ_SECONDS = 8
 
 
 def now():
@@ -47,8 +58,9 @@ class GitHub:
         self.token = token
         self.opener = build_opener(NoRedirect())
         self.cache = {}
+        self.usage_cache = {}
 
-    def get(self, path):
+    def get(self, path, *, deadline=None):
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "factory-dashboard",
@@ -61,8 +73,19 @@ class GitHub:
             headers["If-None-Match"] = cached["etag"]
         request = Request(API + path, headers=headers, method="GET")
         try:
-            with self.opener.open(request, timeout=15) as response:
-                data = json.load(response)
+            opener = (
+                self.opener
+                if deadline is None
+                else build_opener(NoRedirect(), DeadlineHTTPSHandler(deadline))
+            )
+            with opener.open(
+                request, timeout=15 if deadline is None else remaining(deadline)
+            ) as response:
+                data = (
+                    json.load(response)
+                    if deadline is None
+                    else json.loads(read_body(response, deadline))
+                )
                 result = {
                     "data": data,
                     "checked_at": now(),
@@ -80,12 +103,82 @@ class GitHub:
             else:
                 message = f"GitHub returned HTTP {error.code}."
             return {"data": None, "checked_at": now(), "error": message}
-        except (URLError, TimeoutError, OSError, ValueError):
+        except (HTTPException, URLError, TimeoutError, OSError, ValueError):
             return {
                 "data": None,
                 "checked_at": now(),
                 "error": "Could not read GitHub data.",
             }
+
+    def download_artifact(self, archive_url, *, deadline=None):
+        if not isinstance(archive_url, str):
+            return {"data": None, "error": "Artifact URL unavailable."}
+        try:
+            parsed = urlsplit(archive_url)
+        except (AttributeError, ValueError):
+            return {"data": None, "error": "Artifact URL unavailable."}
+        if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+            return {"data": None, "error": "Artifact URL is not GitHub-hosted."}
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "factory-dashboard",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        request = Request(archive_url, headers=headers, method="GET")
+        try:
+            opener = (
+                self.opener
+                if deadline is None
+                else build_opener(NoRedirect(), DeadlineHTTPSHandler(deadline))
+            )
+            with opener.open(
+                request, timeout=15 if deadline is None else remaining(deadline)
+            ) as response:
+                data = (
+                    response.read(1024 * 1024 + 1)
+                    if deadline is None
+                    else read_bytes(response, deadline)
+                )
+        except HTTPError as error:
+            if error.code != 302:
+                return {"data": None, "error": f"GitHub returned HTTP {error.code}."}
+            location = error.headers.get("Location")
+            if not isinstance(location, str):
+                return {"data": None, "error": "Artifact redirect unavailable."}
+            location_parsed = urlsplit(location)
+            if location_parsed.scheme != "https" or not (
+                location_parsed.netloc.endswith(".blob.core.windows.net")
+                or location_parsed.netloc.endswith(".actions.githubusercontent.com")
+                or location_parsed.netloc.endswith(".githubusercontent.com")
+            ):
+                return {
+                    "data": None,
+                    "error": "Artifact redirect is not GitHub-hosted.",
+                }
+            try:
+                redirect_opener = (
+                    build_opener()
+                    if deadline is None
+                    else build_opener(NoRedirect(), DeadlineHTTPSHandler(deadline))
+                )
+                with redirect_opener.open(
+                    Request(location, headers={"User-Agent": "factory-dashboard"}),
+                    timeout=15 if deadline is None else remaining(deadline),
+                ) as response:
+                    data = (
+                        response.read(1024 * 1024 + 1)
+                        if deadline is None
+                        else read_bytes(response, deadline)
+                    )
+            except (HTTPException, URLError, TimeoutError, OSError, ValueError):
+                return {"data": None, "error": "Could not download usage artifact."}
+        except (HTTPException, URLError, TimeoutError, OSError, ValueError):
+            return {"data": None, "error": "Could not download usage artifact."}
+        if len(data) > 1024 * 1024:
+            return {"data": None, "error": "Usage artifact exceeds read budget."}
+        return {"data": data, "checked_at": now(), "truncated": False}
 
 
 def checkout_revision():
@@ -181,6 +274,7 @@ def sanitize_runs(result):
                         "conclusion",
                         "created_at",
                         "run_started_at",
+                        "updated_at",
                         "html_url",
                         "head_branch",
                         "head_sha",
@@ -205,28 +299,626 @@ def run_page(github, page, publication=False):
     return sanitize_runs(result)
 
 
-def worker_jobs(github, workflows, runs):
-    """Fetch a bounded, display-only view of active worker job attempts."""
-    worker = next(
-        (
-            workflow
-            for workflow in (workflows or {}).get("workflows", [])
-            if workflow.get("path")
-            == ".github/workflows/factory-coding-worker.lock.yml"
+def _usage_number(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return value if math.isfinite(value) and value >= 0 else None
+        except OverflowError:
+            return None
+    if isinstance(value, str):
+        try:
+            parsed = float(value)
+        except ValueError:
+            return None
+        return parsed if math.isfinite(parsed) and parsed >= 0 else None
+    return None
+
+
+def _usage_record(payload):
+    if not isinstance(payload, dict):
+        return None
+    ai_credits = payload.get("ai_credits_this_response")
+    if ai_credits is None:
+        ai_credits = payload.get("ai_credits")
+    if ai_credits is None:
+        ai_credits = payload.get("aic")
+    result = {
+        "aic": _usage_number(ai_credits),
+        "input_tokens": _usage_number(
+            payload.get("input_tokens", payload.get("input"))
         ),
-        None,
+        "output_tokens": _usage_number(
+            payload.get("output_tokens", payload.get("output"))
+        ),
+        "cache_read_tokens": _usage_number(
+            payload.get("cache_read_tokens", payload.get("cache_read"))
+        ),
+        "cache_write_tokens": _usage_number(
+            payload.get("cache_write_tokens", payload.get("cache_write"))
+        ),
+    }
+    return result if any(value is not None for value in result.values()) else None
+
+
+def _parse_usage_archive(archive):
+    totals = {
+        "aic": None,
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_tokens": None,
+        "cache_write_tokens": None,
+    }
+    complete = {key: True for key in totals}
+    found = False
+    missing_producers = False
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            entries = [
+                info
+                for info in bundle.infolist()
+                if info.filename
+                and not info.is_dir()
+                and info.filename.endswith((".json", ".jsonl"))
+            ]
+            if len(entries) > 100:
+                return None
+            normalized = [
+                (info.filename.replace("\\", "/").lstrip("./"), info)
+                for info in entries
+            ]
+            if len({name for name, _ in normalized}) != len(normalized):
+                return None
+            if any(
+                name.rsplit("/", 1)[-1] == "token_usage.jsonl"
+                and len({"agent", "detection", "evals"} & set(name.split("/")[:-1])) > 1
+                for name, _ in normalized
+            ):
+                return None
+            expanded = 0
+
+            def read_records(name, info):
+                nonlocal expanded
+                if (
+                    info.file_size > 512 * 1024
+                    or expanded + info.file_size > 1024 * 1024
+                ):
+                    return None
+                expanded += info.file_size
+                text = bundle.read(info).decode("utf-8")
+                return (
+                    [json.loads(text)]
+                    if name.endswith(".json")
+                    else [
+                        json.loads(line) for line in text.splitlines() if line.strip()
+                    ]
+                )
+
+            for producer in ("agent", "detection", "evals"):
+                canonical = [
+                    (name, info)
+                    for name, info in normalized
+                    if f"/{producer}/" in f"/{name}"
+                    and name.rsplit("/", 1)[-1] == "token_usage.jsonl"
+                ]
+                if len(canonical) > 1:
+                    return None
+                fallback_names = {
+                    "agent": ("agent_usage.json", "agent_usage.jsonl"),
+                    "detection": ("detection_usage.jsonl",),
+                    "evals": ("evals_token_usage.jsonl",),
+                }[producer]
+                fallback = [
+                    (name, info)
+                    for name, info in normalized
+                    if name.rsplit("/", 1)[-1] in fallback_names
+                    and all(
+                        part not in ("agent", "detection", "evals") or part == producer
+                        for part in name.split("/")[:-1]
+                    )
+                ]
+                if (
+                    producer == "detection"
+                    and canonical
+                    and not any(info.file_size for _, info in canonical)
+                    and fallback
+                ):
+                    selected = fallback
+                elif canonical:
+                    selected = canonical
+                else:
+                    summaries = {name for name, _ in fallback if name.endswith(".json")}
+                    selected = [
+                        (name, info)
+                        for name, info in fallback
+                        if not (name.endswith(".jsonl") and name[:-1] in summaries)
+                    ]
+                if len(selected) > 1:
+                    return None
+                if producer == "agent" and not selected:
+                    complete = dict.fromkeys(totals, False)
+                elif not selected:
+                    missing_producers = True
+                for name, info in selected:
+                    records = read_records(name, info)
+                    if records is None:
+                        return None
+                    if producer == "agent" and not records:
+                        complete = dict.fromkeys(totals, False)
+                    elif not records:
+                        missing_producers = True
+                    canonical_records = name.rsplit("/", 1)[-1] == "token_usage.jsonl"
+                    seen_requests = {}
+                    selected_aic = 0
+                    selected_aic_complete = bool(records)
+                    reported_credits = []
+                    for index, payload in enumerate(records):
+                        record = _usage_record(payload)
+                        if canonical_records and isinstance(payload, dict):
+                            request_id = payload.get("request_id")
+                            request_id = (
+                                request_id.strip()
+                                if isinstance(request_id, str)
+                                else ""
+                            )
+                            event = payload.get("event")
+                            event = (
+                                event
+                                if isinstance(event, str) and event
+                                else "token_usage"
+                            )
+                            if request_id:
+                                request_key = (event, request_id)
+                                identity = (
+                                    record,
+                                    "ai_credits_total" in payload,
+                                    _usage_number(payload.get("ai_credits_total")),
+                                )
+                                if request_key in seen_requests:
+                                    if seen_requests[request_key] != identity:
+                                        return None
+                                    continue
+                                seen_requests[request_key] = identity
+                            cumulative = _usage_number(payload.get("ai_credits_total"))
+                            if "ai_credits_total" in payload and cumulative is None:
+                                complete["aic"] = False
+                            timestamp = payload.get("timestamp")
+                            try:
+                                parsed_timestamp = datetime.fromisoformat(
+                                    timestamp.replace("Z", "+00:00")
+                                )
+                                if parsed_timestamp.tzinfo is None:
+                                    parsed_timestamp = parsed_timestamp.replace(
+                                        tzinfo=UTC
+                                    )
+                                timestamp = parsed_timestamp.timestamp()
+                            except (AttributeError, ValueError, OverflowError, OSError):
+                                timestamp = None
+                            reported_credits.append(
+                                (timestamp, index, record, cumulative)
+                            )
+                        if record is None:
+                            selected_aic_complete = False
+                            complete = dict.fromkeys(totals, False)
+                            continue
+                        if record["aic"] is None:
+                            selected_aic_complete = False
+                        else:
+                            selected_aic += record["aic"]
+                        found = True
+                        for key, value in record.items():
+                            if value is None:
+                                complete[key] = False
+                            else:
+                                total = (totals[key] or 0.0) + value
+                                if math.isfinite(total):
+                                    totals[key] = total
+                                else:
+                                    complete[key] = False
+                                    totals[key] = None
+                    if (
+                        canonical_records
+                        and selected_aic_complete
+                        and any(item[3] is not None for item in reported_credits)
+                    ):
+                        running = 0
+                        for count, (_, _, record, cumulative) in enumerate(
+                            sorted(
+                                reported_credits,
+                                key=lambda item: (
+                                    item[0] is None,
+                                    item[0] if item[0] is not None else 0,
+                                    item[1],
+                                ),
+                            ),
+                            1,
+                        ):
+                            running += record["aic"]
+                            running_value = _usage_number(running)
+                            if running_value is None or (
+                                cumulative is not None
+                                and not math.isclose(
+                                    running_value,
+                                    cumulative,
+                                    rel_tol=1e-6,
+                                    abs_tol=(count + 1) * 0.0000005 + 1e-12,
+                                )
+                            ):
+                                complete["aic"] = False
+                                break
+                    for other_name, other_info in fallback:
+                        if (other_name, other_info) in selected:
+                            continue
+                        alternative = read_records(other_name, other_info)
+                        if alternative is None:
+                            return None
+                        alternative_records = [
+                            _usage_record(item) for item in alternative
+                        ]
+                        if (
+                            selected_aic_complete
+                            and alternative_records
+                            and all(
+                                item is not None and item["aic"] is not None
+                                for item in alternative_records
+                            )
+                        ):
+                            selected_aic_value = _usage_number(selected_aic)
+                            alternative_aic = _usage_number(
+                                sum(item["aic"] for item in alternative_records)
+                            )
+                            # GH-AW summaries can round credits to three decimals.
+                            if (
+                                selected_aic_value is None
+                                or alternative_aic is None
+                                or not math.isclose(
+                                    selected_aic_value,
+                                    alternative_aic,
+                                    rel_tol=0,
+                                    abs_tol=0.000501,
+                                )
+                            ):
+                                complete["aic"] = False
+    except (
+        zipfile.BadZipFile,
+        UnicodeDecodeError,
+        ValueError,
+        OSError,
+        RuntimeError,
+        zlib.error,
+    ):
+        return None
+    if not found:
+        return None
+    totals["_complete"] = complete
+    totals["_incomplete"] = missing_producers
+    return totals
+
+
+def gh_aw_usage(github, workflows, runs):
+    result = {
+        "available": False,
+        "incomplete": True,
+        "window": "24h",
+        "aic": None,
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_tokens": None,
+        "cache_write_tokens": None,
+        "by_workflow": [],
+        "runs": [],
+    }
+    if not hasattr(github, "download_artifact"):
+        result["error"] = "Usage artifact reads are unavailable."
+        return result
+    workflows_result = (
+        workflows if isinstance(workflows, dict) and "data" in workflows else None
     )
-    if not worker or type(worker.get("id")) is not int or runs is None:
-        return {"runs": [], "omitted": 0, "error": "Worker activity is unknown."}
-    active = [
+    workflows_data = (
+        workflows_result.get("data") if workflows_result is not None else workflows
+    )
+    workflow_items = (
+        workflows_data.get("workflows") if isinstance(workflows_data, dict) else None
+    )
+    if not isinstance(workflow_items, list):
+        result["error"] = "GH-AW workflow mapping is unavailable."
+        return result
+    workflow_incomplete = bool(
+        workflows_result
+        and (workflows_result.get("error") or workflows_result.get("truncated"))
+    )
+    runs_result = runs if isinstance(runs, dict) and "data" in runs else None
+    runs_error = runs_result.get("error") if runs_result else None
+    runs_truncated = bool(runs_result and runs_result.get("truncated"))
+    runs_data = runs_result.get("data") if runs_result else runs
+    source_complete = (
+        not workflow_incomplete
+        and not runs_error
+        and not runs_truncated
+        and isinstance(runs_data, dict)
+    )
+    gh_aw_ids = {
+        workflow["id"]
+        for workflow in workflow_items
+        if isinstance(workflow, dict)
+        and type(workflow.get("id")) is int
+        and isinstance(workflow.get("path"), str)
+        and workflow["path"].endswith(".lock.yml")
+    }
+    run_items = (
+        runs_data.get("workflow_runs", []) if isinstance(runs_data, dict) else []
+    )
+    now_time = datetime.now(UTC)
+    cutoff = now_time.timestamp() - 24 * 60 * 60
+    eligible = []
+    ambiguous_runs = False
+
+    def timestamp(value):
+        if not isinstance(value, str):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.utcoffset() is None or parsed > now_time:
+                return None
+            return parsed.timestamp()
+        except (ValueError, OverflowError, OSError):
+            return None
+
+    for run in run_items:
+        if not isinstance(run, dict) or run.get("workflow_id") not in gh_aw_ids:
+            continue
+        start = timestamp(run.get("run_started_at") or run.get("created_at"))
+        attempt = run.get("run_attempt")
+        if type(attempt) is not int or attempt != 1:
+            updated = timestamp(run.get("updated_at"))
+            if (
+                run.get("status") == "completed"
+                and updated is not None
+                and updated < cutoff
+                and start is not None
+                and start <= updated
+            ):
+                continue
+            source_complete = False
+            ambiguous_runs = True
+            continue
+        if start is None:
+            source_complete = False
+            ambiguous_runs = True
+            continue
+        if start >= cutoff:
+            eligible.append(run)
+    eligible.sort(
+        key=lambda run: run.get("run_started_at") or run.get("created_at") or "",
+        reverse=True,
+    )
+    checked = 0
+    found_count = 0
+    totals = {
+        "aic": None,
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_tokens": None,
+        "cache_write_tokens": None,
+    }
+    counter_complete = {key: True for key in totals}
+    producer_incomplete = False
+    workflow_totals = {}
+    workflow_complete = {}
+    workflow_names = {
+        workflow["id"]: workflow.get("name") or workflow.get("path")
+        for workflow in workflow_items
+        if isinstance(workflow, dict) and type(workflow.get("id")) is int
+    }
+    eligible_count = len(eligible)
+    capped = eligible_count > 20
+    deadline = time.monotonic() + USAGE_READ_SECONDS
+    budget_exhausted = False
+    for run in eligible[:20]:
+        if time.monotonic() >= deadline:
+            budget_exhausted = True
+            break
+        run_id = run.get("id")
+        if type(run_id) is not int or run_id <= 0:
+            source_complete = False
+            continue
+        checked += 1
+        artifact_path = f"/actions/runs/{run_id}/artifacts?per_page=100"
+        artifacts = github.get(artifact_path, deadline=deadline)
+        payload = artifacts.get("data")
+        if artifacts.get("error") or artifacts.get("truncated"):
+            continue
+        usage_artifacts = [
+            artifact
+            for artifact in (
+                payload.get("artifacts", []) if isinstance(payload, dict) else []
+            )
+            if isinstance(artifact, dict) and artifact.get("name") == "usage"
+        ]
+        if len(usage_artifacts) != 1:
+            continue
+        usage_artifact = usage_artifacts[0]
+        archive_url = usage_artifact.get("archive_download_url")
+        artifact_id = usage_artifact.get("id")
+        cache = getattr(github, "usage_cache", None)
+        cache_key = (
+            f"{run_id}:{artifact_id}"
+            if type(artifact_id) is int
+            else str(archive_url or "")
+        )
+        usage = cache.get(cache_key) if isinstance(cache, dict) else None
+        if usage is None:
+            if time.monotonic() >= deadline:
+                budget_exhausted = True
+                break
+            archive = github.download_artifact(archive_url, deadline=deadline)
+            if not isinstance(archive.get("data"), bytes):
+                continue
+            usage = _parse_usage_archive(archive["data"])
+            if isinstance(cache, dict) and usage is not None:
+                cache[cache_key] = copy.deepcopy(usage)
+        if usage is None:
+            continue
+        producer_incomplete |= usage.get("_incomplete", False)
+        found_count += 1
+        workflow_id = run.get("workflow_id")
+        name = workflow_names.get(workflow_id, "GH-AW workflow")
+        if name not in workflow_totals:
+            workflow_totals[name] = {
+                "aic": None,
+                "input_tokens": None,
+                "output_tokens": None,
+                "cache_read_tokens": None,
+                "cache_write_tokens": None,
+            }
+            workflow_complete[name] = dict.fromkeys(totals, True)
+        entry = {
+            "run_id": run_id,
+            "attempt": run["run_attempt"],
+            "workflow": name,
+            "incomplete": usage.get("_incomplete", False)
+            or not all(usage.get("_complete", {}).values()),
+            "aic": (
+                round(usage["aic"], 3)
+                if usage["aic"] is not None
+                and usage.get("_complete", {}).get("aic", True)
+                else None
+            ),
+            "input_tokens": (
+                int(usage["input_tokens"])
+                if usage["input_tokens"] is not None
+                and usage.get("_complete", {}).get("input_tokens", True)
+                else None
+            ),
+            "output_tokens": (
+                int(usage["output_tokens"])
+                if usage["output_tokens"] is not None
+                and usage.get("_complete", {}).get("output_tokens", True)
+                else None
+            ),
+            "cache_read_tokens": (
+                int(usage["cache_read_tokens"])
+                if usage["cache_read_tokens"] is not None
+                and usage.get("_complete", {}).get("cache_read_tokens", True)
+                else None
+            ),
+            "cache_write_tokens": (
+                int(usage["cache_write_tokens"])
+                if usage["cache_write_tokens"] is not None
+                and usage.get("_complete", {}).get("cache_write_tokens", True)
+                else None
+            ),
+        }
+        result["runs"].append(entry)
+        for key, value in usage.items():
+            if key in ("_complete", "_incomplete"):
+                continue
+            if not usage["_complete"].get(key, True):
+                counter_complete[key] = False
+                totals[key] = None
+                workflow_complete[name][key] = False
+                workflow_totals[name][key] = None
+            elif value is not None:
+                if counter_complete[key]:
+                    total = (totals[key] or 0.0) + value
+                    if math.isfinite(total):
+                        totals[key] = total
+                    else:
+                        totals[key] = None
+                        counter_complete[key] = False
+                if workflow_complete[name][key]:
+                    total = (workflow_totals[name][key] or 0.0) + value
+                    if math.isfinite(total):
+                        workflow_totals[name][key] = total
+                    else:
+                        workflow_totals[name][key] = None
+                        workflow_complete[name][key] = False
+    if found_count:
+        result["available"] = True
+        for key, value in totals.items():
+            if value is not None:
+                result[key] = round(value, 3) if key == "aic" else int(value)
+        result["by_workflow"] = [
+            {
+                "workflow": name,
+                "aic": round(values["aic"], 3) if values["aic"] is not None else None,
+                "input_tokens": (
+                    int(values["input_tokens"])
+                    if values["input_tokens"] is not None
+                    else None
+                ),
+                "output_tokens": (
+                    int(values["output_tokens"])
+                    if values["output_tokens"] is not None
+                    else None
+                ),
+                "cache_read_tokens": (
+                    int(values["cache_read_tokens"])
+                    if values["cache_read_tokens"] is not None
+                    else None
+                ),
+                "cache_write_tokens": (
+                    int(values["cache_write_tokens"])
+                    if values["cache_write_tokens"] is not None
+                    else None
+                ),
+            }
+            for name, values in workflow_totals.items()
+        ]
+    result["incomplete"] = (
+        not source_complete
+        or capped
+        or budget_exhausted
+        or checked > found_count
+        or producer_incomplete
+        or not all(counter_complete.values())
+    )
+    if not isinstance(runs_data, dict):
+        result["error"] = "GH-AW run history is unavailable."
+    elif eligible_count == 0 and ambiguous_runs:
+        result["error"] = "Usage could not be attributed to an observed run attempt."
+    elif eligible_count == 0 and workflow_incomplete:
+        result["error"] = "GH-AW workflow mapping is incomplete."
+    elif eligible_count == 0:
+        result["error"] = "No GH-AW runs were observed in the 24-hour window."
+    elif found_count == 0:
+        result["error"] = "Usage artifacts were unavailable for observed GH-AW runs."
+    return result
+
+
+def worker_jobs(github, workflows, runs):
+    """Fetch a bounded, display-only view of mapped workflow job attempts."""
+    paths = {
+        ".github/workflows/research-issue.lock.yml",
+        ".github/workflows/factory-coding-worker.lock.yml",
+        ".github/workflows/backend-ci.yml",
+        ".github/workflows/frontend-ci.yml",
+        ".github/workflows/dashboard-ci.yml",
+        ".github/workflows/factory-review-gate.yml",
+        ".github/workflows/publish-images.yml",
+    }
+    ids = {
+        workflow["id"]
+        for workflow in (workflows or {}).get("workflows", [])
+        if isinstance(workflow, dict)
+        and type(workflow.get("id")) is int
+        and workflow.get("path") in paths
+    }
+    if not ids or runs is None:
+        return {"runs": [], "omitted": 0, "error": "Workflow activity is unknown."}
+    candidates = [
         run
         for run in runs.get("workflow_runs", [])
-        if run.get("workflow_id") == worker.get("id")
-        and run.get("status")
-        in ("queued", "in_progress", "requested", "pending", "waiting")
+        if isinstance(run, dict)
+        and run.get("workflow_id") in ids
+        and run.get("conclusion") != "skipped"
     ]
+    active_states = ("queued", "in_progress", "requested", "pending", "waiting")
+    candidates.sort(key=lambda run: run.get("status") not in active_states)
     projected = []
-    for run in active[:5]:
+    deadline = time.monotonic() + WORKER_JOBS_READ_SECONDS
+    for run in candidates[:5]:
         run_id, attempt = run.get("id"), run.get("run_attempt")
         entry = {
             "run_id": run_id if type(run_id) is int else None,
@@ -239,10 +931,13 @@ def worker_jobs(github, workflows, runs):
             and 0 < attempt <= 9007199254740991
         ):
             entry["error"] = "Run ID or attempt unavailable."
+        elif time.monotonic() >= deadline:
+            entry["error"] = "Job read budget exhausted."
         else:
             result = copy.deepcopy(
                 github.get(
-                    f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+                    f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
+                    deadline=deadline,
                 )
             )
             payload = result.get("data")
@@ -270,7 +965,113 @@ def worker_jobs(github, workflows, runs):
                 )
                 entry["checked_at"] = result.get("checked_at")
         projected.append(entry)
-    return {"runs": projected, "omitted": max(0, len(active) - 5)}
+    return {"runs": projected, "omitted": max(0, len(candidates) - 5)}
+
+
+def azure_portal_links():
+    subscription = os.getenv("DASHBOARD_AZURE_SUBSCRIPTION_ID")
+    prefix = os.getenv("DASHBOARD_AZURE_RESOURCE_PREFIX")
+    tenant = os.getenv("DASHBOARD_AZURE_TENANT_ID")
+    workspace = os.getenv("AZURE_WORKSPACE_ID")
+    if not all(isinstance(value, str) and value for value in (subscription, prefix)):
+        return {
+            "available": False,
+            "error": "Azure Portal links are not configured.",
+        }
+    tenant_fragment = f"@{tenant}/" if tenant else ""
+    platform_group = f"{prefix}-platform"
+    links = {
+        "container_apps": (
+            f"https://portal.azure.com/#{tenant_fragment}blade/"
+            f"Microsoft_Azure_ContainerApps/ContainerAppsMenuBlade/"
+        ),
+        "application_insights": (
+            f"https://portal.azure.com/#{tenant_fragment}resource/"
+            f"subscriptions/{subscription}/resourceGroups/{platform_group}/"
+            f"providers/microsoft.insights/components/{prefix}-insights"
+        ),
+        "log_analytics": (
+            f"https://portal.azure.com/#{tenant_fragment}resource/"
+            f"subscriptions/{subscription}/resourceGroups/{platform_group}/"
+            f"providers/microsoft.operationalinsights/workspaces/{prefix}-logs"
+        ),
+    }
+    if workspace:
+        links["workspace_id"] = workspace
+    return {"available": True, "links": links}
+
+
+def factory_metrics(snapshot):
+    issues = (
+        snapshot.get("issues", {}).get("data")
+        if isinstance(snapshot.get("issues"), dict)
+        else None
+    )
+    runs_result = snapshot.get("runs")
+    runs_data = runs_result.get("data") if isinstance(runs_result, dict) else None
+    runs = runs_data.get("workflow_runs") if isinstance(runs_data, dict) else None
+    publication_result = snapshot.get("publication_runs")
+    publication_runs = (
+        publication_result.get("data") if isinstance(publication_result, dict) else None
+    )
+    publication_complete = (
+        isinstance(publication_result, dict)
+        and publication_result.get("data") is not None
+        and not publication_result.get("error")
+        and not publication_result.get("truncated")
+    )
+    if isinstance(publication_runs, dict):
+        publication_runs = publication_runs.get("workflow_runs")
+    ready = (
+        sum(
+            1
+            for issue in issues
+            if not issue.get("pull_request")
+            and any(
+                label.get("name") == "factory:ready"
+                for label in issue.get("labels", [])
+            )
+        )
+        if isinstance(issues, list)
+        else None
+    )
+    active = (
+        sum(
+            1
+            for run in runs
+            if run.get("status")
+            in ("queued", "in_progress", "requested", "pending", "waiting")
+        )
+        if isinstance(runs, list)
+        else None
+    )
+    deploy_count = None
+    if publication_complete and isinstance(publication_runs, list):
+        now_time = datetime.now(UTC)
+        deploy_count = 0
+        for run in publication_runs:
+            if run.get("head_branch") != "main":
+                continue
+            timestamp = run.get("run_started_at") or run.get("created_at")
+            if not isinstance(timestamp, str):
+                continue
+            try:
+                run_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if (
+                run.get("status") == "completed"
+                and run.get("conclusion") == "success"
+                and (now_time - run_time).total_seconds() <= 24 * 60 * 60
+            ):
+                deploy_count += 1
+    return {
+        "ready": ready,
+        "active_runs": active,
+        "deploys_24h": deploy_count,
+        "cycle_median_minutes": None,
+        "cycle_source": "unavailable",
+    }
 
 
 def snapshot(github):
@@ -436,6 +1237,13 @@ def snapshot(github):
     results["repo_url"] = WEB
     results["generated_at"] = now()
     results["relay"] = {"enabled": False}
+    results["ai_usage"] = gh_aw_usage(
+        github,
+        results["workflows"],
+        results["runs"],
+    )
+    results["factory_metrics"] = factory_metrics(results)
+    results["azure_links"] = azure_portal_links()
     enrich_snapshot(results, workflow_trigger)
     return results
 

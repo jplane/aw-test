@@ -130,9 +130,10 @@ uv run --project src/factory --locked python src/factory/dashboard/server.py
 
 Preview uses the same ASGI runtime, binds only to loopback and disables all
 Azure integrations even with ambient cloud settings. `--port` selects its exact
-loopback port. Use the tenant-authenticated hosted dashboard for **Observe**
-and the cloud app to generate requests. Observe displays request
-rate, 5xx error rate, p50/p95 latency, recent request traces, and correlated logs.
+loopback port. Use the tenant-authenticated hosted dashboard for application
+health and the cloud app to generate requests. The dashboard rail displays
+request rate, 5xx error rate and p95 latency; follow its Azure links to inspect
+traces and logs.
 Readiness/liveness probes are excluded from HTTP telemetry. An explicit
 readiness-failure warning is still exported without its exception details.
 Authentication, ownership checks, CORS,

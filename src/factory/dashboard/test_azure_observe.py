@@ -127,6 +127,28 @@ class AzureObserveTests(unittest.TestCase):
         )
         self.assertEqual(result["sources"]["logs"]["data"], [])
 
+    def test_metrics_only_skips_logs_and_traces_and_has_separate_cache(self):
+        client = self.client()
+        with patch.object(
+            client, "_query", side_effect=lambda name, *args: fixture(name)
+        ) as query:
+            result = client.read(metrics_only=True)
+            self.assertEqual(list(result["sources"]), ["metrics"])
+            client.read(metrics_only=True)
+            self.assertEqual(query.call_count, 1)
+            client.read()
+            self.assertEqual(
+                [call.args[0] for call in query.call_args_list],
+                ["metrics", "traces", "metrics", "logs"],
+            )
+
+    def test_expired_budget_does_not_acquire_credentials(self):
+        client = self.client()
+        with patch("azure_observe.time.monotonic", return_value=10):
+            with self.assertRaises(TimeoutError):
+                client._query("metrics", "query", 10, time.time())
+        client.credential.get_token.assert_not_called()
+
     def test_partial_or_malformed_native_payloads_are_rejected(self):
         value = fixture("traces")
         value["error"] = {"code": "PartialError"}
