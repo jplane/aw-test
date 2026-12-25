@@ -369,6 +369,12 @@ def _parse_usage_archive(archive):
             ]
             if len({name for name, _ in normalized}) != len(normalized):
                 return None
+            if any(
+                name.rsplit("/", 1)[-1] == "token_usage.jsonl"
+                and len({"agent", "detection", "evals"} & set(name.split("/")[:-1])) > 1
+                for name, _ in normalized
+            ):
+                return None
             expanded = 0
 
             def read_records(name, info):
@@ -516,32 +522,30 @@ def _parse_usage_archive(archive):
                         and any(item[3] is not None for item in reported_credits)
                     ):
                         running = 0
-                        for _, _, record, cumulative in sorted(
-                            reported_credits,
-                            key=lambda item: (
-                                item[0] is None,
-                                item[0] if item[0] is not None else 0,
-                                item[1],
+                        for count, (_, _, record, cumulative) in enumerate(
+                            sorted(
+                                reported_credits,
+                                key=lambda item: (
+                                    item[0] is None,
+                                    item[0] if item[0] is not None else 0,
+                                    item[1],
+                                ),
                             ),
+                            1,
                         ):
-                            running = (
-                                cumulative
-                                if cumulative is not None
-                                else running + record["aic"]
-                            )
-                        selected_aic_value = _usage_number(selected_aic)
-                        running_value = _usage_number(running)
-                        if (
-                            selected_aic_value is None
-                            or running_value is None
-                            or not math.isclose(
-                                selected_aic_value,
-                                running_value,
-                                rel_tol=1e-6,
-                                abs_tol=(len(reported_credits) + 1) * 0.0000005 + 1e-12,
-                            )
-                        ):
-                            complete["aic"] = False
+                            running += record["aic"]
+                            running_value = _usage_number(running)
+                            if running_value is None or (
+                                cumulative is not None
+                                and not math.isclose(
+                                    running_value,
+                                    cumulative,
+                                    rel_tol=1e-6,
+                                    abs_tol=(count + 1) * 0.0000005 + 1e-12,
+                                )
+                            ):
+                                complete["aic"] = False
+                                break
                     for other_name, other_info in fallback:
                         if (other_name, other_info) in selected:
                             continue

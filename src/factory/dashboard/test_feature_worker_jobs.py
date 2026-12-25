@@ -272,8 +272,12 @@ class WorkerJobsTests(unittest.TestCase):
                 self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
 
     def test_usage_archive_checks_cumulative_credits_in_timestamp_order(self):
-        for last_total, complete in ((3, True), (2, False)):
-            with self.subTest(last_total=last_total):
+        for first_total, last_total, complete in (
+            (1, 3, True),
+            (1, 2, False),
+            (5, 3, False),
+        ):
+            with self.subTest(first_total=first_total, last_total=last_total):
                 archive = io.BytesIO()
                 with zipfile.ZipFile(archive, "w") as bundle:
                     bundle.writestr(
@@ -289,7 +293,7 @@ class WorkerJobsTests(unittest.TestCase):
                                 {
                                     "timestamp": "2026-01-01T00:00:00Z",
                                     "ai_credits_this_response": 1,
-                                    "ai_credits_total": 1,
+                                    "ai_credits_total": first_total,
                                 },
                             )
                         ),
@@ -297,6 +301,29 @@ class WorkerJobsTests(unittest.TestCase):
                 parsed = dashboard._parse_usage_archive(archive.getvalue())
                 self.assertEqual(parsed["aic"], 3)
                 self.assertEqual(parsed["_complete"]["aic"], complete)
+
+    def test_usage_archive_rejects_cross_producer_paths(self):
+        for name in (
+            "agent/detection/evals/token_usage.jsonl",
+            "usage/detection/agent/token_usage.jsonl",
+            "evals\\agent\\token_usage.jsonl",
+        ):
+            with self.subTest(name=name):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr(
+                        name,
+                        json.dumps(
+                            {
+                                "aic": 1,
+                                "input_tokens": 2,
+                                "output_tokens": 3,
+                                "cache_read_tokens": 4,
+                                "cache_write_tokens": 5,
+                            }
+                        ),
+                    )
+                self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
 
     def test_usage_archive_marks_missing_or_empty_optional_producers_partial(self):
         usage = json.dumps(
@@ -457,7 +484,12 @@ class WorkerJobsTests(unittest.TestCase):
                 }
             ]
         }
-        for case in ("missing agent", "conflicting summary", "conflicting cumulative"):
+        for case in (
+            "missing agent",
+            "conflicting summary",
+            "conflicting cumulative",
+            "conflicting intermediate cumulative",
+        ):
             with self.subTest(case=case):
                 archive = io.BytesIO()
                 with zipfile.ZipFile(archive, "w") as bundle:
@@ -473,6 +505,20 @@ class WorkerJobsTests(unittest.TestCase):
                         bundle.writestr(
                             "agent/token_usage.jsonl",
                             json.dumps({**complete_record, "ai_credits_total": 2}),
+                        )
+                    elif case == "conflicting intermediate cumulative":
+                        bundle.writestr(
+                            "agent/token_usage.jsonl",
+                            "\n".join(
+                                json.dumps(
+                                    {
+                                        **complete_record,
+                                        "aic": amount,
+                                        "ai_credits_total": total,
+                                    }
+                                )
+                                for amount, total in ((1, 5), (2, 3))
+                            ),
                         )
 
                 class UsageGitHub:
