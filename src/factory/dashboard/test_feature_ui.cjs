@@ -44,6 +44,16 @@ test("HUD labels partial usage and unknown measurements honestly", async () => {
   assert.match(elements["metric-ai-detail"].textContent, /Unknown.*Partial/);
 });
 
+test("HUD deduplicates action-required runs and reports unknown attention counts", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs = [
+    { id: 21, workflow_id: 2, name: "Mapped", status: "waiting" },
+  ];
+  snapshot.checks_limit_reached = true;
+  const { elements } = await setup(snapshot);
+  assert.match(elements["attention-count"].textContent, /Unknown/);
+});
+
 test("auto-refresh is off until selected and uses the selected interval", async () => {
   const { elements, intervals } = await setup();
   assert.equal(intervals.length, 0);

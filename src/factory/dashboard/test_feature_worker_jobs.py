@@ -112,6 +112,39 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertIsNone(parsed["input_tokens"])
         self.assertEqual(parsed["output_tokens"], 300)
 
+    def test_usage_archive_reads_per_response_credits_and_producer_fallbacks(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "usage/agent/agent_usage.json",
+                json.dumps({"aic": 3.0, "input_tokens": 1000}),
+            )
+            bundle.writestr(
+                "usage/detection/token_usage.jsonl",
+                json.dumps(
+                    {
+                        "ai_credits_this_response": 1.25,
+                        "input_tokens": 250,
+                        "output_tokens": 50,
+                    }
+                ),
+            )
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 4.25)
+        self.assertEqual(parsed["input_tokens"], 1250)
+        self.assertEqual(parsed["output_tokens"], 50)
+
+    def test_usage_archive_marks_missing_counters_incomplete(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "usage/agent/token_usage.jsonl",
+                json.dumps({"ai_credits": 1.0}),
+            )
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 1.0)
+        self.assertFalse(parsed["_complete"]["input_tokens"])
+
     def test_usage_archive_enforces_expanded_entry_budget(self):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:

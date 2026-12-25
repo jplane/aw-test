@@ -105,6 +105,19 @@ class SnapshotTests(unittest.TestCase):
         self.assertIn("aw-test-dev-logs", result["links"]["log_analytics"])
         self.assertIn("tenant-id", result["links"]["container_apps"])
 
+    def test_publication_metric_is_unknown_for_truncated_history(self):
+        result = dashboard.factory_metrics(
+            {
+                "issues": {"data": []},
+                "runs": {"data": {"workflow_runs": []}},
+                "publication_runs": {
+                    "data": {"workflow_runs": []},
+                    "truncated": True,
+                },
+            }
+        )
+        self.assertIsNone(result["deploys_24h"])
+
     def test_feature_receives_sanitized_snapshot_and_trigger_lookup(self):
         github = FakeGitHub("not-a-real-token")
         github.responses["/actions/workflows?per_page=100"]["workflows"][0][

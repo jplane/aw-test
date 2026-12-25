@@ -867,7 +867,7 @@ function renderStage(snapshot) {
         const usage = snapshot.ai_usage?.runs?.find((entry) => entry.run_id === run.id);
         if (usage) {
           const aic = usage.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown";
-          const tokensAvailable = usage.input_tokens != null || usage.output_tokens != null;
+          const tokensAvailable = usage.input_tokens != null && usage.output_tokens != null;
           const tokens = tokensAvailable
             ? formatTokenCount((usage.input_tokens || 0) + (usage.output_tokens || 0))
             : "tokens unknown";
@@ -955,10 +955,16 @@ function observedSignals(snapshot) {
 function renderSignals(snapshot, activeWorkerRuns, reviewPulls) {
   const { failures, failedChecks, waiting, incomplete } = observedSignals(snapshot);
   const count = failures.length + failedChecks.length;
-  const attentionCount = failures.length + failedChecks.length + waiting.length;
-  $("attention-count").textContent = attentionCount
-    ? `· ${attentionCount} open`
-    : "· 0 open";
+  const openRuns = new Map();
+  for (const run of [...failures, ...waiting]) {
+    if (run?.id != null) openRuns.set(String(run.id), run);
+  }
+  const attentionCount = openRuns.size + failedChecks.length;
+  $("attention-count").textContent = incomplete
+    ? "· Unknown"
+    : attentionCount
+      ? `· ${attentionCount} open`
+      : "· 0 open";
   $("summary-workers").textContent = activeWorkerRuns === null ? "Unknown" : `${activeWorkerRuns.length} active shown`;
   $("summary-review").textContent = reviewPulls === null ? "Unknown" : `${reviewPulls.length} shown`;
   $("summary-attention").textContent = `${count} failures${incomplete ? " · incomplete" : " observed"}`;
@@ -1015,9 +1021,17 @@ function renderWorkerTimeline(snapshot) {
       heading.append(githubLink(`${observedRun?.display_title || `Worker run ${run.run_id}`} ↗`, `actions/runs/${run.run_id}`));
     } else heading.append(element("strong", "Worker run unavailable"));
     const usage = snapshot.ai_usage?.runs?.find((item) => item.run_id === run.run_id);
-    const costText = usage
-      ? ` · ${Number(usage.aic || 0).toFixed(1)} AIC · ${formatTokenCount((usage.input_tokens || 0) + (usage.output_tokens || 0))} tokens`
-      : "";
+    let costText = "";
+    if (usage) {
+      const aic = usage.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown";
+      const bothTokens = usage.input_tokens != null && usage.output_tokens != null;
+      const tokens = bothTokens
+        ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} tokens`
+        : "tokens unknown";
+      costText = ` · ${aic} · ${tokens}`;
+    } else if (snapshot.ai_usage?.available) {
+      costText = " · usage unknown";
+    }
     heading.append(element("span", `Attempt ${run.attempt || "unknown"}${costText}`, "hint"));
     row.append(heading);
     if (run.error) row.append(element("p", `Job data unavailable: ${run.error}`, "empty"));
@@ -1119,10 +1133,12 @@ function render(snapshot) {
     ? `${usage.incomplete ? "Partial " : ""}${Number(usage.aic).toFixed(1)} AIC`
     : "Unknown";
   if (usage.available) {
-    const tokensAvailable = usage.input_tokens != null || usage.output_tokens != null;
-    const tokens = (usage.input_tokens || 0) + (usage.output_tokens || 0);
+    const tokensAvailable = usage.input_tokens != null && usage.output_tokens != null;
+    const tokens = tokensAvailable
+      ? usage.input_tokens + usage.output_tokens
+      : null;
     const cache = usage.cache_read_tokens;
-    const cacheShare = tokensAvailable && tokens > 0 && cache != null
+    const cacheShare = tokens != null && tokens > 0 && cache != null
       ? Math.round(100 * cache / tokens) : null;
     const tokenText = tokensAvailable ? formatTokenCount(tokens) : "Unknown";
     $("metric-ai-detail").textContent = `${tokenText} tokens${cacheShare == null ? "" : ` · ${cacheShare}% cache read`}${usage.incomplete ? " · Partial" : ""}`;
@@ -1194,6 +1210,7 @@ async function refresh() {
     $("notice").textContent = snapshotFailure;
     $("summary-freshness").textContent = current ? `Stale · ${when(current.generated_at)}` : "Unavailable";
     $("summary-attention").textContent = "Unknown · refresh failed";
+    $("attention-count").textContent = "· Unknown";
     const panel = $("attention-summary");
     const focusTarget = stageFocusTarget(panel);
     panel.replaceChildren(element("p",

@@ -218,6 +218,13 @@ test("timeline bars use observed timestamps and ongoing jobs end at job check ti
   assert.match(timeline.textContent, /Running when checked/);
 });
 
+test("HUD responsive and dark surfaces remain readable", () => {
+  const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+  assert.equal(css.includes("min-width:701px") && css.includes("max-width:850px"), true);
+  assert.equal(css.includes(':root[data-theme="dark"] #worker-timeline'), true);
+  assert.equal(css.includes("flex-wrap:wrap"), true);
+});
+
 test("running indicator respects reduced motion", () => {
   const css = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
   assert.match(css, /prefers-reduced-motion:reduce[\s\S]*animation:none/);

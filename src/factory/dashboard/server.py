@@ -278,7 +278,9 @@ def _usage_number(value):
 def _usage_record(payload):
     if not isinstance(payload, dict):
         return None
-    ai_credits = payload.get("ai_credits")
+    ai_credits = payload.get("ai_credits_this_response")
+    if ai_credits is None:
+        ai_credits = payload.get("ai_credits")
     if ai_credits is None:
         ai_credits = payload.get("aic")
     result = {
@@ -307,6 +309,7 @@ def _parse_usage_archive(archive):
         "cache_read_tokens": None,
         "cache_write_tokens": None,
     }
+    complete = {key: True for key in totals}
     found = False
     try:
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
@@ -317,39 +320,56 @@ def _parse_usage_archive(archive):
                 and not name.endswith("/")
                 and (name.endswith(".json") or name.endswith(".jsonl"))
             ][:100]
-            canonical_names = [
-                name for name, _ in entries if name.endswith("token_usage.jsonl")
-            ]
-            names = canonical_names or [
-                name
-                for name, _ in entries
-                if name.endswith(("agent_usage.json", "agent_usage.jsonl"))
+            normalized = [
+                (name.replace("\\", "/").lstrip("./"), info) for name, info in entries
             ]
             expanded = 0
-            for name in names:
-                info = bundle.getinfo(name)
-                if (
-                    info.file_size > 512 * 1024
-                    or expanded + info.file_size > 1024 * 1024
-                ):
-                    return None
-                expanded += info.file_size
-                text = bundle.read(info).decode("utf-8")
-                records = (
-                    [json.loads(text)]
-                    if name.endswith(".json")
-                    else [
-                        json.loads(line) for line in text.splitlines() if line.strip()
+            for producer in ("agent", "detection", "evals"):
+                canonical = [
+                    (name, info)
+                    for name, info in normalized
+                    if f"/{producer}/" in f"/{name}"
+                    and name.endswith("token_usage.jsonl")
+                ]
+                if canonical:
+                    selected = canonical
+                else:
+                    selected = [
+                        (name, info)
+                        for name, info in normalized
+                        if (
+                            f"/{producer}/" in f"/{name}"
+                            or (producer == "agent" and "/" not in name)
+                        )
+                        and name.endswith(("agent_usage.json", "agent_usage.jsonl"))
                     ]
-                )
-                for payload in records:
-                    record = _usage_record(payload)
-                    if record is None:
-                        continue
-                    found = True
-                    for key, value in record.items():
-                        if value is not None:
-                            totals[key] = (totals[key] or 0.0) + value
+                for name, info in selected:
+                    if (
+                        info.file_size > 512 * 1024
+                        or expanded + info.file_size > 1024 * 1024
+                    ):
+                        return None
+                    expanded += info.file_size
+                    text = bundle.read(info).decode("utf-8")
+                    records = (
+                        [json.loads(text)]
+                        if name.endswith(".json")
+                        else [
+                            json.loads(line)
+                            for line in text.splitlines()
+                            if line.strip()
+                        ]
+                    )
+                    for payload in records:
+                        record = _usage_record(payload)
+                        if record is None:
+                            continue
+                        found = True
+                        for key, value in record.items():
+                            if value is None:
+                                complete[key] = False
+                            else:
+                                totals[key] = (totals[key] or 0.0) + value
     except (
         zipfile.BadZipFile,
         UnicodeDecodeError,
@@ -360,6 +380,7 @@ def _parse_usage_archive(archive):
         return None
     if not found:
         return None
+    totals["_complete"] = complete
     return totals
 
 
@@ -423,6 +444,7 @@ def gh_aw_usage(github, workflows, runs):
         "cache_read_tokens": None,
         "cache_write_tokens": None,
     }
+    counter_complete = {key: True for key in totals}
     workflow_totals = {}
     workflow_names = {
         workflow["id"]: workflow.get("name") or workflow.get("path")
@@ -485,31 +507,46 @@ def gh_aw_usage(github, workflows, runs):
         entry = {
             "run_id": run_id,
             "workflow": name,
-            "aic": round(usage["aic"], 3) if usage["aic"] is not None else None,
+            "aic": (
+                round(usage["aic"], 3)
+                if usage["aic"] is not None
+                and usage.get("_complete", {}).get("aic", True)
+                else None
+            ),
             "input_tokens": (
                 int(usage["input_tokens"])
                 if usage["input_tokens"] is not None
+                and usage.get("_complete", {}).get("input_tokens", True)
                 else None
             ),
             "output_tokens": (
                 int(usage["output_tokens"])
                 if usage["output_tokens"] is not None
+                and usage.get("_complete", {}).get("output_tokens", True)
                 else None
             ),
             "cache_read_tokens": (
                 int(usage["cache_read_tokens"])
                 if usage["cache_read_tokens"] is not None
+                and usage.get("_complete", {}).get("cache_read_tokens", True)
                 else None
             ),
             "cache_write_tokens": (
                 int(usage["cache_write_tokens"])
                 if usage["cache_write_tokens"] is not None
+                and usage.get("_complete", {}).get("cache_write_tokens", True)
                 else None
             ),
         }
         result["runs"].append(entry)
         for key, value in usage.items():
-            if value is not None:
+            if key == "_complete":
+                continue
+            if not usage["_complete"].get(key, True):
+                counter_complete[key] = False
+                totals[key] = None
+                workflow_totals[name][key] = None
+            elif value is not None and counter_complete[key]:
                 totals[key] = (totals[key] or 0.0) + value
                 workflow_totals[name][key] = (workflow_totals[name][key] or 0.0) + value
     if found_count:
@@ -544,7 +581,12 @@ def gh_aw_usage(github, workflows, runs):
             }
             for name, values in workflow_totals.items()
         ]
-    result["incomplete"] = not source_complete or capped or checked > found_count
+    result["incomplete"] = (
+        not source_complete
+        or capped
+        or checked > found_count
+        or not all(counter_complete.values())
+    )
     if eligible_count == 0:
         result["error"] = "No GH-AW runs were observed in the 24-hour window."
     elif found_count == 0:
@@ -666,6 +708,12 @@ def factory_metrics(snapshot):
     publication_runs = (
         publication_result.get("data") if isinstance(publication_result, dict) else None
     )
+    publication_complete = (
+        isinstance(publication_result, dict)
+        and publication_result.get("data") is not None
+        and not publication_result.get("error")
+        and not publication_result.get("truncated")
+    )
     if isinstance(publication_runs, dict):
         publication_runs = publication_runs.get("workflow_runs")
     ready = (
@@ -692,7 +740,7 @@ def factory_metrics(snapshot):
         else None
     )
     deploy_count = None
-    if isinstance(publication_runs, list):
+    if publication_complete and isinstance(publication_runs, list):
         now_time = datetime.now(UTC)
         deploy_count = 0
         for run in publication_runs:
