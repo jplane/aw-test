@@ -859,10 +859,11 @@ function renderStage(snapshot) {
           item.append(phases);
         } else if (projected?.error) {
           item.append(element("p", `Phase data unavailable: ${projected.error}`, "hint"));
-        } else if (projected?.truncated) {
-          item.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
-        } else {
+        } else if (!projected?.truncated) {
           item.append(element("p", "Phase data unavailable or omitted by the run limit.", "hint"));
+        }
+        if (projected?.truncated) {
+          item.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
         }
         const usage = snapshot.ai_usage?.runs?.find((entry) => entry.run_id === run.id);
         if (usage) {

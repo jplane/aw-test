@@ -175,6 +175,63 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertTrue(result["incomplete"])
         self.assertIn("Usage", result["error"] or "")
 
+    def test_usage_completeness_is_independent_per_workflow_and_run_order(self):
+        workflows = {
+            "workflows": [
+                {"id": 2, "name": "A", "path": "a.lock.yml"},
+                {"id": 3, "name": "B", "path": "b.lock.yml"},
+            ]
+        }
+        records = {
+            1: {"aic": 1, "output_tokens": 10},
+            2: {"aic": 2, "input_tokens": 200, "output_tokens": 20},
+            3: {"aic": 3, "input_tokens": 300, "output_tokens": 30},
+        }
+
+        class UsageGitHub:
+            def get(self, path):
+                run_id = int(path.split("/")[3])
+                return {
+                    "data": {
+                        "artifacts": [
+                            {"name": "usage", "archive_download_url": str(run_id)}
+                        ]
+                    }
+                }
+
+            def download_artifact(self, archive_url):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr(
+                        "agent_usage.json", json.dumps(records[int(archive_url)])
+                    )
+                return {"data": archive.getvalue()}
+
+        for order in [(1, 2, 3), (3, 2, 1)]:
+            with self.subTest(order=order):
+                runs = {
+                    "workflow_runs": [
+                        {
+                            "id": run_id,
+                            "workflow_id": 3 if run_id == 3 else 2,
+                            "created_at": (
+                                datetime.now(UTC) - timedelta(minutes=index)
+                            ).isoformat(),
+                        }
+                        for index, run_id in enumerate(order)
+                    ]
+                }
+                result = dashboard.gh_aw_usage(UsageGitHub(), workflows, runs)
+                by_workflow = {
+                    entry["workflow"]: entry for entry in result["by_workflow"]
+                }
+                self.assertIsNone(result["input_tokens"])
+                self.assertIsNone(by_workflow["A"]["input_tokens"])
+                self.assertEqual(by_workflow["B"]["input_tokens"], 300)
+                self.assertEqual(by_workflow["A"]["output_tokens"], 30)
+                self.assertEqual(by_workflow["B"]["output_tokens"], 30)
+                self.assertTrue(result["incomplete"])
+
     def test_budget_attempts_and_safe_projection(self):
         github = FakeGitHub()
         runs = {

@@ -446,6 +446,7 @@ def gh_aw_usage(github, workflows, runs):
     }
     counter_complete = {key: True for key in totals}
     workflow_totals = {}
+    workflow_complete = {}
     workflow_names = {
         workflow["id"]: workflow.get("name") or workflow.get("path")
         for workflow in workflow_items
@@ -504,6 +505,7 @@ def gh_aw_usage(github, workflows, runs):
                 "cache_read_tokens": None,
                 "cache_write_tokens": None,
             }
+            workflow_complete[name] = dict.fromkeys(totals, True)
         entry = {
             "run_id": run_id,
             "workflow": name,
@@ -545,10 +547,15 @@ def gh_aw_usage(github, workflows, runs):
             if not usage["_complete"].get(key, True):
                 counter_complete[key] = False
                 totals[key] = None
+                workflow_complete[name][key] = False
                 workflow_totals[name][key] = None
-            elif value is not None and counter_complete[key]:
-                totals[key] = (totals[key] or 0.0) + value
-                workflow_totals[name][key] = (workflow_totals[name][key] or 0.0) + value
+            elif value is not None:
+                if counter_complete[key]:
+                    totals[key] = (totals[key] or 0.0) + value
+                if workflow_complete[name][key]:
+                    workflow_totals[name][key] = (
+                        workflow_totals[name][key] or 0.0
+                    ) + value
     if found_count:
         result["available"] = True
         for key, value in totals.items():

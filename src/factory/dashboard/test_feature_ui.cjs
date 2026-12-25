@@ -83,6 +83,25 @@ test("Find lists issues and Build lists Factory Coding Worker runs", async () =>
     /actions\/runs\/11/);
 });
 
+test("Build marks nonempty truncated phase lists as incomplete", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].run_attempt = 1;
+  snapshot.worker_jobs = {
+    runs: [{
+      run_id: 11, attempt: 1, truncated: true,
+      jobs: [{ name: "Agent", status: "in_progress" }],
+    }],
+  };
+  const { elements, stages } = await setup(snapshot);
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /Agent/);
+  assert.match(elements["issue-flows"].textContent, /Phase data incomplete; job list was truncated/);
+  snapshot.worker_jobs.runs[0].truncated = false;
+  await elements.refresh.click();
+  assert.match(elements["issue-flows"].textContent, /Agent/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Phase data incomplete/);
+});
+
 test("refresh shows pending state and suppresses a simultaneous request", async () => {
   const snapshot = fixture();
   const { elements, setFetch } = await setup(snapshot);
