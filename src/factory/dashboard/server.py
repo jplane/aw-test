@@ -9,6 +9,7 @@ import math
 import os
 import re
 import subprocess
+import time
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
+from http_reads import DeadlineHTTPSHandler, read_body, read_bytes, remaining
 from release_registry import SHA, fetch_release
 
 ROOT = Path(__file__).resolve().parent
@@ -36,6 +38,7 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
+USAGE_READ_SECONDS = 8
 
 
 def now():
@@ -54,7 +57,7 @@ class GitHub:
         self.cache = {}
         self.usage_cache = {}
 
-    def get(self, path):
+    def get(self, path, *, deadline=None):
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "factory-dashboard",
@@ -67,8 +70,19 @@ class GitHub:
             headers["If-None-Match"] = cached["etag"]
         request = Request(API + path, headers=headers, method="GET")
         try:
-            with self.opener.open(request, timeout=15) as response:
-                data = json.load(response)
+            opener = (
+                self.opener
+                if deadline is None
+                else build_opener(NoRedirect(), DeadlineHTTPSHandler(deadline))
+            )
+            with opener.open(
+                request, timeout=15 if deadline is None else remaining(deadline)
+            ) as response:
+                data = (
+                    json.load(response)
+                    if deadline is None
+                    else json.loads(read_body(response, deadline))
+                )
                 result = {
                     "data": data,
                     "checked_at": now(),
@@ -93,7 +107,7 @@ class GitHub:
                 "error": "Could not read GitHub data.",
             }
 
-    def download_artifact(self, archive_url):
+    def download_artifact(self, archive_url, *, deadline=None):
         if not isinstance(archive_url, str):
             return {"data": None, "error": "Artifact URL unavailable."}
         try:
@@ -111,8 +125,19 @@ class GitHub:
             headers["Authorization"] = f"Bearer {self.token}"
         request = Request(archive_url, headers=headers, method="GET")
         try:
-            with self.opener.open(request, timeout=15) as response:
-                data = response.read(1024 * 1024 + 1)
+            opener = (
+                self.opener
+                if deadline is None
+                else build_opener(NoRedirect(), DeadlineHTTPSHandler(deadline))
+            )
+            with opener.open(
+                request, timeout=15 if deadline is None else remaining(deadline)
+            ) as response:
+                data = (
+                    response.read(1024 * 1024 + 1)
+                    if deadline is None
+                    else read_bytes(response, deadline)
+                )
         except HTTPError as error:
             if error.code != 302:
                 return {"data": None, "error": f"GitHub returned HTTP {error.code}."}
@@ -130,11 +155,20 @@ class GitHub:
                     "error": "Artifact redirect is not GitHub-hosted.",
                 }
             try:
-                with build_opener().open(
+                redirect_opener = (
+                    build_opener()
+                    if deadline is None
+                    else build_opener(NoRedirect(), DeadlineHTTPSHandler(deadline))
+                )
+                with redirect_opener.open(
                     Request(location, headers={"User-Agent": "factory-dashboard"}),
-                    timeout=15,
+                    timeout=15 if deadline is None else remaining(deadline),
                 ) as response:
-                    data = response.read(1024 * 1024 + 1)
+                    data = (
+                        response.read(1024 * 1024 + 1)
+                        if deadline is None
+                        else read_bytes(response, deadline)
+                    )
             except (HTTPError, URLError, TimeoutError, OSError, ValueError):
                 return {"data": None, "error": "Could not download usage artifact."}
         except (URLError, TimeoutError, OSError, ValueError):
@@ -265,7 +299,10 @@ def _usage_number(value):
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return value if math.isfinite(value) and value >= 0 else None
+        try:
+            return value if math.isfinite(value) and value >= 0 else None
+        except OverflowError:
+            return None
     if isinstance(value, str):
         try:
             parsed = float(value)
@@ -329,20 +366,44 @@ def _parse_usage_archive(archive):
                     (name, info)
                     for name, info in normalized
                     if f"/{producer}/" in f"/{name}"
-                    and name.endswith("token_usage.jsonl")
+                    and name.rsplit("/", 1)[-1] == "token_usage.jsonl"
                 ]
-                if canonical:
+                fallback_names = {
+                    "agent": ("agent_usage.json", "agent_usage.jsonl"),
+                    "detection": ("detection_usage.jsonl",),
+                    "evals": ("evals_token_usage.jsonl",),
+                }[producer]
+                fallback = [
+                    (name, info)
+                    for name, info in normalized
+                    if name.rsplit("/", 1)[-1] in fallback_names
+                    and all(
+                        part not in ("agent", "detection", "evals") or part == producer
+                        for part in name.split("/")[:-1]
+                    )
+                ]
+                if (
+                    producer == "detection"
+                    and canonical
+                    and not any(info.file_size for _, info in canonical)
+                    and fallback
+                ):
+                    selected = fallback
+                elif canonical:
                     selected = canonical
                 else:
+                    summaries = {name for name, _ in fallback if name.endswith(".json")}
                     selected = [
                         (name, info)
-                        for name, info in normalized
-                        if (
-                            f"/{producer}/" in f"/{name}"
-                            or (producer == "agent" and "/" not in name)
-                        )
-                        and name.endswith(("agent_usage.json", "agent_usage.jsonl"))
+                        for name, info in fallback
+                        if not (name.endswith(".jsonl") and name[:-1] in summaries)
                     ]
+                if (
+                    producer == "agent"
+                    and canonical
+                    and not any(info.file_size for _, info in canonical)
+                ):
+                    complete = dict.fromkeys(totals, False)
                 for name, info in selected:
                     if (
                         info.file_size > 512 * 1024
@@ -363,13 +424,19 @@ def _parse_usage_archive(archive):
                     for payload in records:
                         record = _usage_record(payload)
                         if record is None:
+                            complete = dict.fromkeys(totals, False)
                             continue
                         found = True
                         for key, value in record.items():
                             if value is None:
                                 complete[key] = False
                             else:
-                                totals[key] = (totals[key] or 0.0) + value
+                                total = (totals[key] or 0.0) + value
+                                if math.isfinite(total):
+                                    totals[key] = total
+                                else:
+                                    complete[key] = False
+                                    totals[key] = None
     except (
         zipfile.BadZipFile,
         UnicodeDecodeError,
@@ -454,13 +521,18 @@ def gh_aw_usage(github, workflows, runs):
     }
     eligible_count = len(eligible)
     capped = eligible_count > 20
+    deadline = time.monotonic() + USAGE_READ_SECONDS
+    budget_exhausted = False
     for run in eligible[:20]:
+        if time.monotonic() >= deadline:
+            budget_exhausted = True
+            break
         run_id = run.get("id")
         if type(run_id) is not int:
             continue
         checked += 1
         artifact_path = f"/actions/runs/{run_id}/artifacts?per_page=100"
-        artifacts = github.get(artifact_path)
+        artifacts = github.get(artifact_path, deadline=deadline)
         payload = artifacts.get("data")
         if artifacts.get("error") or artifacts.get("truncated"):
             continue
@@ -486,7 +558,10 @@ def gh_aw_usage(github, workflows, runs):
         )
         usage = cache.get(cache_key) if isinstance(cache, dict) else None
         if usage is None:
-            archive = github.download_artifact(archive_url)
+            if time.monotonic() >= deadline:
+                budget_exhausted = True
+                break
+            archive = github.download_artifact(archive_url, deadline=deadline)
             if not isinstance(archive.get("data"), bytes):
                 continue
             usage = _parse_usage_archive(archive["data"])
@@ -551,11 +626,19 @@ def gh_aw_usage(github, workflows, runs):
                 workflow_totals[name][key] = None
             elif value is not None:
                 if counter_complete[key]:
-                    totals[key] = (totals[key] or 0.0) + value
+                    total = (totals[key] or 0.0) + value
+                    if math.isfinite(total):
+                        totals[key] = total
+                    else:
+                        totals[key] = None
+                        counter_complete[key] = False
                 if workflow_complete[name][key]:
-                    workflow_totals[name][key] = (
-                        workflow_totals[name][key] or 0.0
-                    ) + value
+                    total = (workflow_totals[name][key] or 0.0) + value
+                    if math.isfinite(total):
+                        workflow_totals[name][key] = total
+                    else:
+                        workflow_totals[name][key] = None
+                        workflow_complete[name][key] = False
     if found_count:
         result["available"] = True
         for key, value in totals.items():
@@ -591,6 +674,7 @@ def gh_aw_usage(github, workflows, runs):
     result["incomplete"] = (
         not source_complete
         or capped
+        or budget_exhausted
         or checked > found_count
         or not all(counter_complete.values())
     )

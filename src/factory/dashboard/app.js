@@ -441,7 +441,7 @@ function addRunRow(parent, run, snapshot) {
   for (const job of projected?.jobs || []) {
     const state = job.status === "completed" ? (job.conclusion || "unknown") : (job.status || "unknown");
     const kind = job.status === "in_progress" ? "running" : statusKind(job.conclusion || job.status);
-    const phase = element("span", job.name || "Unnamed phase", `stage-phase ${kind}`);
+    const phase = element("span", `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`, `stage-phase ${kind}`);
     phase.title = state.replaceAll("_", " ");
     phase.setAttribute("aria-label", `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`);
     phases.append(phase);
@@ -794,9 +794,11 @@ function render(snapshot) {
   $("metric-ready").textContent = metrics.ready == null ? "Unknown" : `${metrics.ready} ready`;
   $("metric-ready-detail").textContent = metrics.ready == null
     ? "Source unavailable" : `${metrics.ready === 1 ? "Issue" : "Issues"} in fetched page${snapshot.issues?.truncated || snapshot.issues?.error ? " · incomplete" : ""}`;
-  $("metric-active").textContent = metrics.active_runs == null ? "Unknown" : `${metrics.active_runs} runs`;
-  $("metric-active-detail").textContent = metrics.active_runs == null
-    ? "Source unavailable" : `Active workflows in fetched page${snapshot.runs?.truncated || snapshot.runs?.error ? " · incomplete" : ""}`;
+  const activeRuns = runs?.filter((run) =>
+    ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status)).length;
+  $("metric-active").textContent = activeRuns == null ? "Unknown" : `${activeRuns} runs`;
+  $("metric-active-detail").textContent = activeRuns == null
+    ? "Source unavailable" : `Active workflows in loaded pages${snapshot.runs?.truncated || snapshot.runs?.error ? " · incomplete" : ""}`;
   $("metric-deploys").textContent = metrics.deploys_24h == null ? "Unknown" : `${metrics.deploys_24h} publication${metrics.deploys_24h === 1 ? "" : "s"}`;
   $("metric-deploys-detail").textContent = metrics.deploys_24h == null
     ? "Publication history unavailable" : "Successful main runs";
@@ -813,11 +815,8 @@ function render(snapshot) {
     const tokens = tokensAvailable
       ? usage.input_tokens + usage.output_tokens
       : null;
-    const cache = usage.cache_read_tokens;
-    const cacheShare = tokens != null && tokens > 0 && cache != null
-      ? Math.round(100 * cache / tokens) : null;
     const tokenText = tokensAvailable ? formatTokenCount(tokens) : "Unknown";
-    $("metric-ai-detail").textContent = `${tokenText} tokens${cacheShare == null ? "" : ` · ${cacheShare}% cache read`}${usage.incomplete ? " · Partial" : ""}`;
+    $("metric-ai-detail").textContent = `${tokenText} tokens${usage.incomplete ? " · Partial" : ""}`;
   } else {
     $("metric-ai-detail").textContent = usage.error || "Usage artifacts unavailable";
   }

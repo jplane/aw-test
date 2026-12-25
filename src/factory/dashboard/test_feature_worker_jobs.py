@@ -5,6 +5,8 @@ import unittest
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 spec = importlib.util.spec_from_file_location(
     "dashboard_jobs", Path(__file__).with_name("server.py")
@@ -21,7 +23,7 @@ class FakeGitHub:
     def __init__(self):
         self.paths = []
 
-    def get(self, path):
+    def get(self, path, *, deadline=None):
         self.paths.append(path)
         if path.startswith("/actions/runs/3/"):
             return {"data": None, "error": "Unavailable"}
@@ -112,6 +114,49 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertIsNone(parsed["input_tokens"])
         self.assertEqual(parsed["output_tokens"], 300)
 
+    def test_usage_archive_handles_overflow_and_invalid_records_as_incomplete(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "agent/token_usage.jsonl",
+                "\n".join(
+                    [
+                        json.dumps({"aic": 1, "output_tokens": 2}),
+                        json.dumps({"aic": 10**400}),
+                    ]
+                ),
+            )
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 1)
+        self.assertFalse(any(parsed["_complete"].values()))
+        self.assertIsNone(dashboard._usage_number(10**400))
+
+    def test_usage_archive_uses_detection_fallback_and_deduplicates_agent_summary(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("usage/agent_usage.json", json.dumps({"aic": 2}))
+            bundle.writestr("usage/agent_usage.jsonl", json.dumps({"aic": 2}))
+            bundle.writestr("usage/detection/token_usage.jsonl", "")
+            bundle.writestr("usage/detection_usage.jsonl", json.dumps({"aic": 3}))
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 5)
+
+    def test_usage_archive_keeps_nonempty_detection_canonical_precedence(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("detection/token_usage.jsonl", json.dumps({"aic": 3}))
+            bundle.writestr("detection_usage.jsonl", json.dumps({"aic": 5}))
+        self.assertEqual(dashboard._parse_usage_archive(archive.getvalue())["aic"], 3)
+
+    def test_empty_authoritative_agent_log_does_not_claim_complete_fallback(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("agent/token_usage.jsonl", "")
+            bundle.writestr("agent_usage.json", json.dumps({"aic": 5}))
+            bundle.writestr("detection_usage.jsonl", json.dumps({"aic": 1}))
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertFalse(parsed["_complete"]["aic"])
+
     def test_usage_archive_reads_per_response_credits_and_producer_fallbacks(self):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as bundle:
@@ -156,7 +201,7 @@ class WorkerJobsTests(unittest.TestCase):
 
     def test_usage_projection_marks_missing_artifacts_incomplete(self):
         class UsageGitHub(FakeGitHub):
-            def download_artifact(self, archive_url):
+            def download_artifact(self, archive_url, *, deadline=None):
                 return {"data": None, "error": "Unavailable"}
 
         github = UsageGitHub()
@@ -189,7 +234,7 @@ class WorkerJobsTests(unittest.TestCase):
         }
 
         class UsageGitHub:
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 run_id = int(path.split("/")[3])
                 return {
                     "data": {
@@ -199,7 +244,7 @@ class WorkerJobsTests(unittest.TestCase):
                     }
                 }
 
-            def download_artifact(self, archive_url):
+            def download_artifact(self, archive_url, *, deadline=None):
                 archive = io.BytesIO()
                 with zipfile.ZipFile(archive, "w") as bundle:
                     bundle.writestr(
@@ -231,6 +276,139 @@ class WorkerJobsTests(unittest.TestCase):
                 self.assertEqual(by_workflow["A"]["output_tokens"], 30)
                 self.assertEqual(by_workflow["B"]["output_tokens"], 30)
                 self.assertTrue(result["incomplete"])
+
+    def test_usage_deadline_is_shared_and_unfinished_runs_are_partial(self):
+        clock = [0]
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "agent_usage.json",
+                json.dumps(
+                    {
+                        "aic": 1,
+                        "input_tokens": 2,
+                        "output_tokens": 3,
+                        "cache_read_tokens": 4,
+                        "cache_write_tokens": 5,
+                    }
+                ),
+            )
+
+        class UsageGitHub:
+            def get(self, path, *, deadline):
+                self.deadlines.append(deadline)
+                return {
+                    "data": {
+                        "artifacts": [{"name": "usage", "archive_download_url": "url"}]
+                    }
+                }
+
+            def download_artifact(self, url, *, deadline):
+                self.deadlines.append(deadline)
+                clock[0] = deadline
+                return {"data": archive.getvalue()}
+
+            def __init__(self):
+                self.deadlines = []
+
+        github = UsageGitHub()
+        runs = {
+            "workflow_runs": [
+                {
+                    "id": run_id,
+                    "workflow_id": 2,
+                    "created_at": datetime.now(UTC).isoformat(),
+                }
+                for run_id in (1, 2)
+            ]
+        }
+        with patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]):
+            result = dashboard.gh_aw_usage(github, WORKFLOWS, runs)
+        self.assertEqual(github.deadlines, [dashboard.USAGE_READ_SECONDS] * 2)
+        self.assertEqual(result["aic"], 1)
+        self.assertTrue(result["incomplete"])
+        self.assertEqual(len(result["runs"]), 1)
+
+    def test_artifact_redirect_uses_remaining_budget_without_forwarding_credentials(
+        self,
+    ):
+        github = dashboard.GitHub("not-a-real-token")
+        clock = [0]
+        first = MagicMock()
+        second = MagicMock()
+
+        def redirect(*args, **kwargs):
+            clock[0] = 2
+            raise HTTPError(
+                "https://api.github.com/artifact",
+                302,
+                "redirect",
+                {"Location": "https://example.blob.core.windows.net/artifact"},
+                None,
+            )
+
+        first.open.side_effect = redirect
+        response = second.open.return_value.__enter__.return_value
+        response.read1.side_effect = [b"archive", b""]
+        with (
+            patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(dashboard, "build_opener", side_effect=[first, second]),
+        ):
+            result = github.download_artifact(
+                "https://api.github.com/artifact", deadline=8
+            )
+        self.assertEqual(result["data"], b"archive")
+        self.assertEqual(first.open.call_args.kwargs["timeout"], 8)
+        self.assertEqual(second.open.call_args.kwargs["timeout"], 6)
+        request = second.open.call_args.args[0]
+        self.assertFalse(request.has_header("Authorization"))
+
+    def test_artifact_listing_slow_body_cannot_exceed_absolute_deadline(self):
+        github = dashboard.GitHub("not-a-real-token")
+        clock = [0]
+        opener = MagicMock()
+        response = opener.open.return_value.__enter__.return_value
+
+        def slow_chunk(size):
+            clock[0] += 1
+            return b" "
+
+        response.read1.side_effect = slow_chunk
+        with (
+            patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(dashboard, "build_opener", return_value=opener),
+        ):
+            result = github.get("/actions/runs/1/artifacts", deadline=3)
+        self.assertIsNone(result["data"])
+        self.assertIn("error", result)
+        self.assertEqual(response.read1.call_count, 3)
+
+    def test_artifact_redirect_does_not_start_after_deadline(self):
+        github = dashboard.GitHub("not-a-real-token")
+        clock = [0]
+        first = MagicMock()
+        second = MagicMock()
+
+        def redirect(*args, **kwargs):
+            clock[0] = 8
+            raise HTTPError(
+                "https://api.github.com/artifact",
+                302,
+                "redirect",
+                {"Location": "https://example.blob.core.windows.net/artifact"},
+                None,
+            )
+
+        first.open.side_effect = redirect
+        with (
+            patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(dashboard, "build_opener", side_effect=[first, second]),
+        ):
+            result = github.download_artifact(
+                "https://api.github.com/artifact", deadline=8
+            )
+        self.assertIsNone(result["data"])
+        second.open.assert_not_called()
 
     def test_budget_attempts_and_safe_projection(self):
         github = FakeGitHub()

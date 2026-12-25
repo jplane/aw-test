@@ -44,6 +44,15 @@ test("HUD labels partial usage and unknown measurements honestly", async () => {
   assert.match(elements["metric-ai-detail"].textContent, /Unknown.*Partial/);
 });
 
+test("usage does not calculate an unsupported cache percentage", async () => {
+  const snapshot = fixture();
+  snapshot.ai_usage = { available: true, incomplete: false, aic: 1,
+    input_tokens: 10, output_tokens: 5, cache_read_tokens: 100 };
+  const { elements } = await setup(snapshot);
+  assert.match(elements["metric-ai-detail"].textContent, /15 tokens/);
+  assert.doesNotMatch(elements["metric-ai-detail"].textContent, /%|cache read/);
+});
+
 test("queue and active counts disclose truncated source pages", async () => {
   const snapshot = fixture();
   snapshot.factory_metrics = { ready: 1, active_runs: 1 };
@@ -105,7 +114,7 @@ test("Build marks nonempty truncated phase lists as incomplete", async () => {
   stages[2].click();
   assert.match(elements["issue-flows"].textContent, /Agent/);
   assert.equal([...elements["issue-flows"].querySelectorAll("span")]
-    .find((span) => span.textContent === "Agent").getAttribute("aria-label"), "Agent: in progress");
+    .find((span) => span.textContent === "Agent: in progress").getAttribute("aria-label"), "Agent: in progress");
   assert.match(elements["issue-flows"].textContent, /Phase data incomplete; job list was truncated/);
   snapshot.worker_jobs.runs[0].truncated = false;
   await elements.refresh.click();

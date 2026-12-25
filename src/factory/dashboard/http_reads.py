@@ -3,7 +3,7 @@
 import time
 from http.client import HTTPConnection, HTTPSConnection
 from io import BufferedReader, RawIOBase
-from urllib.request import HTTPHandler
+from urllib.request import HTTPHandler, HTTPSHandler
 
 MAX_BYTES = 1024 * 1024
 
@@ -86,7 +86,22 @@ class DeadlineHTTPHandler(HTTPHandler):
         )
 
 
-def read_body(response, deadline):
+class DeadlineHTTPSHandler(HTTPSHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self.deadline = deadline
+
+    def https_open(self, request):
+        return self.do_open(
+            lambda host, **kwargs: DeadlineHTTPSConnection(
+                host, deadline=self.deadline, **kwargs
+            ),
+            request,
+            context=self._context,
+        )
+
+
+def read_bytes(response, deadline):
     content = bytearray()
     while True:
         remaining(deadline)
@@ -97,4 +112,8 @@ def read_body(response, deadline):
         if len(content) > MAX_BYTES:
             raise ValueError("HTTP response exceeds read budget.")
     remaining(deadline)
-    return content.decode("utf-8")
+    return bytes(content)
+
+
+def read_body(response, deadline):
+    return read_bytes(response, deadline).decode("utf-8")

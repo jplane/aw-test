@@ -61,7 +61,8 @@ are not deleted by the code cleanup.
 - Each Actions or GH-AW run row shows the run title, elapsed state and inline
   job phases when observed. Per-run AIC and token totals appear when GH-AW usage
   artifacts are available. Missing or truncated phase and usage data remains
-  explicitly unknown or incomplete.
+  explicitly unknown or incomplete. Usage artifact listing and downloads share
+  an eight-second read budget per snapshot; unfinished usage is partial.
 - The header retains manual and timed GitHub refresh plus relay status, and
   offers persisted light/dark themes. Light is the first-visit default.
 - The attention queue summarizes observed data, not a complete health or

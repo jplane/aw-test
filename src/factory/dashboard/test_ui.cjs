@@ -173,7 +173,7 @@ test("run columns load the next GitHub page on demand", async () => {
     ok: true,
     json: async () => ({
       data: { workflow_runs: [{
-        id: 21, workflow_id: 1, name: "Older Research", status: "completed", conclusion: "success",
+        id: 21, workflow_id: 1, name: "Older Research", status: "queued",
       }] },
       page: 2,
       truncated: false,
@@ -181,6 +181,8 @@ test("run columns load the next GitHub page on demand", async () => {
   });
   await request;
   assert.match(elements["issue-flows"].textContent, /Older Research/);
+  assert.equal(elements["metric-active"].textContent, "2 runs");
+  assert.doesNotMatch(elements["metric-active-detail"].textContent, /incomplete/);
   assert.match(elements.provenance.textContent, /2 loaded/);
   assert.equal([...elements["issue-flows"].querySelectorAll("button")]
     .some((button) => button.className === "load-more"), false);
