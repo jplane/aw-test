@@ -149,3 +149,19 @@ test("run usage is shown only for the matching attempt", async () => {
   await elements.refresh.click();
   assert.match(elements["issue-flows"].textContent, /AIC unknown/);
 });
+
+test("Learn matches usage to an observed attempt and not an unknown or different attempt", async () => {
+  for (const [attempt, expected] of [[1, /3\.0 AIC.*15 tokens/], [2, /AIC unknown.*Tokens unknown/], [null, /AIC unknown.*Tokens unknown/]]) {
+    const snapshot = fixture();
+    snapshot.ai_usage = { runs: [{ run_id: 25, attempt: 1, aic: 3, input_tokens: 10, output_tokens: 5 }] };
+    const { elements, stages, setFetch } = await setup(snapshot);
+    setFetch(async () => ({ ok: true, json: async () => ({
+      checked_at: new Date().toISOString(), issues: [], incomplete: false,
+      runs: [{ id: 25, run_attempt: attempt, status: "completed", conclusion: "success" }],
+      collection: { state: "unknown" },
+    }) }));
+    stages[6].click();
+    await new Promise(setImmediate);
+    assert.match(elements["issue-flows"].textContent, expected);
+  }
+});

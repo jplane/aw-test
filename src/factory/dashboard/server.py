@@ -497,14 +497,32 @@ def gh_aw_usage(github, workflows, runs):
     if not hasattr(github, "download_artifact"):
         result["error"] = "Usage artifact reads are unavailable."
         return result
+    workflows_result = (
+        workflows if isinstance(workflows, dict) and "data" in workflows else None
+    )
+    workflows_data = (
+        workflows_result.get("data") if workflows_result is not None else workflows
+    )
+    workflow_items = (
+        workflows_data.get("workflows") if isinstance(workflows_data, dict) else None
+    )
+    if not isinstance(workflow_items, list):
+        result["error"] = "GH-AW workflow mapping is unavailable."
+        return result
+    workflow_incomplete = bool(
+        workflows_result
+        and (workflows_result.get("error") or workflows_result.get("truncated"))
+    )
     runs_result = runs if isinstance(runs, dict) and "data" in runs else None
     runs_error = runs_result.get("error") if runs_result else None
     runs_truncated = bool(runs_result and runs_result.get("truncated"))
     runs_data = runs_result.get("data") if runs_result else runs
     source_complete = (
-        not runs_error and not runs_truncated and isinstance(runs_data, dict)
+        not workflow_incomplete
+        and not runs_error
+        and not runs_truncated
+        and isinstance(runs_data, dict)
     )
-    workflow_items = (workflows or {}).get("workflows", [])
     gh_aw_ids = {
         workflow["id"]
         for workflow in workflow_items
@@ -740,6 +758,8 @@ def gh_aw_usage(github, workflows, runs):
         result["error"] = "GH-AW run history is unavailable."
     elif eligible_count == 0 and ambiguous_runs:
         result["error"] = "Usage could not be attributed to an observed run attempt."
+    elif eligible_count == 0 and workflow_incomplete:
+        result["error"] = "GH-AW workflow mapping is incomplete."
     elif eligible_count == 0:
         result["error"] = "No GH-AW runs were observed in the 24-hour window."
     elif found_count == 0:
@@ -1095,7 +1115,7 @@ def snapshot(github):
     results["relay"] = {"enabled": False}
     results["ai_usage"] = gh_aw_usage(
         github,
-        results["workflows"].get("data"),
+        results["workflows"],
         results["runs"],
     )
     results["factory_metrics"] = factory_metrics(results)

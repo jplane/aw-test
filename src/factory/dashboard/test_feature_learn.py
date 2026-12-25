@@ -101,6 +101,35 @@ class LearnProjectionTests(unittest.TestCase):
         self.assertIsNone(result["runs"])
         self.assertTrue(result["incomplete"])
 
+    def test_learn_run_projection_preserves_only_valid_observed_attempts(self):
+        attempts = [1, 2, None, 0, -1, True, 1.0, "1", 9007199254740992]
+
+        class GitHub:
+            def get(self, path):
+                if path.startswith("/issues?"):
+                    return {"data": []}
+                if "/jobs?" in path:
+                    return {"data": None}
+                return {
+                    "data": {
+                        "workflow_runs": [
+                            {
+                                "id": index + 1,
+                                "head_branch": "main",
+                                "run_attempt": attempt,
+                            }
+                            for index, attempt in enumerate(attempts)
+                        ]
+                        + [{"id": 20, "head_branch": "main"}]
+                    }
+                }
+
+        runs = learn.read(GitHub())["runs"]
+        self.assertEqual(
+            [run["run_attempt"] for run in runs],
+            [1, 2, None, None, None, None, None, None, None, None],
+        )
+
     def test_collection_step_is_independent_of_run_conclusion(self):
         class GitHub:
             def get(self, path):

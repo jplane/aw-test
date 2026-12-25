@@ -105,7 +105,18 @@ def read(github):
         result["runs"] = None
     else:
         result["runs"] = [
-            {key: run.get(key) for key in ("id", "status", "conclusion", "created_at")}
+            {
+                **{
+                    key: run.get(key)
+                    for key in ("id", "status", "conclusion", "created_at")
+                },
+                "run_attempt": (
+                    run["run_attempt"]
+                    if type(run.get("run_attempt")) is int
+                    and 0 < run["run_attempt"] <= 9007199254740991
+                    else None
+                ),
+            }
             for run in run_data["workflow_runs"]
             if isinstance(run, dict)
             and type(run.get("id")) is int

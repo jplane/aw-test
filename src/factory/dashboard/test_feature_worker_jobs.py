@@ -273,6 +273,67 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertTrue(result["incomplete"])
         self.assertIn("Usage", result["error"] or "")
 
+    def test_usage_projection_handles_failed_and_truncated_workflow_mappings(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "agent_usage.json",
+                json.dumps(
+                    {
+                        "aic": 1,
+                        "input_tokens": 2,
+                        "output_tokens": 3,
+                        "cache_read_tokens": 4,
+                        "cache_write_tokens": 5,
+                    }
+                ),
+            )
+
+        class UsageGitHub:
+            def get(self, path, *, deadline):
+                return {
+                    "data": {
+                        "artifacts": [{"name": "usage", "archive_download_url": "url"}]
+                    }
+                }
+
+            def download_artifact(self, url, *, deadline):
+                return {"data": archive.getvalue()}
+
+        github = UsageGitHub()
+        runs = {
+            "data": {
+                "workflow_runs": [
+                    {
+                        "id": 1,
+                        "workflow_id": 2,
+                        "run_attempt": 1,
+                        "created_at": datetime.now(UTC).isoformat(),
+                    }
+                ]
+            }
+        }
+        failed = dashboard.gh_aw_usage(
+            github, {"data": None, "error": "HTTP 403"}, runs
+        )
+        self.assertFalse(failed["available"])
+        self.assertTrue(failed["incomplete"])
+        self.assertIn("workflow mapping is unavailable", failed["error"])
+        for metadata in ({"truncated": True}, {"error": "stale"}):
+            with self.subTest(metadata=metadata):
+                partial = dashboard.gh_aw_usage(
+                    github, {"data": WORKFLOWS, **metadata}, runs
+                )
+                self.assertTrue(partial["available"])
+                self.assertEqual(partial["aic"], 1)
+                self.assertTrue(partial["incomplete"])
+        missing = dashboard.gh_aw_usage(
+            github, {"data": {"workflows": []}, "truncated": True}, runs
+        )
+        self.assertFalse(missing["available"])
+        self.assertTrue(missing["incomplete"])
+        self.assertIn("workflow mapping is incomplete", missing["error"])
+
     def test_usage_projection_marks_over_budget_archive_as_partial(self):
         complete_archive = io.BytesIO()
         truncated_archive = io.BytesIO()
@@ -754,11 +815,19 @@ class WorkerJobsTests(unittest.TestCase):
                     "/pulls?state=open&per_page=100": [],
                 }
                 if path in responses:
-                    return {"data": responses[path], "truncated": False}
+                    return {
+                        "data": responses[path],
+                        "truncated": path == "/actions/workflows?per_page=100",
+                    }
                 return super().get(path)
 
         github = SnapshotGitHub()
-        result = dashboard.snapshot(github)
+        with patch.object(
+            dashboard, "gh_aw_usage", wraps=dashboard.gh_aw_usage
+        ) as usage:
+            result = dashboard.snapshot(github)
+        self.assertIs(usage.call_args.args[1], result["workflows"])
+        self.assertTrue(usage.call_args.args[1]["truncated"])
         self.assertEqual(github.paths, ["/actions/runs/4/attempts/3/jobs?per_page=100"])
         self.assertEqual(result["worker_jobs"]["runs"][0]["jobs"][0]["name"], "agent")
         self.assertNotIn("steps", result["worker_jobs"]["runs"][0]["jobs"][0])

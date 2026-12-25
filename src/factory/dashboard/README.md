@@ -64,6 +64,7 @@ are not deleted by the code cleanup.
   explicitly unknown or incomplete. Usage artifact listing and downloads share
   an eight-second read budget per snapshot; unfinished usage is partial.
   Ambiguous or over-budget usage archives are treated as unavailable.
+  Failed or truncated workflow mappings make usage unavailable or partial.
   The 24-hour window covers run starts; rerun and unknown-attempt usage is
   omitted and marked partial when it may fall within the window, because
   GitHub's artifact listing does not identify the producing attempt.
