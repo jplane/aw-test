@@ -857,10 +857,24 @@ function renderStage(snapshot) {
             phases.append(phase);
           }
           item.append(phases);
+        } else if (projected?.error) {
+          item.append(element("p", `Phase data unavailable: ${projected.error}`, "hint"));
+        } else if (projected?.truncated) {
+          item.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
+        } else {
+          item.append(element("p", "Phase data unavailable or omitted by the run limit.", "hint"));
         }
         const usage = snapshot.ai_usage?.runs?.find((entry) => entry.run_id === run.id);
-        if (usage) item.append(element("p",
-          `${Number(usage.aic || 0).toFixed(1)} AIC · ${formatTokenCount((usage.input_tokens || 0) + (usage.output_tokens || 0))} tokens`));
+        if (usage) {
+          const aic = usage.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown";
+          const tokensAvailable = usage.input_tokens != null || usage.output_tokens != null;
+          const tokens = tokensAvailable
+            ? formatTokenCount((usage.input_tokens || 0) + (usage.output_tokens || 0))
+            : "tokens unknown";
+          item.append(element("p", `${aic} · ${tokens}${tokensAvailable ? " tokens" : ""}`));
+        } else {
+          item.append(element("p", "Run usage unknown", "hint"));
+        }
         resourceList.append(item);
       }, "No active Factory Coding Worker runs found in the fetched page.", errorMessage);
     } else if (selectedStage === "deploy") {
@@ -941,6 +955,10 @@ function observedSignals(snapshot) {
 function renderSignals(snapshot, activeWorkerRuns, reviewPulls) {
   const { failures, failedChecks, waiting, incomplete } = observedSignals(snapshot);
   const count = failures.length + failedChecks.length;
+  const attentionCount = failures.length + failedChecks.length + waiting.length;
+  $("attention-count").textContent = attentionCount
+    ? `· ${attentionCount} open`
+    : "· 0 open";
   $("summary-workers").textContent = activeWorkerRuns === null ? "Unknown" : `${activeWorkerRuns.length} active shown`;
   $("summary-review").textContent = reviewPulls === null ? "Unknown" : `${reviewPulls.length} shown`;
   $("summary-attention").textContent = `${count} failures${incomplete ? " · incomplete" : " observed"}`;
@@ -1089,7 +1107,7 @@ function render(snapshot) {
   $("metric-active").textContent = metrics.active_runs == null ? "Unknown" : `${metrics.active_runs} runs`;
   $("metric-active-detail").textContent = metrics.active_runs == null
     ? "Source unavailable" : "Mapped active workflows";
-  $("metric-deploys").textContent = metrics.deploys_24h == null ? "Unknown" : `${metrics.deploys_24h} deploy${metrics.deploys_24h === 1 ? "" : "s"}`;
+  $("metric-deploys").textContent = metrics.deploys_24h == null ? "Unknown" : `${metrics.deploys_24h} publication${metrics.deploys_24h === 1 ? "" : "s"}`;
   $("metric-deploys-detail").textContent = metrics.deploys_24h == null
     ? "Publication history unavailable" : "Successful main runs";
   $("metric-cycle").textContent = metrics.cycle_median_minutes == null
@@ -1097,12 +1115,17 @@ function render(snapshot) {
   $("metric-cycle-detail").textContent = metrics.cycle_source === "unavailable"
     ? "Issue/merge evidence unavailable" : "Issue → merged PR";
   const usage = snapshot.ai_usage || {};
-  $("metric-ai").textContent = usage.available ? `${Number(usage.aic || 0).toFixed(1)} AIC` : "Unknown";
+  $("metric-ai").textContent = usage.available && usage.aic != null
+    ? `${usage.incomplete ? "Partial " : ""}${Number(usage.aic).toFixed(1)} AIC`
+    : "Unknown";
   if (usage.available) {
+    const tokensAvailable = usage.input_tokens != null || usage.output_tokens != null;
     const tokens = (usage.input_tokens || 0) + (usage.output_tokens || 0);
-    const cache = usage.cache_read_tokens || 0;
-    const cacheShare = tokens > 0 ? Math.round(100 * cache / tokens) : null;
-    $("metric-ai-detail").textContent = `${formatTokenCount(tokens)} tokens${cacheShare == null ? "" : ` · ${cacheShare}% cache read`}`;
+    const cache = usage.cache_read_tokens;
+    const cacheShare = tokensAvailable && tokens > 0 && cache != null
+      ? Math.round(100 * cache / tokens) : null;
+    const tokenText = tokensAvailable ? formatTokenCount(tokens) : "Unknown";
+    $("metric-ai-detail").textContent = `${tokenText} tokens${cacheShare == null ? "" : ` · ${cacheShare}% cache read`}${usage.incomplete ? " · Partial" : ""}`;
   } else {
     $("metric-ai-detail").textContent = usage.error || "Usage artifacts unavailable";
   }

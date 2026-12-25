@@ -128,6 +128,20 @@ summary:focus-visible{outline:3px solid #e8a742;outline-offset:3px}
   --hud-line-bright: #aebfd0;
   --hud-text: #15283a;
   --hud-muted: #60758a;
+  --hud-cyan-text: #246e91;
+  --hud-green-text: #246b4c;
+  --hud-amber-text: #80601f;
+  --hud-violet-text: #6750a1;
+  --hud-red-text: #9e3f36;
+  --hud-blue-text: #315f9a;
+}
+:root[data-theme="dark"] {
+  --hud-cyan-text: #66d9ef;
+  --hud-green-text: #67dda4;
+  --hud-amber-text: #ffc875;
+  --hud-violet-text: #b89cff;
+  --hud-red-text: #ff7b72;
+  --hud-blue-text: #78a8ff;
 }
 
 body {
@@ -212,7 +226,7 @@ footer {
 }
 .attention-panel .eyebrow { margin:0; color:var(--hud-muted); font-size:10px; }
 .attention-panel h2 { font-size:11px; text-transform:uppercase; letter-spacing:.12em; }
-.attention-panel h2::after { content:" · 2 open"; color:var(--hud-cyan); margin-left:4px; }
+.attention-panel h2 #attention-count { color:var(--hud-cyan); }
 #attention-summary { display:flex; flex-direction:column; align-items:stretch; gap:6px; padding:8px; }
 #attention-summary a,
 #attention-summary .attention-copy {
@@ -242,7 +256,13 @@ footer {
   font-size:9px;
   font-weight:850;
 }
-#attention-summary .attention-copy { display:none; }
+#attention-summary .attention-copy {
+  display:block;
+  min-height:auto;
+  border:0;
+  padding:6px 2px;
+  background:transparent;
+}
 
 .flow-section {
   min-width:0;
@@ -282,14 +302,13 @@ footer {
 .map {
   position:static;
   display:grid !important;
-  grid-template-columns:repeat(7,minmax(0,1fr)) !important;
+  grid-template-columns:repeat(8,minmax(0,1fr)) !important;
   grid-template-rows:none !important;
   gap:5px;
   padding:0 12px 12px;
   overflow:visible;
 }
-.map .arrow,
-.map [data-stage="observe"] { display:none !important; }
+.map .arrow { display:none !important; }
 .map .stage {
   grid-column:auto !important;
   grid-row:auto !important;
@@ -317,7 +336,23 @@ footer {
 .map .stage-number { color:var(--hud-muted); font-size:9px; }
 
 .status-strip { display:none; }
-.view-navigation { display:none; }
+.view-navigation {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin-top:12px;
+  color:var(--hud-muted);
+  font-size:12px;
+}
+.view-navigation button {
+  border:1px solid var(--hud-line);
+  border-radius:999px;
+  background:var(--hud-panel);
+  color:var(--hud-text);
+  padding:8px 14px;
+  font-weight:750;
+  cursor:pointer;
+}
 #worker-timeline,
 #factory-delivery { margin-top:12px; }
 #factory-delivery { background:var(--hud-panel); border:1px solid var(--hud-line); border-radius:8px; box-shadow:none; }
@@ -378,5 +413,50 @@ footer {
   .metric-strip { grid-template-columns:repeat(2,1fr); }
   .map { display:flex !important; flex-direction:column; }
   .map .stage { min-height:64px; width:100%; }
-  .map [data-stage="observe"] { display:none !important; }
+}
+
+:root:not([data-theme="dark"]) .controls #refresh,
+:root:not([data-theme="dark"]) .flow-hint,
+:root:not([data-theme="dark"]) .map .stage small,
+:root:not([data-theme="dark"]) .attention-panel h2 #attention-count {
+  color:var(--hud-cyan-text);
+}
+:root:not([data-theme="dark"]) .stage-phase.good,
+:root:not([data-theme="dark"]) .timeline-phase.good {
+  border-color:#397a61;
+  color:var(--hud-green-text);
+  background:#edf8f1;
+}
+:root:not([data-theme="dark"]) .stage-phase.warn,
+:root:not([data-theme="dark"]) .timeline-phase.warn {
+  border-color:#716199;
+  color:var(--hud-violet-text);
+  background:#f3effb;
+}
+:root:not([data-theme="dark"]) .stage-phase.bad,
+:root:not([data-theme="dark"]) .timeline-phase.bad {
+  border-color:#9c514b;
+  color:var(--hud-red-text);
+  background:#fff0ef;
+}
+:root[data-theme="dark"] .item-title a,
+:root[data-theme="dark"] .timeline-heading a,
+:root[data-theme="dark"] .issue-flow-head>a,
+:root[data-theme="dark"] a {
+  color:var(--hud-cyan-text);
+}
+:root[data-theme="dark"] .timeline-phase.good {
+  border-color:#397a61;
+  color:var(--hud-green-text);
+  background:#10281f;
+}
+:root[data-theme="dark"] .timeline-phase.warn {
+  border-color:#716199;
+  color:var(--hud-violet-text);
+  background:#201b32;
+}
+:root[data-theme="dark"] .timeline-phase.bad {
+  border-color:#9c514b;
+  color:var(--hud-red-text);
+  background:#351c20;
 }

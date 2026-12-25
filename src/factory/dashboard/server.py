@@ -5,6 +5,7 @@ import argparse
 import copy
 import io
 import json
+import math
 import os
 import re
 import subprocess
@@ -51,6 +52,7 @@ class GitHub:
         self.token = token
         self.opener = build_opener(NoRedirect())
         self.cache = {}
+        self.usage_cache = {}
 
     def get(self, path):
         headers = {
@@ -262,22 +264,25 @@ def run_page(github, page, publication=False):
 def _usage_number(value):
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)) and value >= 0:
-        return value
+    if isinstance(value, (int, float)):
+        return value if math.isfinite(value) and value >= 0 else None
     if isinstance(value, str):
         try:
             parsed = float(value)
         except ValueError:
             return None
-        return parsed if parsed >= 0 else None
+        return parsed if math.isfinite(parsed) and parsed >= 0 else None
     return None
 
 
 def _usage_record(payload):
     if not isinstance(payload, dict):
         return None
+    ai_credits = payload.get("ai_credits")
+    if ai_credits is None:
+        ai_credits = payload.get("aic")
     result = {
-        "aic": _usage_number(payload.get("aic")),
+        "aic": _usage_number(ai_credits),
         "input_tokens": _usage_number(
             payload.get("input_tokens", payload.get("input"))
         ),
@@ -296,24 +301,40 @@ def _usage_record(payload):
 
 def _parse_usage_archive(archive):
     totals = {
-        "aic": 0.0,
-        "input_tokens": 0.0,
-        "output_tokens": 0.0,
-        "cache_read_tokens": 0.0,
-        "cache_write_tokens": 0.0,
+        "aic": None,
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_tokens": None,
+        "cache_write_tokens": None,
     }
     found = False
     try:
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
-            names = [
-                name
+            entries = [
+                (name, bundle.getinfo(name))
                 for name in bundle.namelist()
-                if name.endswith(".json") or name.endswith(".jsonl")
+                if name
+                and not name.endswith("/")
+                and (name.endswith(".json") or name.endswith(".jsonl"))
             ][:100]
+            canonical_names = [
+                name for name, _ in entries if name.endswith("token_usage.jsonl")
+            ]
+            names = canonical_names or [
+                name
+                for name, _ in entries
+                if name.endswith(("agent_usage.json", "agent_usage.jsonl"))
+            ]
+            expanded = 0
             for name in names:
-                if not name.endswith(("agent_usage.json", "agent_usage.jsonl")):
-                    continue
-                text = bundle.read(name).decode("utf-8")
+                info = bundle.getinfo(name)
+                if (
+                    info.file_size > 512 * 1024
+                    or expanded + info.file_size > 1024 * 1024
+                ):
+                    return None
+                expanded += info.file_size
+                text = bundle.read(info).decode("utf-8")
                 records = (
                     [json.loads(text)]
                     if name.endswith(".json")
@@ -328,7 +349,7 @@ def _parse_usage_archive(archive):
                     found = True
                     for key, value in record.items():
                         if value is not None:
-                            totals[key] += value
+                            totals[key] = (totals[key] or 0.0) + value
     except (
         zipfile.BadZipFile,
         UnicodeDecodeError,
@@ -358,6 +379,11 @@ def gh_aw_usage(github, workflows, runs):
     if not hasattr(github, "download_artifact"):
         result["error"] = "Usage artifact reads are unavailable."
         return result
+    runs_result = runs if isinstance(runs, dict) and "data" in runs else None
+    runs_error = runs_result.get("error") if runs_result else None
+    runs_truncated = bool(runs_result and runs_result.get("truncated"))
+    runs_data = runs_result.get("data") if runs_result else runs
+    source_complete = not runs_error and not runs_truncated
     workflow_items = (workflows or {}).get("workflows", [])
     gh_aw_ids = {
         workflow["id"]
@@ -367,7 +393,9 @@ def gh_aw_usage(github, workflows, runs):
         and isinstance(workflow.get("path"), str)
         and workflow["path"].endswith(".lock.yml")
     }
-    run_items = (runs or {}).get("workflow_runs", [])
+    run_items = (
+        runs_data.get("workflow_runs", []) if isinstance(runs_data, dict) else []
+    )
     now_time = datetime.now(UTC)
     eligible = []
     for run in run_items:
@@ -389,11 +417,11 @@ def gh_aw_usage(github, workflows, runs):
     checked = 0
     found_count = 0
     totals = {
-        "aic": 0.0,
-        "input_tokens": 0.0,
-        "output_tokens": 0.0,
-        "cache_read_tokens": 0.0,
-        "cache_write_tokens": 0.0,
+        "aic": None,
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_tokens": None,
+        "cache_write_tokens": None,
     }
     workflow_totals = {}
     workflow_names = {
@@ -401,13 +429,18 @@ def gh_aw_usage(github, workflows, runs):
         for workflow in workflow_items
         if isinstance(workflow, dict) and type(workflow.get("id")) is int
     }
+    eligible_count = len(eligible)
+    capped = eligible_count > 20
     for run in eligible[:20]:
         run_id = run.get("id")
         if type(run_id) is not int:
             continue
         checked += 1
-        artifacts = github.get(f"/actions/runs/{run_id}/artifacts?per_page=100")
+        artifact_path = f"/actions/runs/{run_id}/artifacts?per_page=100"
+        artifacts = github.get(artifact_path)
         payload = artifacts.get("data")
+        if artifacts.get("error") or artifacts.get("truncated"):
+            continue
         usage_artifact = next(
             (
                 artifact
@@ -421,47 +454,98 @@ def gh_aw_usage(github, workflows, runs):
         if usage_artifact is None:
             continue
         archive_url = usage_artifact.get("archive_download_url")
-        archive = github.download_artifact(archive_url)
-        if not isinstance(archive.get("data"), bytes):
-            continue
-        usage = _parse_usage_archive(archive["data"])
+        artifact_id = usage_artifact.get("id")
+        cache = getattr(github, "usage_cache", None)
+        cache_key = (
+            f"{run_id}:{artifact_id}"
+            if type(artifact_id) is int
+            else str(archive_url or "")
+        )
+        usage = cache.get(cache_key) if isinstance(cache, dict) else None
+        if usage is None:
+            archive = github.download_artifact(archive_url)
+            if not isinstance(archive.get("data"), bytes):
+                continue
+            usage = _parse_usage_archive(archive["data"])
+            if isinstance(cache, dict) and usage is not None:
+                cache[cache_key] = copy.deepcopy(usage)
         if usage is None:
             continue
         found_count += 1
         workflow_id = run.get("workflow_id")
         name = workflow_names.get(workflow_id, "GH-AW workflow")
         if name not in workflow_totals:
-            workflow_totals[name] = {key: 0.0 for key in totals}
+            workflow_totals[name] = {
+                "aic": None,
+                "input_tokens": None,
+                "output_tokens": None,
+                "cache_read_tokens": None,
+                "cache_write_tokens": None,
+            }
         entry = {
             "run_id": run_id,
             "workflow": name,
-            "aic": round(usage["aic"], 3),
-            "input_tokens": int(usage["input_tokens"]),
-            "output_tokens": int(usage["output_tokens"]),
-            "cache_read_tokens": int(usage["cache_read_tokens"]),
-            "cache_write_tokens": int(usage["cache_write_tokens"]),
+            "aic": round(usage["aic"], 3) if usage["aic"] is not None else None,
+            "input_tokens": (
+                int(usage["input_tokens"])
+                if usage["input_tokens"] is not None
+                else None
+            ),
+            "output_tokens": (
+                int(usage["output_tokens"])
+                if usage["output_tokens"] is not None
+                else None
+            ),
+            "cache_read_tokens": (
+                int(usage["cache_read_tokens"])
+                if usage["cache_read_tokens"] is not None
+                else None
+            ),
+            "cache_write_tokens": (
+                int(usage["cache_write_tokens"])
+                if usage["cache_write_tokens"] is not None
+                else None
+            ),
         }
         result["runs"].append(entry)
         for key, value in usage.items():
-            totals[key] += value
-            workflow_totals[name][key] += value
+            if value is not None:
+                totals[key] = (totals[key] or 0.0) + value
+                workflow_totals[name][key] = (workflow_totals[name][key] or 0.0) + value
     if found_count:
         result["available"] = True
         for key, value in totals.items():
-            result[key] = round(value, 3) if key == "aic" else int(value)
+            if value is not None:
+                result[key] = round(value, 3) if key == "aic" else int(value)
         result["by_workflow"] = [
             {
                 "workflow": name,
-                "aic": round(values["aic"], 3),
-                "input_tokens": int(values["input_tokens"]),
-                "output_tokens": int(values["output_tokens"]),
-                "cache_read_tokens": int(values["cache_read_tokens"]),
-                "cache_write_tokens": int(values["cache_write_tokens"]),
+                "aic": round(values["aic"], 3) if values["aic"] is not None else None,
+                "input_tokens": (
+                    int(values["input_tokens"])
+                    if values["input_tokens"] is not None
+                    else None
+                ),
+                "output_tokens": (
+                    int(values["output_tokens"])
+                    if values["output_tokens"] is not None
+                    else None
+                ),
+                "cache_read_tokens": (
+                    int(values["cache_read_tokens"])
+                    if values["cache_read_tokens"] is not None
+                    else None
+                ),
+                "cache_write_tokens": (
+                    int(values["cache_write_tokens"])
+                    if values["cache_write_tokens"] is not None
+                    else None
+                ),
             }
             for name, values in workflow_totals.items()
         ]
-    result["incomplete"] = checked > found_count
-    if checked == 0:
+    result["incomplete"] = not source_complete or capped or checked > found_count
+    if eligible_count == 0:
         result["error"] = "No GH-AW runs were observed in the 24-hour window."
     elif found_count == 0:
         result["error"] = "Usage artifacts were unavailable for observed GH-AW runs."
@@ -802,7 +886,7 @@ def snapshot(github):
     results["ai_usage"] = gh_aw_usage(
         github,
         results["workflows"].get("data"),
-        results["runs"].get("data"),
+        results["runs"],
     )
     results["factory_metrics"] = factory_metrics(results)
     results["azure_links"] = azure_portal_links()

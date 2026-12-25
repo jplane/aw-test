@@ -21,6 +21,29 @@ test("HUD includes retained refresh and relay controls plus light/dark theme swi
   assert.equal((html.match(/metric-card/g) || []).length >= 5, true);
 });
 
+test("HUD retains Observe and Issue journeys entry points", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /data-stage="observe"/);
+  assert.match(html, /id="journeys-view"/);
+  assert.doesNotMatch(html, /· 2 open/);
+  assert.match(html, /id="attention-count"/);
+});
+
+test("HUD labels partial usage and unknown measurements honestly", async () => {
+  const snapshot = fixture();
+  snapshot.ai_usage = {
+    available: true,
+    incomplete: true,
+    aic: 2.5,
+    input_tokens: null,
+    output_tokens: null,
+    cache_read_tokens: null,
+  };
+  const { elements } = await setup(snapshot);
+  assert.match(elements["metric-ai"].textContent, /Partial 2\.5 AIC/);
+  assert.match(elements["metric-ai-detail"].textContent, /Unknown.*Partial/);
+});
+
 test("auto-refresh is off until selected and uses the selected interval", async () => {
   const { elements, intervals } = await setup();
   assert.equal(intervals.length, 0);

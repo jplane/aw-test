@@ -61,6 +61,66 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertEqual(parsed["input_tokens"], 1200)
         self.assertEqual(parsed["output_tokens"], 300)
 
+    def test_usage_archive_reads_ai_credits_and_prefers_canonical_records(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "usage/agent/agent_usage.json",
+                json.dumps({"aic": 9.0, "input_tokens": 9000}),
+            )
+            bundle.writestr(
+                "usage/agent/token_usage.jsonl",
+                "\n".join(
+                    [
+                        json.dumps(
+                            {
+                                "ai_credits": 2.5,
+                                "input_tokens": 1200,
+                                "output_tokens": 300,
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "ai_credits": "1.5",
+                                "input_tokens": "800",
+                                "output_tokens": "200",
+                            }
+                        ),
+                    ]
+                ),
+            )
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 4.0)
+        self.assertEqual(parsed["input_tokens"], 2000)
+        self.assertEqual(parsed["output_tokens"], 500)
+
+    def test_usage_archive_rejects_nonfinite_and_preserves_unknown_counters(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "usage/agent/token_usage.jsonl",
+                json.dumps(
+                    {
+                        "ai_credits": "Infinity",
+                        "input_tokens": "NaN",
+                        "output_tokens": 300,
+                    }
+                ),
+            )
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertIsNone(parsed["aic"])
+        self.assertIsNone(parsed["input_tokens"])
+        self.assertEqual(parsed["output_tokens"], 300)
+
+    def test_usage_archive_enforces_expanded_entry_budget(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr(
+                "usage/agent/token_usage.jsonl",
+                "x" * (600 * 1024),
+            )
+        self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
+
     def test_usage_projection_marks_missing_artifacts_incomplete(self):
         class UsageGitHub(FakeGitHub):
             def download_artifact(self, archive_url):
