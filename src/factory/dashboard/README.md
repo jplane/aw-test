@@ -59,10 +59,11 @@ are not deleted by the code cleanup.
   Associations are inferred from observed titles, branches and PR references;
   missing or truncated sources mean related work may not be shown.
 - Each Actions or GH-AW run row shows the run title, elapsed state and inline
-  job phases when observed. Per-run AIC and token totals appear when GH-AW usage
-  artifacts are available. Missing or truncated phase and usage data remains
-  explicitly unknown or incomplete. Usage artifact listing and downloads share
-  an eight-second read budget per snapshot; unfinished usage is partial.
+  job phases when observed. Per-run AIC and reported input plus output tokens
+  appear when GH-AW usage artifacts are available. Token counts are not
+  necessarily cache-inclusive totals. Missing or truncated phase and usage data
+  remains explicitly unknown or incomplete. Usage artifact listing and downloads
+  share an eight-second read budget per snapshot; unfinished usage is partial.
   Ambiguous or over-budget usage archives are treated as unavailable.
   Failed or truncated workflow mappings make usage unavailable or partial.
   The 24-hour window covers run starts; rerun and unknown-attempt usage is

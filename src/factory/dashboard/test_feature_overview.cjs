@@ -175,13 +175,14 @@ test("run usage is shown only for the matching attempt", async () => {
   snapshot.ai_usage.runs[0].attempt = 1;
   await elements.refresh.click();
   assert.match(elements["issue-flows"].textContent, /2\.5 AIC/);
+  assert.match(elements["issue-flows"].textContent, /15 reported input \+ output tokens/);
   snapshot.runs.data.workflow_runs[0].run_attempt = 2;
   await elements.refresh.click();
   assert.match(elements["issue-flows"].textContent, /AIC unknown/);
 });
 
 test("Learn matches usage to an observed attempt and not an unknown or different attempt", async () => {
-  for (const [attempt, expected] of [[1, /3\.0 AIC.*15 tokens/], [2, /AIC unknown.*Tokens unknown/], [null, /AIC unknown.*Tokens unknown/]]) {
+  for (const [attempt, expected] of [[1, /3\.0 AIC.*15 reported input \+ output tokens/], [2, /AIC unknown.*Tokens unknown/], [null, /AIC unknown.*Tokens unknown/]]) {
     const snapshot = fixture();
     snapshot.ai_usage = { runs: [{ run_id: 25, attempt: 1, aic: 3, input_tokens: 10, output_tokens: 5 }] };
     const { elements, stages, setFetch } = await setup(snapshot);

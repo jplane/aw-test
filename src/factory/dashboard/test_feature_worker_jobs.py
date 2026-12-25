@@ -202,6 +202,25 @@ class WorkerJobsTests(unittest.TestCase):
             )
         self.assertEqual(dashboard._parse_usage_archive(archive.getvalue())["aic"], 13)
 
+    def test_usage_archive_rejects_conflicting_canonical_request_records(self):
+        for records in (
+            ({"aic": 1}, {"aic": 2}),
+            ({"aic": 1}, {"aic": 1, "input_tokens": 10}),
+            ({"aic": 1}, {"aic": "invalid"}),
+            ({"aic": "invalid"}, {"aic": 1}),
+        ):
+            with self.subTest(records=records):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr(
+                        "agent/token_usage.jsonl",
+                        "\n".join(
+                            json.dumps({"request_id": "id-1", **record})
+                            for record in records
+                        ),
+                    )
+                self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
+
     def test_usage_archive_rejects_duplicate_and_ambiguous_usage_files(self):
         for names in (
             ("agent/token_usage.jsonl", "agent/token_usage.jsonl"),
@@ -763,7 +782,7 @@ class WorkerJobsTests(unittest.TestCase):
                     self.assertIn("error", result)
                     self.assertNotIn("partial", result["error"])
 
-    def test_snapshot_remains_available_when_usage_download_or_archive_is_corrupt(self):
+    def test_snapshot_remains_available_when_usage_is_unusable(self):
         class SnapshotGitHub(dashboard.GitHub):
             def get(self, path, *, deadline=None):
                 if path == "/actions/workflows?per_page=100":
@@ -803,9 +822,16 @@ class WorkerJobsTests(unittest.TestCase):
                     return {"data": []}
                 raise AssertionError(f"Unexpected path: {path}")
 
+        conflicting_archive = io.BytesIO()
+        with zipfile.ZipFile(conflicting_archive, "w") as bundle:
+            bundle.writestr(
+                "agent/token_usage.jsonl",
+                '{"request_id":"same","aic":1}\n{"request_id":"same","aic":2}',
+            )
         cases = {
             "truncated download": IncompleteRead(b"partial"),
             "corrupt deflate": [corrupt_usage_archive(), b""],
+            "conflicting requests": [conflicting_archive.getvalue(), b""],
         }
         for case, chunks in cases.items():
             with self.subTest(case=case):

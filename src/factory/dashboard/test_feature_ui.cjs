@@ -44,12 +44,12 @@ test("HUD labels partial usage and unknown measurements honestly", async () => {
   assert.match(elements["metric-ai-detail"].textContent, /Unknown.*Partial/);
 });
 
-test("usage does not calculate an unsupported cache percentage", async () => {
+test("usage labels reported input and output without assuming cache semantics", async () => {
   const snapshot = fixture();
   snapshot.ai_usage = { available: true, incomplete: false, aic: 1,
     input_tokens: 10, output_tokens: 5, cache_read_tokens: 100 };
   const { elements } = await setup(snapshot);
-  assert.match(elements["metric-ai-detail"].textContent, /15 tokens/);
+  assert.match(elements["metric-ai-detail"].textContent, /15 reported input \+ output tokens/);
   assert.doesNotMatch(elements["metric-ai-detail"].textContent, /%|cache read/);
 });
 

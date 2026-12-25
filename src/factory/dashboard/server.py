@@ -434,8 +434,9 @@ def _parse_usage_archive(archive):
                         ]
                     )
                     canonical_records = name.rsplit("/", 1)[-1] == "token_usage.jsonl"
-                    seen_requests = set()
+                    seen_requests = {}
                     for payload in records:
+                        record = _usage_record(payload)
                         if canonical_records and isinstance(payload, dict):
                             request_id = payload.get("request_id")
                             request_id = (
@@ -452,9 +453,10 @@ def _parse_usage_archive(archive):
                             if request_id:
                                 request_key = (event, request_id)
                                 if request_key in seen_requests:
+                                    if seen_requests[request_key] != record:
+                                        return None
                                     continue
-                                seen_requests.add(request_key)
-                        record = _usage_record(payload)
+                                seen_requests[request_key] = record
                         if record is None:
                             complete = dict.fromkeys(totals, False)
                             continue

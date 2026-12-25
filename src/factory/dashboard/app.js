@@ -474,7 +474,7 @@ function addRunRow(parent, run, snapshot, location = "run") {
   const cost = element("div", undefined, "run-usage");
   cost.append(element("strong", usage?.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown"));
   const tokens = usage?.input_tokens != null && usage?.output_tokens != null
-    ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} tokens` : "Tokens unknown";
+    ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens` : "Tokens unknown";
   cost.append(element("p", tokens));
   row.append(main, phases, cost);
   const number = issueNumber(run.display_title || run.name || "") || issueNumber(run.head_branch || "");
@@ -848,7 +848,7 @@ function render(snapshot) {
       ? usage.input_tokens + usage.output_tokens
       : null;
     const tokenText = tokensAvailable ? formatTokenCount(tokens) : "Unknown";
-    $("metric-ai-detail").textContent = `${tokenText} tokens${usage.incomplete ? " · Partial" : ""}`;
+    $("metric-ai-detail").textContent = `${tokenText} reported input + output tokens${usage.incomplete ? " · Partial" : ""}`;
   } else {
     $("metric-ai-detail").textContent = usage.error || "Usage artifacts unavailable";
   }
