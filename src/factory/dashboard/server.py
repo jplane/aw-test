@@ -41,6 +41,7 @@ STATIC = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 USAGE_READ_SECONDS = 8
+WORKER_JOBS_READ_SECONDS = 8
 
 
 def now():
@@ -916,6 +917,7 @@ def worker_jobs(github, workflows, runs):
     active_states = ("queued", "in_progress", "requested", "pending", "waiting")
     candidates.sort(key=lambda run: run.get("status") not in active_states)
     projected = []
+    deadline = time.monotonic() + WORKER_JOBS_READ_SECONDS
     for run in candidates[:5]:
         run_id, attempt = run.get("id"), run.get("run_attempt")
         entry = {
@@ -929,10 +931,13 @@ def worker_jobs(github, workflows, runs):
             and 0 < attempt <= 9007199254740991
         ):
             entry["error"] = "Run ID or attempt unavailable."
+        elif time.monotonic() >= deadline:
+            entry["error"] = "Job read budget exhausted."
         else:
             result = copy.deepcopy(
                 github.get(
-                    f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+                    f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
+                    deadline=deadline,
                 )
             )
             payload = result.get("data")

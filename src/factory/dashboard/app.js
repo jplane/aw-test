@@ -452,7 +452,7 @@ function addRunRow(parent, run, snapshot, location = "run") {
   heading.append(Number.isSafeInteger(run.id) && run.id > 0
     ? githubLink(title, `actions/runs/${run.id}`) : element("span", title));
   main.append(heading);
-  const started = run.run_started_at || run.created_at;
+  const started = run.run_started_at || (run.run_attempt === 1 ? run.created_at : null);
   const duration = run.status !== "completed" ? elapsed(started) : null;
   main.append(element("p", `${stateText(run).replaceAll("_", " ")} · ${duration ? `${duration} elapsed` : when(started)}${run.run_attempt ? ` · attempt ${run.run_attempt}` : ""}`));
   const phases = element("div", undefined, "timeline-phases");

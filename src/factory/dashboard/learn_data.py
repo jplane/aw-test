@@ -108,7 +108,13 @@ def read(github):
             {
                 **{
                     key: run.get(key)
-                    for key in ("id", "status", "conclusion", "created_at")
+                    for key in (
+                        "id",
+                        "status",
+                        "conclusion",
+                        "created_at",
+                        "run_started_at",
+                    )
                 },
                 "run_attempt": (
                     run["run_attempt"]

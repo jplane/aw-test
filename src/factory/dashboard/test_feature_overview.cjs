@@ -166,6 +166,39 @@ test("unmatched job attempts remain unknown and phase names are literal text", a
   assert.equal(elements["issue-flows"].querySelectorAll("img").length, 0);
 });
 
+test("elapsed time uses the observed attempt start, not an earlier run creation", async () => {
+  const snapshot = fixture();
+  const run = snapshot.runs.data.workflow_runs[0];
+  const recent = new Date(Date.now() - 150_000).toISOString();
+  run.created_at = new Date(Date.now() - 172_800_000).toISOString();
+  run.run_started_at = recent;
+  run.run_attempt = 2;
+  const { elements } = await setup(snapshot);
+  assert.match(elements["issue-flows"].textContent, /2m elapsed/);
+  delete run.run_started_at;
+  await elements.refresh.click();
+  assert.match(elements["issue-flows"].textContent, /unknown time/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /elapsed/);
+  run.created_at = recent;
+  run.run_attempt = 1;
+  await elements.refresh.click();
+  assert.match(elements["issue-flows"].textContent, /2m elapsed/);
+});
+
+test("Learn uses its observed run attempt start", async () => {
+  const { elements, stages, setFetch } = await setup();
+  setFetch(async () => ({ ok: true, json: async () => ({
+    checked_at: new Date().toISOString(), issues: [], incomplete: false,
+    runs: [{ id: 25, run_attempt: 2, status: "in_progress",
+      created_at: new Date(Date.now() - 172_800_000).toISOString(),
+      run_started_at: new Date(Date.now() - 150_000).toISOString() }],
+    collection: { state: "unknown" },
+  }) }));
+  stages[6].click();
+  await new Promise(setImmediate);
+  assert.match(elements["issue-flows"].textContent, /2m elapsed/);
+});
+
 test("run usage is shown only for the matching attempt", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;

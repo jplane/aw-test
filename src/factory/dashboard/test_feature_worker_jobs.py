@@ -1131,6 +1131,34 @@ class WorkerJobsTests(unittest.TestCase):
         )
         self.assertEqual(result["runs"][2]["error"], "Unavailable")
 
+    def test_job_reads_share_deadline_and_mark_remaining_runs_unavailable(self):
+        clock = [0]
+
+        class SlowGitHub(FakeGitHub):
+            def __init__(self):
+                super().__init__()
+                self.deadlines = []
+
+            def get(self, path, *, deadline=None):
+                self.deadlines.append(deadline)
+                result = super().get(path, deadline=deadline)
+                clock[0] = deadline
+                return result
+
+        github = SlowGitHub()
+        runs = {
+            "workflow_runs": [
+                {"id": n, "workflow_id": 2, "status": "in_progress", "run_attempt": 1}
+                for n in range(1, 4)
+            ]
+        }
+        with patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]):
+            result = dashboard.worker_jobs(github, WORKFLOWS, runs)
+        self.assertEqual(github.deadlines, [dashboard.WORKER_JOBS_READ_SECONDS])
+        self.assertEqual(len(result["runs"]), 3)
+        self.assertEqual(result["runs"][1]["error"], "Job read budget exhausted.")
+        self.assertEqual(result["runs"][2]["error"], "Job read budget exhausted.")
+
     def test_job_projection_includes_mapped_actions_and_prioritizes_active_runs(self):
         workflows = {
             "workflows": WORKFLOWS["workflows"]
@@ -1192,7 +1220,7 @@ class WorkerJobsTests(unittest.TestCase):
         class SnapshotGitHub(FakeGitHub):
             token = None
 
-            def get(self, path):
+            def get(self, path, *, deadline=None):
                 responses = {
                     "/actions/workflows?per_page=100": WORKFLOWS,
                     "/actions/runs?per_page=100": {
@@ -1213,7 +1241,7 @@ class WorkerJobsTests(unittest.TestCase):
                         "data": responses[path],
                         "truncated": path == "/actions/workflows?per_page=100",
                     }
-                return super().get(path)
+                return super().get(path, deadline=deadline)
 
         github = SnapshotGitHub()
         with patch.object(

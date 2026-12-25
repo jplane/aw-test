@@ -117,6 +117,7 @@ class LearnProjectionTests(unittest.TestCase):
                                 "id": index + 1,
                                 "head_branch": "main",
                                 "run_attempt": attempt,
+                                "run_started_at": "2026-01-02T00:00:00Z",
                             }
                             for index, attempt in enumerate(attempts)
                         ]
@@ -129,6 +130,7 @@ class LearnProjectionTests(unittest.TestCase):
             [run["run_attempt"] for run in runs],
             [1, 2, None, None, None, None, None, None, None, None],
         )
+        self.assertEqual(runs[1]["run_started_at"], "2026-01-02T00:00:00Z")
 
     def test_collection_step_is_independent_of_run_conclusion(self):
         class GitHub:
