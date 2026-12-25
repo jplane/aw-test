@@ -21,10 +21,10 @@ test("HUD includes retained refresh and relay controls plus light/dark theme swi
   assert.equal((html.match(/metric-card/g) || []).length >= 5, true);
 });
 
-test("HUD retains Observe and Issue journeys entry points", () => {
+test("HUD keeps health in the rail and removes standalone journeys", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /data-stage="observe"/);
-  assert.match(html, /id="journeys-view"/);
+  assert.doesNotMatch(html, /data-stage="observe"|id="journeys-view"/);
+  assert.match(html, /id="health-title"/);
   assert.doesNotMatch(html, /· 2 open/);
   assert.match(html, /id="attention-count"/);
 });
@@ -42,6 +42,16 @@ test("HUD labels partial usage and unknown measurements honestly", async () => {
   const { elements } = await setup(snapshot);
   assert.match(elements["metric-ai"].textContent, /Partial 2\.5 AIC/);
   assert.match(elements["metric-ai-detail"].textContent, /Unknown.*Partial/);
+});
+
+test("queue and active counts disclose truncated source pages", async () => {
+  const snapshot = fixture();
+  snapshot.factory_metrics = { ready: 1, active_runs: 1 };
+  snapshot.issues.truncated = true;
+  snapshot.runs.truncated = true;
+  const { elements } = await setup(snapshot);
+  assert.match(elements["metric-ready-detail"].textContent, /incomplete/);
+  assert.match(elements["metric-active-detail"].textContent, /incomplete/);
 });
 
 test("HUD deduplicates action-required runs and reports unknown attention counts", async () => {
@@ -74,8 +84,7 @@ test("Find lists issues and Build lists Factory Coding Worker runs", async () =>
   const { elements, stages } = await setup(snapshot);
   stages[0].click();
   assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
-  assert.doesNotMatch([...elements["issue-flows"].querySelectorAll("a")].map((link) => link.href).join(" "),
-    /actions\/runs\//);
+  assert.match(elements["issue-flows"].textContent, /Issue #46 context/);
 
   stages[2].click();
   assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
@@ -95,6 +104,8 @@ test("Build marks nonempty truncated phase lists as incomplete", async () => {
   const { elements, stages } = await setup(snapshot);
   stages[2].click();
   assert.match(elements["issue-flows"].textContent, /Agent/);
+  assert.equal([...elements["issue-flows"].querySelectorAll("span")]
+    .find((span) => span.textContent === "Agent").getAttribute("aria-label"), "Agent: in progress");
   assert.match(elements["issue-flows"].textContent, /Phase data incomplete; job list was truncated/);
   snapshot.worker_jobs.runs[0].truncated = false;
   await elements.refresh.click();
@@ -107,7 +118,8 @@ test("refresh shows pending state and suppresses a simultaneous request", async 
   const { elements, setFetch } = await setup(snapshot);
   let resolveFetch;
   let fetchCount = 0;
-  setFetch(() => {
+  setFetch((url) => {
+    if (url.startsWith("/api/observe")) return Promise.resolve({ ok: true, json: async () => ({ enabled: false, window: "15m" }) });
     fetchCount++;
     return new Promise((resolve) => { resolveFetch = resolve; });
   });

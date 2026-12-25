@@ -263,6 +263,33 @@ class WorkerJobsTests(unittest.TestCase):
         )
         self.assertEqual(result["runs"][2]["error"], "Unavailable")
 
+    def test_job_projection_includes_mapped_actions_and_prioritizes_active_runs(self):
+        workflows = {
+            "workflows": WORKFLOWS["workflows"]
+            + [
+                {"id": 3, "path": ".github/workflows/frontend-ci.yml"},
+                {"id": 4, "path": ".github/workflows/unmapped.yml"},
+            ]
+        }
+        runs = {
+            "workflow_runs": [
+                {"id": 7, "workflow_id": 3, "status": "completed", "run_attempt": 1},
+                {"id": 8, "workflow_id": 2, "status": "in_progress", "run_attempt": 2},
+                {"id": 9, "workflow_id": 4, "status": "in_progress", "run_attempt": 1},
+            ]
+        }
+        github = FakeGitHub()
+        result = dashboard.worker_jobs(github, workflows, runs)
+        self.assertEqual([run["run_id"] for run in result["runs"]], [8, 7])
+        self.assertEqual(
+            github.paths,
+            [
+                "/actions/runs/8/attempts/2/jobs?per_page=100",
+                "/actions/runs/7/attempts/1/jobs?per_page=100",
+            ],
+        )
+        self.assertNotIn("steps", result["runs"][1]["jobs"][0])
+
     def test_invalid_ids_or_attempts_do_not_construct_paths(self):
         github = FakeGitHub()
         runs = {

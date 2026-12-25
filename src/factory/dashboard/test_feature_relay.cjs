@@ -51,22 +51,15 @@ test("failed refresh stays unknown through pagination until a new snapshot succe
   }
 });
 
-test("Observe refresh updates relay status and invalidates it on failure", async () => {
+test("health refresh failure does not overwrite the snapshot relay state", async () => {
   const snapshot = fixture();
   snapshot.relay = { enabled: true, state: "up", reason: "Relay is healthy." };
-  const { elements, stages, setFetch } = await setup(snapshot);
-  setFetch(async () => ({
-    ok: true,
-    json: async () => ({
-      enabled: false, window: "15m",
-      relay: { enabled: true, state: "down", reason: "Relay is unreachable." },
-    }),
-  }));
-  await stages[6].click();
-  assert.equal(elements["relay-state"].textContent, "Relay: Down");
+  const { elements, setFetch } = await setup(snapshot);
+  setFetch(async (url) => url.startsWith("/api/observe")
+    ? { ok: false } : { ok: true, json: async () => snapshot });
+  await elements.refresh.click();
+  assert.equal(elements["relay-state"].textContent, "Relay: Up");
   setFetch(async () => ({ ok: false }));
   await elements.refresh.click();
-  assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
-  stages[0].click();
   assert.equal(elements["relay-state"].textContent, "Relay: Unknown");
 });

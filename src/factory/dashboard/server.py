@@ -602,27 +602,36 @@ def gh_aw_usage(github, workflows, runs):
 
 
 def worker_jobs(github, workflows, runs):
-    """Fetch a bounded, display-only view of active worker job attempts."""
-    worker = next(
-        (
-            workflow
-            for workflow in (workflows or {}).get("workflows", [])
-            if workflow.get("path")
-            == ".github/workflows/factory-coding-worker.lock.yml"
-        ),
-        None,
-    )
-    if not worker or type(worker.get("id")) is not int or runs is None:
-        return {"runs": [], "omitted": 0, "error": "Worker activity is unknown."}
-    active = [
+    """Fetch a bounded, display-only view of mapped workflow job attempts."""
+    paths = {
+        ".github/workflows/research-issue.lock.yml",
+        ".github/workflows/factory-coding-worker.lock.yml",
+        ".github/workflows/backend-ci.yml",
+        ".github/workflows/frontend-ci.yml",
+        ".github/workflows/dashboard-ci.yml",
+        ".github/workflows/factory-review-gate.yml",
+        ".github/workflows/publish-images.yml",
+    }
+    ids = {
+        workflow["id"]
+        for workflow in (workflows or {}).get("workflows", [])
+        if isinstance(workflow, dict)
+        and type(workflow.get("id")) is int
+        and workflow.get("path") in paths
+    }
+    if not ids or runs is None:
+        return {"runs": [], "omitted": 0, "error": "Workflow activity is unknown."}
+    candidates = [
         run
         for run in runs.get("workflow_runs", [])
-        if run.get("workflow_id") == worker.get("id")
-        and run.get("status")
-        in ("queued", "in_progress", "requested", "pending", "waiting")
+        if isinstance(run, dict)
+        and run.get("workflow_id") in ids
+        and run.get("conclusion") != "skipped"
     ]
+    active_states = ("queued", "in_progress", "requested", "pending", "waiting")
+    candidates.sort(key=lambda run: run.get("status") not in active_states)
     projected = []
-    for run in active[:5]:
+    for run in candidates[:5]:
         run_id, attempt = run.get("id"), run.get("run_attempt")
         entry = {
             "run_id": run_id if type(run_id) is int else None,
@@ -666,7 +675,7 @@ def worker_jobs(github, workflows, runs):
                 )
                 entry["checked_at"] = result.get("checked_at")
         projected.append(entry)
-    return {"runs": projected, "omitted": max(0, len(active) - 5)}
+    return {"runs": projected, "omitted": max(0, len(candidates) - 5)}
 
 
 def azure_portal_links():

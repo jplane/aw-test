@@ -48,33 +48,33 @@ are not deleted by the code cleanup.
 ## Reading the view
 
 - The dashboard opens as a compact factory HUD. The top metric strip reports
-  bounded 24-hour AI spend, deployment throughput, cycle time, ready queue
-  length and active runs. The right rail contains only items that need human
-  attention.
+  bounded 24-hour AI spend and publication throughput, median issue-to-merge
+  cycle time when available, ready queue length and active runs. Counts from
+  incomplete sources are marked. The right rail contains actionable attention
+  items and aggregate application health.
 - The 7-stage flow is the primary navigation: Find, Triage, Build, Verify,
-  Review, Deploy and Learn. Selecting a stage replaces the detail below the
-  flow with stage-specific live evidence; issue journeys remain supporting
-  detail rather than the default view.
+  Review, Deploy and Learn. Build opens first. Selecting a stage replaces the
+  detail below the flow with stage-specific live evidence. Expand an issue's
+  context in a relevant row to see associated worker runs, PRs and checks.
+  Associations are inferred from observed titles, branches and PR references;
+  missing or truncated sources mean related work may not be shown.
 - Each Actions or GH-AW run row shows the run title, elapsed state and inline
-  job phases. Per-run AIC and token totals appear when GH-AW usage artifacts
-  are available. Missing or truncated usage data remains explicitly unknown.
+  job phases when observed. Per-run AIC and token totals appear when GH-AW usage
+  artifacts are available. Missing or truncated phase and usage data remains
+  explicitly unknown or incomplete.
 - The header retains manual and timed GitHub refresh plus relay status, and
   offers persisted light/dark themes. Light is the first-visit default.
-- The flow map is the main navigation. Issue journeys appear below it by
-  default; selecting a stage replaces that view with the stage drilldown.
-  Select **Issue journeys** to return. Expand a journey to inspect its observed
-  worker runs, PRs and checks.
-- The status strip and attention panel summarize observed data, not a complete
-  health or merge-readiness assessment. Truncated, missing or stale data is
-  marked; run alerts cover mapped factory workflows only, and approval-required
-  review gates are not treated as failed checks.
-- Worker activity reads one page of up to 100 jobs for each of at most five
-  active worker runs in the loaded snapshot. Bars share a time scale within
-  each run; active jobs extend only to the job-data check time. Unknown times, failed
-  reads, omitted runs, truncated job lists and active runs without matching job
-  data remain explicit, including after loading older run pages. This adds up to
-  five conditional GitHub reads per snapshot refresh and can increase latency
-  and rate-limit use. Job steps, logs and arbitrary job URLs are not exposed.
+- The attention queue summarizes observed data, not a complete health or
+  merge-readiness assessment. Truncated, missing or stale data is marked;
+  run alerts cover mapped factory workflows only, and approval-required review
+  gates are not treated as failed checks.
+- Inline phase data reads one page of up to 100 jobs for each of at most five
+  mapped workflow runs in the loaded snapshot, prioritizing active runs.
+  Failed reads, omitted runs, truncated job lists and runs without matching job
+  attempts remain explicit, including after loading older pages. This adds up
+  to five conditional GitHub reads per snapshot refresh and can increase
+  latency and rate-limit use. Job steps, logs and arbitrary job URLs are not
+  exposed.
 - GitHub sources load their first 100 results and at most 20 PR heads; incomplete
   pages and failures remain visible. Run pagination loads bounded older pages.
   Check counts are not a complete audit of status contexts or merge rules.
@@ -99,26 +99,26 @@ are not deleted by the code cleanup.
   a successful step does not establish source completeness. No observed run or
   finding is not evidence of healthy operation.
 
-## Observe
+## Application health
 
-Observe is a read-only query view, not an OTLP receiver. The backend exports
+Application health is a read-only summary, not an OTLP receiver. The backend exports
 sanitized OTLP to the internal cloud Collector; Azure Monitor stores the native
 signals. The dashboard managed identity queries fixed configured resources.
 There is no maintained Jaeger, Prometheus or Loki backend or local fallback.
-Loopback preview deliberately shows Observe as not configured.
+Loopback preview deliberately shows health as not configured.
 
-The hosted view shows aggregate request rate, 5xx fraction, p50/p95 latency.
-It does not embed traces or logs; Azure Monitor and Application Insights deep
-links provide the analysis workspace. Windows are 5 minutes, 15 minutes
-(default) and 1 hour. Sparse traffic can legitimately show no data. Health
-probes do not count as HTTP activity; readiness-failure warnings exclude
-exception details.
+The rail shows aggregate request rate, 5xx fraction and p95 latency over a
+15-minute window. It does not embed traces or logs; Azure Monitor and
+Application Insights deep links provide the analysis workspace. Sparse traffic
+can legitimately show no data. Health probes do not count as HTTP activity;
+readiness-failure warnings exclude exception details.
 
-Refresh updates Observe independently of GitHub. Source failures and last-good
-stale data remain explicit; successful queries do not establish application
-health. Ingestion/query latency can delay new activity. The browser receives
-bounded safe display fields, not arbitrary attributes, credentials or query
-access. See the [native contract and evidence](../../../docs/AZURE.md#verification-record).
+Health refreshes independently of GitHub and stage selection. Source failures
+and last-good stale data remain explicit; successful queries do not establish
+application health. Ingestion/query latency can delay new activity. The
+browser receives bounded safe display fields, not arbitrary attributes,
+credentials or query access. See the
+[native contract and evidence](../../../docs/AZURE.md#verification-record).
 
 ## Checks
 

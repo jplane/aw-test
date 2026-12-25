@@ -49,13 +49,13 @@ test("deploy separates latest failure from tags for the last observed successful
   assert.equal(elements["map-deploy"].textContent, "failure");
   stages[5].click();
   const [runs, images] = elements["issue-flows"].children[0].children;
-  assert.match(runs.textContent, new RegExp(`Latest observed runfailure.*${otherSha}`));
-  assert.match(images.textContent, new RegExp(`Latest observed successful publication: ${sha}`));
+  assert.match(runs.textContent, /Latest observed runfailure/);
+  assert.match(images.textContent, /Latest observed successful publication:/);
   for (const name of ["app-frontend", "app-backend", "factory-dashboard", "factory-relay"]) {
-    assert.match(images.textContent, new RegExp(`ghcr.io/jplane/aw-test-${name}@sha256:${digest}`));
+    assert.match(images.textContent, new RegExp(`${name}Published`));
   }
-  assert.doesNotMatch(images.textContent, new RegExp(otherSha));
-  assert.match(images.textContent, /Release manifest: sha256:.*Publication does not prove active deployment/);
+  assert.doesNotMatch(images.textContent, /sha256:/);
+  assert.match(images.textContent, /Publication does not prove active deployment/);
   assert.match([...runs.querySelectorAll("a")].map((link) => link.href).join(" "), /actions\/runs\/81/);
 });
 
@@ -72,8 +72,8 @@ test("active Azure revisions remain separate from a newer failed publication", a
   stages[5].click();
   const [runs] = elements["issue-flows"].children[0].children;
   assert.match(runs.textContent, /Azure relayReady revisions/);
-  assert.match(runs.textContent, new RegExp(`aw-test-dev-relay--previous.*Source ${sha}`));
-  assert.match(runs.textContent, new RegExp(`Latest observed runfailure.*${otherSha}`));
+  assert.match(runs.textContent, /aw-test-dev-relay--previous/);
+  assert.match(runs.textContent, /Latest observed runfailure/);
   assert.match(runs.textContent, /Azure appUnknown/);
 });
 
@@ -84,7 +84,8 @@ test("publication order uses the latest attempt start for reruns", async () => {
   success.run_attempt = 2;
   const { elements, stages } = await setup(snapshot);
   stages[5].click();
-  assert.match(elements["issue-flows"].textContent, new RegExp(`Latest observed runsuccess.*${sha}`));
+  assert.match(elements["issue-flows"].textContent, /Latest observed runsuccess/);
+  assert.match([...elements["issue-flows"].querySelectorAll("a")].map((link) => link.href).join(" "), /actions\/runs\/80/);
 });
 
 test("incomplete loaded history is labelled even when a success was observed", async () => {
