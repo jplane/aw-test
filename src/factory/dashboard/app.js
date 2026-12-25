@@ -569,6 +569,11 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   const track = element("ol", undefined, "phase-track");
   track.setAttribute("aria-label", "Workflow phases in start order; phases may overlap");
   const phaseDetail = element("p", "Start order · phases may overlap", "phase-detail");
+  let focusedPhase = null;
+  let hoveredPhase = null;
+  const updatePhaseDetail = () => {
+    phaseDetail.textContent = focusedPhase?.label || hoveredPhase?.label || "Start order · phases may overlap";
+  };
   for (const { job, index } of jobs) {
     const state = job.status === "completed" ? (job.conclusion || "unknown") : (job.status || "unknown");
     const kind = job.status === "in_progress" ? "running" : statusKind(job.conclusion || job.status);
@@ -580,8 +585,10 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     phase.setAttribute("aria-label", label);
     text.setAttribute("aria-label", label);
     phase.title = label;
-    for (const event of ["focus", "mouseenter"]) phase.addEventListener(event, () => { phaseDetail.textContent = label; });
-    for (const event of ["blur", "mouseleave"]) phase.addEventListener(event, () => { phaseDetail.textContent = "Start order · phases may overlap"; });
+    phase.addEventListener("focus", () => { focusedPhase = { phase, label }; updatePhaseDetail(); });
+    phase.addEventListener("blur", () => { if (focusedPhase?.phase === phase) focusedPhase = null; updatePhaseDetail(); });
+    phase.addEventListener("mouseenter", () => { hoveredPhase = { phase, label }; updatePhaseDetail(); });
+    phase.addEventListener("mouseleave", () => { if (hoveredPhase?.phase === phase) hoveredPhase = null; updatePhaseDetail(); });
     phase.append(text);
     track.append(phase);
   }

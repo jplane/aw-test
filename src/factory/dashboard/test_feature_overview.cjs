@@ -188,7 +188,18 @@ test("phase timeline shows start order, status colors and full labels on focus",
   assert.equal(phases[0].getAttribute("tabindex"), "0");
   phases[0].focus();
   phases[0].events.focus();
-  assert.match(elements["issue-flows"].textContent, /Running: in progress/);
+  const detail = [...elements["issue-flows"].querySelectorAll("p")]
+    .find((item) => item.className === "phase-detail");
+  assert.equal(detail.textContent, "Running: in progress");
+  phases[1].events.mouseenter();
+  phases[1].events.mouseleave();
+  assert.equal(detail.textContent, "Running: in progress");
+  phases[1].events.mouseenter();
+  phases[0].events.blur();
+  assert.equal(detail.textContent, "Succeeded: success");
+  phases[1].events.mouseleave();
+  assert.equal(detail.textContent, "Start order · phases may overlap");
+  phases[0].events.focus();
   await elements.refresh.click();
   assert.equal(document.activeElement.getAttribute("aria-label"), "Running: in progress");
 });
