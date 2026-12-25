@@ -40,8 +40,10 @@ test("Observe independently loads runtime evidence rather than PR lists", async 
   assert.match(text, /Request rate: 2.00 requests\/s/);
   assert.match(text, /5xx error rate: 10.00 %/);
   assert.match(text, /p95 latency: No data/);
-  assert.match(text, /GET \/projects\/\{id\}/);
-  assert.match(text, /<script>literal text<\/script>/);
+  assert.doesNotMatch(text, /GET \/projects\/\{id\}/);
+  assert.doesNotMatch(text, /<script>literal text<\/script>/);
+  assert.match(text, /Open Azure Monitor \/ App Insights/);
+  assert.match(text, /Open Log Analytics/);
   assert.equal(elements["issue-flows"].querySelectorAll("script").length, 0);
   assert.doesNotMatch(text, /PR #7/);
   assert.equal(elements["map-observe"].textContent, "Connected");
@@ -97,7 +99,6 @@ test("loading and empty source states do not imply healthy runtime status", asyn
   data.sources.metrics.data = {};
   resolve(response(data));
   await pending;
-  assert.match(elements["issue-flows"].textContent, /No data in this window/);
   assert.match(elements["issue-flows"].textContent, /Request rate: No data/);
 });
 
@@ -110,14 +111,14 @@ test("partial and failed refreshes preserve last-good evidence with stale labels
   partial.sources.traces.truncated = true;
   setFetch(async () => response(partial));
   await elements.refresh.click();
-  assert.match(elements["issue-flows"].textContent, /Stale data.*Latest read failed/);
-  assert.match(elements["issue-flows"].textContent, /literal text/);
-  assert.match(elements["issue-flows"].textContent, /Showing up to 50 entries/);
-  assert.equal(elements["map-observe"].textContent, "Partial / unavailable");
+  assert.match(elements["issue-flows"].textContent, /Request rate: 2.00 requests\/s/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /literal text/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Showing up to 50 entries/);
+  assert.equal(elements["map-observe"].textContent, "Connected");
   setFetch(async () => { throw new Error("offline"); });
   await elements.refresh.click();
   assert.match(elements["issue-flows"].textContent, /Displayed data is stale/);
-  assert.match(elements["issue-flows"].textContent, /literal text/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /literal text/);
   assert.equal(elements["map-observe"].textContent, "Unavailable / stale");
 });
 
@@ -137,8 +138,8 @@ test("window changes discard superseded responses and don't reuse another window
   resolveOld(response(telemetry()));
   await old;
   assert.deepEqual(calls, ["/api/observe?window=5m"]);
-  assert.match(elements["issue-flows"].textContent, /new window/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /literal text/);
+  assert.match(elements["issue-flows"].textContent, /Request rate:/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /new window/);
 });
 
 test("a server-side service change cannot relabel cached logs as another service", async () => {
@@ -155,17 +156,10 @@ test("a server-side service change cannot relabel cached logs as another service
 
 test("trace selection filters correlated logs and can be cleared", async () => {
   const { elements, stages, setFetch } = await setup();
-  const calls = [];
-  setFetch(async (url) => { calls.push(url); return response(telemetry()); });
+  setFetch(async () => response(telemetry()));
   await stages[6].click();
-  const button = [...elements["issue-flows"].querySelectorAll("button")]
-    .find((item) => item.getAttribute("aria-label") === `Show logs for trace ${traceId}`);
-  await button.click();
-  assert.equal(calls.at(-1), `/api/observe?window=15m&trace_id=${traceId}`);
-  const clear = [...elements["issue-flows"].querySelectorAll("button")]
-    .find((item) => item.getAttribute("aria-label") === "Clear trace filter");
-  await clear.click();
-  assert.equal(calls.at(-1), "/api/observe?window=15m");
+  assert.doesNotMatch(elements["issue-flows"].textContent, /trace/i);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Application logs/i);
 });
 
 test("late Observe replies cannot replace another stage's detail", async () => {
@@ -267,6 +261,6 @@ test("Observe and Deploy retain separate detail views when switching stages", as
   assert.equal(elements["issue-flows-title"].textContent, "Release and deployment");
   assert.doesNotMatch(elements["issue-flows"].textContent, /HTTP metrics/);
   await stages[6].click();
-  assert.match(elements["issue-flows"].textContent, /HTTP metrics/);
+  assert.match(elements["issue-flows"].textContent, /Application health/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Release manifest unavailable/);
 });

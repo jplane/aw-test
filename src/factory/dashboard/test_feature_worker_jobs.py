@@ -1,5 +1,9 @@
 import importlib.util
+import io
+import json
 import unittest
+import zipfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
@@ -41,6 +45,43 @@ class FakeGitHub:
 
 
 class WorkerJobsTests(unittest.TestCase):
+    def test_usage_archive_is_parsed_and_aggregated_safely(self):
+        archive = io.BytesIO()
+        usage = {
+            "aic": 2.5,
+            "input_tokens": 1200,
+            "output_tokens": 300,
+            "cache_read_tokens": 900,
+            "cache_write_tokens": 100,
+        }
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("agent_usage.json", json.dumps(usage))
+        parsed = dashboard._parse_usage_archive(archive.getvalue())
+        self.assertEqual(parsed["aic"], 2.5)
+        self.assertEqual(parsed["input_tokens"], 1200)
+        self.assertEqual(parsed["output_tokens"], 300)
+
+    def test_usage_projection_marks_missing_artifacts_incomplete(self):
+        class UsageGitHub(FakeGitHub):
+            def download_artifact(self, archive_url):
+                return {"data": None, "error": "Unavailable"}
+
+        github = UsageGitHub()
+        runs = {
+            "workflow_runs": [
+                {
+                    "id": 5,
+                    "workflow_id": 2,
+                    "status": "completed",
+                    "created_at": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+                }
+            ]
+        }
+        result = dashboard.gh_aw_usage(github, WORKFLOWS, runs)
+        self.assertFalse(result["available"])
+        self.assertTrue(result["incomplete"])
+        self.assertIn("Usage", result["error"] or "")
+
     def test_budget_attempts_and_safe_projection(self):
         github = FakeGitHub()
         runs = {

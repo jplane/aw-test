@@ -47,6 +47,19 @@ are not deleted by the code cleanup.
 
 ## Reading the view
 
+- The dashboard opens as a compact factory HUD. The top metric strip reports
+  bounded 24-hour AI spend, deployment throughput, cycle time, ready queue
+  length and active runs. The right rail contains only items that need human
+  attention.
+- The 7-stage flow is the primary navigation: Find, Triage, Build, Verify,
+  Review, Deploy and Learn. Selecting a stage replaces the detail below the
+  flow with stage-specific live evidence; issue journeys remain supporting
+  detail rather than the default view.
+- Each Actions or GH-AW run row shows the run title, elapsed state and inline
+  job phases. Per-run AIC and token totals appear when GH-AW usage artifacts
+  are available. Missing or truncated usage data remains explicitly unknown.
+- The header retains manual and timed GitHub refresh plus relay status, and
+  offers persisted light/dark themes. Light is the first-visit default.
 - The flow map is the main navigation. Issue journeys appear below it by
   default; selecting a stage replaces that view with the stage drilldown.
   Select **Issue journeys** to return. Expand a journey to inspect its observed
@@ -94,12 +107,12 @@ signals. The dashboard managed identity queries fixed configured resources.
 There is no maintained Jaeger, Prometheus or Loki backend or local fallback.
 Loopback preview deliberately shows Observe as not configured.
 
-The hosted view shows aggregate request rate, 5xx fraction, p50/p95 latency,
-recent traces and correlated allowlisted logs. Windows are 5 minutes, 15 minutes
-(default) and 1 hour, with at most 50 traces and 50 logs. Selecting a trace
-filters logs, not aggregate metrics. Sparse traffic can legitimately show no
-data. Health probes do not count as HTTP activity; readiness-failure warnings
-exclude exception details.
+The hosted view shows aggregate request rate, 5xx fraction, p50/p95 latency.
+It does not embed traces or logs; Azure Monitor and Application Insights deep
+links provide the analysis workspace. Windows are 5 minutes, 15 minutes
+(default) and 1 hour. Sparse traffic can legitimately show no data. Health
+probes do not count as HTTP activity; readiness-failure warnings exclude
+exception details.
 
 Refresh updates Observe independently of GitHub. Source failures and last-good
 stale data remain explicit; successful queries do not establish application

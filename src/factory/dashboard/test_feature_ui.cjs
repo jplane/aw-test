@@ -11,6 +11,16 @@ test("10-second auto-refresh option is not offered", () => {
   assert.doesNotMatch(html, /value="10">10 seconds/);
 });
 
+test("HUD includes retained refresh and relay controls plus light/dark theme switch", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /id="theme-toggle"/);
+  assert.match(html, /id="refresh"/);
+  assert.match(html, /id="interval"/);
+  assert.match(html, /id="relay-state"/);
+  assert.match(html, /metric-strip/);
+  assert.equal((html.match(/metric-card/g) || []).length >= 5, true);
+});
+
 test("auto-refresh is off until selected and uses the selected interval", async () => {
   const { elements, intervals } = await setup();
   assert.equal(intervals.length, 0);

@@ -24,6 +24,25 @@ let learnData = null;
 let learnLoading = false;
 let learnError = false;
 let learnRequest = 0;
+function initialTheme() {
+  try {
+    const saved = localStorage.getItem("factory-theme");
+    return saved === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+function applyTheme(theme) {
+  if (document.documentElement?.setAttribute) {
+    document.documentElement.setAttribute("data-theme", theme);
+  }
+  const button = $("theme-toggle");
+  if (!button) return;
+  const dark = theme === "dark";
+  button.textContent = `Theme: ${dark ? "Dark" : "Light"}`;
+  button.setAttribute("aria-pressed", String(dark));
+  button.setAttribute("aria-label", `Switch to ${dark ? "light" : "dark"} theme`);
+}
 // Allowlist: runs from workflows without a stage entry are intentionally hidden.
 const workflowStages = Object.freeze({
   ".github/workflows/research-issue.lock.yml": "find",
@@ -68,6 +87,13 @@ function when(value) {
   if (!value) return "unknown time";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "unknown time" : date.toLocaleString();
+}
+
+function formatTokenCount(value) {
+  if (!Number.isFinite(value) || value <= 0) return "0";
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1)}K`;
+  return `${Math.round(value)}`;
 }
 
 function badge(text, kind = "") {
@@ -131,6 +157,11 @@ function renderPublicationImages(container, snapshot) {
 
 function renderAzureDeployments(container, snapshot) {
   container.append(element("h3", "Active Azure revisions"));
+  const azure = snapshot.azure_links;
+  if (azure?.available && azure.links) {
+    const links = azure.links;
+    if (links?.container_apps) container.append(link("Open Azure Container Apps", links.container_apps));
+  }
   const observed = snapshot.deployments;
   if (!observed?.enabled) {
     container.append(element("p", "Azure deployment observation is not configured.", "hint"));
@@ -806,10 +837,31 @@ function renderStage(snapshot) {
         ? `Run list unknown: ${snapshot.runs.error || "GitHub data unavailable."}`
         : `Workflow identity unknown: ${snapshot.workflows.error || "GitHub data unavailable."}`;
       renderPagedItems(resourceList, selectedStage, "active worker runs", activeRuns, (run) => {
-        addItem(resourceList, run.display_title || run.name || "Factory Coding Worker",
-          `${stateText(run)} · Started or queued ${when(run.created_at)}`,
-          stateText(run), statusKind(stateText(run)),
-          run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`);
+        const item = element("div", undefined, "item");
+        const heading = element("div", undefined, "item-title");
+        heading.append(link(run.display_title || run.name || "Factory Coding Worker",
+          run.html_url || `https://github.com/jplane/aw-test/actions/runs/${run.id}`));
+        heading.append(badge(stateText(run), statusKind(stateText(run))));
+        item.append(heading);
+        item.append(element("p",
+          `${stateText(run)} · Started or queued ${when(run.created_at)}`));
+        const projected = snapshot.worker_jobs?.runs?.find((entry) =>
+          entry.run_id === run.id && (entry.attempt ?? null) === (run.run_attempt ?? null));
+        if (projected?.jobs?.length) {
+          const phases = element("div", undefined, "timeline-phases");
+          for (const job of projected.jobs) {
+            const state = job.status === "completed" ? (job.conclusion || "completed") : (job.status || "unknown");
+            const phase = element("span", job.name || "Unnamed phase",
+              `stage-phase ${statusKind(job.conclusion || job.status)}`);
+            phase.title = state.replaceAll("_", " ");
+            phases.append(phase);
+          }
+          item.append(phases);
+        }
+        const usage = snapshot.ai_usage?.runs?.find((entry) => entry.run_id === run.id);
+        if (usage) item.append(element("p",
+          `${Number(usage.aic || 0).toFixed(1)} AIC · ${formatTokenCount((usage.input_tokens || 0) + (usage.output_tokens || 0))} tokens`));
+        resourceList.append(item);
       }, "No active Factory Coding Worker runs found in the fetched page.", errorMessage);
     } else if (selectedStage === "deploy") {
       renderAzureDeployments(resourceList, snapshot);
@@ -944,7 +996,11 @@ function renderWorkerTimeline(snapshot) {
     if (Number.isSafeInteger(run.run_id) && run.run_id > 0) {
       heading.append(githubLink(`${observedRun?.display_title || `Worker run ${run.run_id}`} ↗`, `actions/runs/${run.run_id}`));
     } else heading.append(element("strong", "Worker run unavailable"));
-    heading.append(element("span", `Attempt ${run.attempt || "unknown"}`, "hint"));
+    const usage = snapshot.ai_usage?.runs?.find((item) => item.run_id === run.run_id);
+    const costText = usage
+      ? ` · ${Number(usage.aic || 0).toFixed(1)} AIC · ${formatTokenCount((usage.input_tokens || 0) + (usage.output_tokens || 0))} tokens`
+      : "";
+    heading.append(element("span", `Attempt ${run.attempt || "unknown"}${costText}`, "hint"));
     row.append(heading);
     if (run.error) row.append(element("p", `Job data unavailable: ${run.error}`, "empty"));
     else if (!run.jobs?.length) row.append(element("p", "No jobs observed yet.", "empty"));
@@ -1026,6 +1082,30 @@ function render(snapshot) {
   $("map-deploy").textContent = publishRuns === null ? "Unknown"
     : publishRuns.length ? publicationStatus(publishRuns[0])
       : snapshot.publication_runs?.truncated ? "Not in loaded history" : "No runs observed";
+  const metrics = snapshot.factory_metrics || {};
+  $("metric-ready").textContent = metrics.ready == null ? "Unknown" : `${metrics.ready} ready`;
+  $("metric-ready-detail").textContent = metrics.ready == null
+    ? "Source unavailable" : `${metrics.ready === 1 ? "Issue" : "Issues"} in fetched page`;
+  $("metric-active").textContent = metrics.active_runs == null ? "Unknown" : `${metrics.active_runs} runs`;
+  $("metric-active-detail").textContent = metrics.active_runs == null
+    ? "Source unavailable" : "Mapped active workflows";
+  $("metric-deploys").textContent = metrics.deploys_24h == null ? "Unknown" : `${metrics.deploys_24h} deploy${metrics.deploys_24h === 1 ? "" : "s"}`;
+  $("metric-deploys-detail").textContent = metrics.deploys_24h == null
+    ? "Publication history unavailable" : "Successful main runs";
+  $("metric-cycle").textContent = metrics.cycle_median_minutes == null
+    ? "Unknown" : `${metrics.cycle_median_minutes}m`;
+  $("metric-cycle-detail").textContent = metrics.cycle_source === "unavailable"
+    ? "Issue/merge evidence unavailable" : "Issue → merged PR";
+  const usage = snapshot.ai_usage || {};
+  $("metric-ai").textContent = usage.available ? `${Number(usage.aic || 0).toFixed(1)} AIC` : "Unknown";
+  if (usage.available) {
+    const tokens = (usage.input_tokens || 0) + (usage.output_tokens || 0);
+    const cache = usage.cache_read_tokens || 0;
+    const cacheShare = tokens > 0 ? Math.round(100 * cache / tokens) : null;
+    $("metric-ai-detail").textContent = `${formatTokenCount(tokens)} tokens${cacheShare == null ? "" : ` · ${cacheShare}% cache read`}`;
+  } else {
+    $("metric-ai-detail").textContent = usage.error || "Usage artifacts unavailable";
+  }
   renderSignals(snapshot, activeWorkerRuns, pulls === null ? null : pulls.filter((pr) => readyForHumanReview(pr, snapshot)));
   renderWorkerTimeline(snapshot);
   document.querySelectorAll(".stage").forEach((button) => {
@@ -1243,59 +1323,43 @@ function renderObserve() {
     return;
   }
   const sources = observeData.sources || {};
-  const failed = Object.values(sources).some((source) => !source.available || source.stale);
+  const failed = !sources.metrics?.available || Boolean(sources.metrics?.stale);
   if (!observeError) $("map-observe").textContent = failed ? "Partial / unavailable" : "Connected";
   container.append(element("p",
     `${observeData.service} · ${observeData.environment} · Checked ${when(observeData.checked_at)}. Runtime evidence only; not a deployment or merge approval.`,
     "hint"));
   const columns = element("div", undefined, "observe-signals");
-  for (const [name, title] of [["metrics", "HTTP metrics"], ["traces", "Recent traces"], ["logs", "Application logs"]]) {
-    const section = element("div", undefined, "stage-column");
-    section.append(element("h3", title, "stage-column-title"));
-    const source = sources[name];
-    if (!source?.available) {
-      section.append(element("p", source?.error === "not_configured"
-        ? "Source not configured." : "Source unavailable or invalid.", "empty"));
+  const section = element("div", undefined, "stage-column");
+  section.append(element("h3", "Application health", "stage-column-title"));
+  const source = sources.metrics;
+  if (!source?.available) {
+    section.append(element("p", source?.error === "not_configured"
+      ? "Source not configured." : "Metrics unavailable or invalid.", "empty"));
+  }
+  if (source?.stale) {
+    section.append(element("p", `Stale data from ${when(source.checked_at)}. Latest read failed.`, "notice warning"));
+  }
+  if (source?.data) {
+    for (const [key, title, scale, unit] of [
+      ["request_rate", "Request rate", 1, "requests/s"],
+      ["error_rate", "5xx error rate", 100, "%"],
+      ["p50_ms", "p50 latency", 1, "ms"],
+      ["p95_ms", "p95 latency", 1, "ms"],
+    ]) {
+      const value = source.data[key];
+      section.append(element("p", `${title}: ${typeof value === "number" && Number.isFinite(value)
+        ? `${(value * scale).toFixed(2)} ${unit}` : "No data"}`, "observe-metric"));
     }
-    if (source?.stale) {
-      section.append(element("p", `Stale data from ${when(source.checked_at)}. Latest read failed.`, "notice warning"));
-    }
-    if (source?.data && name === "metrics") {
-      for (const [key, title, scale, unit] of [
-        ["request_rate", "Request rate", 1, "requests/s"],
-        ["error_rate", "5xx error rate", 100, "%"],
-        ["p50_ms", "p50 latency", 1, "ms"],
-        ["p95_ms", "p95 latency", 1, "ms"],
-      ]) {
-        const value = source.data[key];
-        section.append(element("p", `${title}: ${typeof value === "number" && Number.isFinite(value)
-          ? `${(value * scale).toFixed(2)} ${unit}` : "No data"}`, "observe-metric"));
-      }
-    } else if (Array.isArray(source?.data)) {
-      for (const item of source.data) {
-        const row = element("div", undefined, "item observe-entry");
-        if (name === "traces") {
-          row.append(element("p",
-            `${item.operation} · ${Number(item.duration_ms).toFixed(2)} ms · ${item.status}${item.http_status ? ` · HTTP ${item.http_status}` : ""}`),
-          element("p", when(item.started_at)));
-        } else {
-          row.append(badge(item.severity, ["ERROR", "FATAL", "CRITICAL"].includes(item.severity) ? "bad" : ""),
-            element("p", item.message), element("p", when(item.timestamp)));
-          if (item.operation) row.append(element("p",
-            `${item.operation}${item.http_status ? ` · HTTP ${item.http_status}` : ""}`));
-        }
-        if (item.trace_id) {
-          row.append(observeButton(item.trace_id, `Show logs for trace ${item.trace_id}`, () => {
-            observeTraceId = item.trace_id;
-            return loadObserve();
-          }));
-        }
-        section.append(row);
-      }
-      if (!source.data.length) section.append(element("p", "No data in this window.", "empty"));
-    }
-    if (source?.truncated) section.append(element("p", "Showing up to 50 entries; results may be incomplete.", "hint"));
-    columns.append(section);
+  }
+  columns.append(section);
+  const links = current?.azure_links?.available ? current.azure_links.links : null;
+  if (links) {
+    const deepLinks = element("div", undefined, "stage-column");
+    deepLinks.append(element("h3", "Azure analysis", "stage-column-title"));
+    deepLinks.append(link("Open Azure Monitor / App Insights", links.application_insights));
+    deepLinks.append(link("Open Log Analytics", links.log_analytics));
+    deepLinks.append(link("Open Container Apps", links.container_apps));
+    columns.append(deepLinks);
   }
   container.append(columns);
   restoreStageFocus(container, focusTarget);
@@ -1366,6 +1430,12 @@ function renderRelay(relay) {
 
 $("refresh").addEventListener("click", refresh);
 $("interval").addEventListener("change", setIntervalChoice);
+$("theme-toggle").addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try { localStorage.setItem("factory-theme", next); } catch {}
+});
+applyTheme(initialTheme());
 $("journeys-view").addEventListener("click", () => {
   selectedStage = null;
   learnRequest++;

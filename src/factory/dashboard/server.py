@@ -3,12 +3,16 @@
 
 import argparse
 import copy
+import io
 import json
+import os
 import re
 import subprocess
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
@@ -86,6 +90,56 @@ class GitHub:
                 "checked_at": now(),
                 "error": "Could not read GitHub data.",
             }
+
+    def download_artifact(self, archive_url):
+        if not isinstance(archive_url, str):
+            return {"data": None, "error": "Artifact URL unavailable."}
+        try:
+            parsed = urlsplit(archive_url)
+        except (AttributeError, ValueError):
+            return {"data": None, "error": "Artifact URL unavailable."}
+        if parsed.scheme != "https" or parsed.netloc != "api.github.com":
+            return {"data": None, "error": "Artifact URL is not GitHub-hosted."}
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "factory-dashboard",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        request = Request(archive_url, headers=headers, method="GET")
+        try:
+            with self.opener.open(request, timeout=15) as response:
+                data = response.read(1024 * 1024 + 1)
+        except HTTPError as error:
+            if error.code != 302:
+                return {"data": None, "error": f"GitHub returned HTTP {error.code}."}
+            location = error.headers.get("Location")
+            if not isinstance(location, str):
+                return {"data": None, "error": "Artifact redirect unavailable."}
+            location_parsed = urlsplit(location)
+            if location_parsed.scheme != "https" or not (
+                location_parsed.netloc.endswith(".blob.core.windows.net")
+                or location_parsed.netloc.endswith(".actions.githubusercontent.com")
+                or location_parsed.netloc.endswith(".githubusercontent.com")
+            ):
+                return {
+                    "data": None,
+                    "error": "Artifact redirect is not GitHub-hosted.",
+                }
+            try:
+                with build_opener().open(
+                    Request(location, headers={"User-Agent": "factory-dashboard"}),
+                    timeout=15,
+                ) as response:
+                    data = response.read(1024 * 1024 + 1)
+            except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                return {"data": None, "error": "Could not download usage artifact."}
+        except (URLError, TimeoutError, OSError, ValueError):
+            return {"data": None, "error": "Could not download usage artifact."}
+        if len(data) > 1024 * 1024:
+            return {"data": None, "error": "Usage artifact exceeds read budget."}
+        return {"data": data, "checked_at": now(), "truncated": False}
 
 
 def checkout_revision():
@@ -205,6 +259,215 @@ def run_page(github, page, publication=False):
     return sanitize_runs(result)
 
 
+def _usage_number(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) and value >= 0:
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = float(value)
+        except ValueError:
+            return None
+        return parsed if parsed >= 0 else None
+    return None
+
+
+def _usage_record(payload):
+    if not isinstance(payload, dict):
+        return None
+    result = {
+        "aic": _usage_number(payload.get("aic")),
+        "input_tokens": _usage_number(
+            payload.get("input_tokens", payload.get("input"))
+        ),
+        "output_tokens": _usage_number(
+            payload.get("output_tokens", payload.get("output"))
+        ),
+        "cache_read_tokens": _usage_number(
+            payload.get("cache_read_tokens", payload.get("cache_read"))
+        ),
+        "cache_write_tokens": _usage_number(
+            payload.get("cache_write_tokens", payload.get("cache_write"))
+        ),
+    }
+    return result if any(value is not None for value in result.values()) else None
+
+
+def _parse_usage_archive(archive):
+    totals = {
+        "aic": 0.0,
+        "input_tokens": 0.0,
+        "output_tokens": 0.0,
+        "cache_read_tokens": 0.0,
+        "cache_write_tokens": 0.0,
+    }
+    found = False
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            names = [
+                name
+                for name in bundle.namelist()
+                if name.endswith(".json") or name.endswith(".jsonl")
+            ][:100]
+            for name in names:
+                if not name.endswith(("agent_usage.json", "agent_usage.jsonl")):
+                    continue
+                text = bundle.read(name).decode("utf-8")
+                records = (
+                    [json.loads(text)]
+                    if name.endswith(".json")
+                    else [
+                        json.loads(line) for line in text.splitlines() if line.strip()
+                    ]
+                )
+                for payload in records:
+                    record = _usage_record(payload)
+                    if record is None:
+                        continue
+                    found = True
+                    for key, value in record.items():
+                        if value is not None:
+                            totals[key] += value
+    except (
+        zipfile.BadZipFile,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        OSError,
+        RuntimeError,
+    ):
+        return None
+    if not found:
+        return None
+    return totals
+
+
+def gh_aw_usage(github, workflows, runs):
+    result = {
+        "available": False,
+        "incomplete": True,
+        "window": "24h",
+        "aic": None,
+        "input_tokens": None,
+        "output_tokens": None,
+        "cache_read_tokens": None,
+        "cache_write_tokens": None,
+        "by_workflow": [],
+        "runs": [],
+    }
+    if not hasattr(github, "download_artifact"):
+        result["error"] = "Usage artifact reads are unavailable."
+        return result
+    workflow_items = (workflows or {}).get("workflows", [])
+    gh_aw_ids = {
+        workflow["id"]
+        for workflow in workflow_items
+        if isinstance(workflow, dict)
+        and type(workflow.get("id")) is int
+        and isinstance(workflow.get("path"), str)
+        and workflow["path"].endswith(".lock.yml")
+    }
+    run_items = (runs or {}).get("workflow_runs", [])
+    now_time = datetime.now(UTC)
+    eligible = []
+    for run in run_items:
+        if not isinstance(run, dict) or run.get("workflow_id") not in gh_aw_ids:
+            continue
+        timestamp = run.get("run_started_at") or run.get("created_at")
+        if not isinstance(timestamp, str):
+            continue
+        try:
+            run_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if (now_time - run_time).total_seconds() <= 24 * 60 * 60:
+            eligible.append(run)
+    eligible.sort(
+        key=lambda run: run.get("run_started_at") or run.get("created_at") or "",
+        reverse=True,
+    )
+    checked = 0
+    found_count = 0
+    totals = {
+        "aic": 0.0,
+        "input_tokens": 0.0,
+        "output_tokens": 0.0,
+        "cache_read_tokens": 0.0,
+        "cache_write_tokens": 0.0,
+    }
+    workflow_totals = {}
+    workflow_names = {
+        workflow["id"]: workflow.get("name") or workflow.get("path")
+        for workflow in workflow_items
+        if isinstance(workflow, dict) and type(workflow.get("id")) is int
+    }
+    for run in eligible[:20]:
+        run_id = run.get("id")
+        if type(run_id) is not int:
+            continue
+        checked += 1
+        artifacts = github.get(f"/actions/runs/{run_id}/artifacts?per_page=100")
+        payload = artifacts.get("data")
+        usage_artifact = next(
+            (
+                artifact
+                for artifact in (
+                    payload.get("artifacts", []) if isinstance(payload, dict) else []
+                )
+                if isinstance(artifact, dict) and artifact.get("name") == "usage"
+            ),
+            None,
+        )
+        if usage_artifact is None:
+            continue
+        archive_url = usage_artifact.get("archive_download_url")
+        archive = github.download_artifact(archive_url)
+        if not isinstance(archive.get("data"), bytes):
+            continue
+        usage = _parse_usage_archive(archive["data"])
+        if usage is None:
+            continue
+        found_count += 1
+        workflow_id = run.get("workflow_id")
+        name = workflow_names.get(workflow_id, "GH-AW workflow")
+        if name not in workflow_totals:
+            workflow_totals[name] = {key: 0.0 for key in totals}
+        entry = {
+            "run_id": run_id,
+            "workflow": name,
+            "aic": round(usage["aic"], 3),
+            "input_tokens": int(usage["input_tokens"]),
+            "output_tokens": int(usage["output_tokens"]),
+            "cache_read_tokens": int(usage["cache_read_tokens"]),
+            "cache_write_tokens": int(usage["cache_write_tokens"]),
+        }
+        result["runs"].append(entry)
+        for key, value in usage.items():
+            totals[key] += value
+            workflow_totals[name][key] += value
+    if found_count:
+        result["available"] = True
+        for key, value in totals.items():
+            result[key] = round(value, 3) if key == "aic" else int(value)
+        result["by_workflow"] = [
+            {
+                "workflow": name,
+                "aic": round(values["aic"], 3),
+                "input_tokens": int(values["input_tokens"]),
+                "output_tokens": int(values["output_tokens"]),
+                "cache_read_tokens": int(values["cache_read_tokens"]),
+                "cache_write_tokens": int(values["cache_write_tokens"]),
+            }
+            for name, values in workflow_totals.items()
+        ]
+    result["incomplete"] = checked > found_count
+    if checked == 0:
+        result["error"] = "No GH-AW runs were observed in the 24-hour window."
+    elif found_count == 0:
+        result["error"] = "Usage artifacts were unavailable for observed GH-AW runs."
+    return result
+
+
 def worker_jobs(github, workflows, runs):
     """Fetch a bounded, display-only view of active worker job attempts."""
     worker = next(
@@ -271,6 +534,106 @@ def worker_jobs(github, workflows, runs):
                 entry["checked_at"] = result.get("checked_at")
         projected.append(entry)
     return {"runs": projected, "omitted": max(0, len(active) - 5)}
+
+
+def azure_portal_links():
+    subscription = os.getenv("DASHBOARD_AZURE_SUBSCRIPTION_ID")
+    prefix = os.getenv("DASHBOARD_AZURE_RESOURCE_PREFIX")
+    tenant = os.getenv("DASHBOARD_AZURE_TENANT_ID")
+    workspace = os.getenv("AZURE_WORKSPACE_ID")
+    if not all(isinstance(value, str) and value for value in (subscription, prefix)):
+        return {
+            "available": False,
+            "error": "Azure Portal links are not configured.",
+        }
+    tenant_fragment = f"@{tenant}/" if tenant else ""
+    platform_group = f"{prefix}-platform"
+    links = {
+        "container_apps": (
+            f"https://portal.azure.com/#{tenant_fragment}blade/"
+            f"Microsoft_Azure_ContainerApps/ContainerAppsMenuBlade/"
+        ),
+        "application_insights": (
+            f"https://portal.azure.com/#{tenant_fragment}resource/"
+            f"subscriptions/{subscription}/resourceGroups/{platform_group}/"
+            f"providers/microsoft.insights/components/{prefix}-insights"
+        ),
+        "log_analytics": (
+            f"https://portal.azure.com/#{tenant_fragment}resource/"
+            f"subscriptions/{subscription}/resourceGroups/{platform_group}/"
+            f"providers/microsoft.operationalinsights/workspaces/{prefix}-logs"
+        ),
+    }
+    if workspace:
+        links["workspace_id"] = workspace
+    return {"available": True, "links": links}
+
+
+def factory_metrics(snapshot):
+    issues = (
+        snapshot.get("issues", {}).get("data")
+        if isinstance(snapshot.get("issues"), dict)
+        else None
+    )
+    runs_result = snapshot.get("runs")
+    runs_data = runs_result.get("data") if isinstance(runs_result, dict) else None
+    runs = runs_data.get("workflow_runs") if isinstance(runs_data, dict) else None
+    publication_result = snapshot.get("publication_runs")
+    publication_runs = (
+        publication_result.get("data") if isinstance(publication_result, dict) else None
+    )
+    if isinstance(publication_runs, dict):
+        publication_runs = publication_runs.get("workflow_runs")
+    ready = (
+        sum(
+            1
+            for issue in issues
+            if not issue.get("pull_request")
+            and any(
+                label.get("name") == "factory:ready"
+                for label in issue.get("labels", [])
+            )
+        )
+        if isinstance(issues, list)
+        else None
+    )
+    active = (
+        sum(
+            1
+            for run in runs
+            if run.get("status")
+            in ("queued", "in_progress", "requested", "pending", "waiting")
+        )
+        if isinstance(runs, list)
+        else None
+    )
+    deploy_count = None
+    if isinstance(publication_runs, list):
+        now_time = datetime.now(UTC)
+        deploy_count = 0
+        for run in publication_runs:
+            if run.get("head_branch") != "main":
+                continue
+            timestamp = run.get("run_started_at") or run.get("created_at")
+            if not isinstance(timestamp, str):
+                continue
+            try:
+                run_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if (
+                run.get("status") == "completed"
+                and run.get("conclusion") == "success"
+                and (now_time - run_time).total_seconds() <= 24 * 60 * 60
+            ):
+                deploy_count += 1
+    return {
+        "ready": ready,
+        "active_runs": active,
+        "deploys_24h": deploy_count,
+        "cycle_median_minutes": None,
+        "cycle_source": "unavailable",
+    }
 
 
 def snapshot(github):
@@ -436,6 +799,13 @@ def snapshot(github):
     results["repo_url"] = WEB
     results["generated_at"] = now()
     results["relay"] = {"enabled": False}
+    results["ai_usage"] = gh_aw_usage(
+        github,
+        results["workflows"].get("data"),
+        results["runs"].get("data"),
+    )
+    results["factory_metrics"] = factory_metrics(results)
+    results["azure_links"] = azure_portal_links()
     enrich_snapshot(results, workflow_trigger)
     return results
 

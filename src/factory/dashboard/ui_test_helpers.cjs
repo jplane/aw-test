@@ -57,6 +57,14 @@ function fixture() {
   const result = (data) => ({ data, checked_at: "2026-01-01T00:00:00Z", truncated: false });
   return {
     authenticated: false,
+    azure_links: {
+      available: true,
+      links: {
+        application_insights: "https://portal.azure.com/app-insights",
+        log_analytics: "https://portal.azure.com/log-analytics",
+        container_apps: "https://portal.azure.com/container-apps",
+      },
+    },
     generated_at: "2026-01-01T00:00:00Z",
     checkout_revision: "abc123",
     workflows: result({ workflows: [

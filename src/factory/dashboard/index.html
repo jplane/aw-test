@@ -11,6 +11,7 @@
   <header>
     <div><p class="eyebrow">JPLANE / AW-TEST</p><h1>Factory dashboard</h1></div>
     <div class="controls">
+      <button id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">Theme: Light</button>
       <label for="interval">Auto-refresh</label>
       <select id="interval"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
       <span id="relay-state" class="pill" role="status" aria-label="Relay: Unknown. Status has not been checked." title="Relay status has not been checked.">Relay: Unknown</span>
@@ -21,6 +22,13 @@
     <div id="notice" class="notice" role="status" hidden></div>
     <section class="flow-section" aria-label="Factory flow stages">
       <div class="flow-heading"><div><p class="eyebrow">THE FACTORY AT A GLANCE</p><p class="flow-intro">Follow the work, from idea to production.</p></div><span class="flow-hint">Select a stage to explore</span></div>
+      <div class="metric-strip" aria-label="Factory metrics">
+        <div class="metric-card"><span>AI spend · 24h</span><strong id="metric-ai">Unknown</strong><small id="metric-ai-detail">Loading</small></div>
+        <div class="metric-card"><span>Throughput · 24h</span><strong id="metric-deploys">Unknown</strong><small id="metric-deploys-detail">Loading</small></div>
+        <div class="metric-card"><span>Avg cycle time</span><strong id="metric-cycle">Unknown</strong><small id="metric-cycle-detail">Issue → merged PR</small></div>
+        <div class="metric-card"><span>Factory queue</span><strong id="metric-ready">Unknown</strong><small id="metric-ready-detail">Loading</small></div>
+        <div class="metric-card"><span>Active work</span><strong id="metric-active">Unknown</strong><small id="metric-active-detail">Loading</small></div>
+      </div>
       <div class="map" aria-label="Factory flow">
         <button class="stage" data-stage="find"><span class="stage-number">01</span><strong>Find</strong><span>Open issues</span><small id="map-find">Loading</small></button>
         <span class="arrow" data-flow-link="find-triage" aria-hidden="true">→</span>
@@ -36,7 +44,7 @@
         <span class="arrow future-arrow" data-flow-link="deploy-observe" aria-hidden="true">←</span>
         <button class="stage" data-stage="observe" type="button"><span class="stage-number">07</span><strong>Observe</strong><span>Backend runtime telemetry</span><small id="map-observe">Select to connect</small></button>
         <span class="arrow future-arrow" data-flow-link="observe-learn" aria-hidden="true">←</span>
-        <button class="stage" data-stage="learn" type="button"><span class="stage-number">08</span><strong>Learn</strong><span>Evidence-backed findings</span><small>Select to connect</small></button>
+        <button class="stage" data-stage="learn" type="button"><span class="stage-number">07</span><strong>Learn</strong><span>Evidence-backed findings</span><small>Select to connect</small></button>
         <span class="arrow vertical-arrow" data-flow-link="learn-triage" aria-hidden="true">↑</span>
       </div>
       <div class="status-strip" aria-label="Observed factory status">
@@ -47,7 +55,7 @@
       </div>
     </section>
     <section id="attention-panel" class="attention-panel live-section" aria-labelledby="attention-title">
-      <div><p class="eyebrow">FACTORY SIGNALS</p><h2 id="attention-title" tabindex="-1">Needs attention</h2></div>
+      <div><p class="eyebrow">FACTORY SIGNALS</p><h2 id="attention-title" tabindex="-1">Attention queue</h2></div>
       <div id="attention-summary" role="status">Loading observed activity...</div>
     </section>
     <div class="view-navigation"><button id="journeys-view" type="button" aria-pressed="true">Issue journeys</button><span>Explore work across stages, or select a stage above.</span></div>
