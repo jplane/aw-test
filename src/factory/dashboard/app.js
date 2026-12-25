@@ -128,6 +128,19 @@ function publicationTime(run) {
   return run.run_started_at || run.created_at;
 }
 
+function publicationCount(snapshot) {
+  const source = snapshot.publication_runs;
+  const runs = data(source, "workflow_runs");
+  if (!Array.isArray(runs) || source.error || source.truncated) return null;
+  const now = Date.now();
+  return runs.filter((run) => {
+    const started = Date.parse(publicationTime(run));
+    return run.head_branch === "main" && run.status === "completed"
+      && run.conclusion === "success" && Number.isFinite(started)
+      && now - started <= 24 * 60 * 60 * 1000;
+  }).length;
+}
+
 function publicationStatus(run) {
   return run.status === "completed" && !run.conclusion ? "unknown" : stateText(run);
 }
@@ -357,6 +370,7 @@ function addPull(parent, pr, snapshot, status = pr.draft ? "Draft" : "Open PR",
   if (approvalRequired) detail += " · Owner approval required";
   const item = addItem(parent, `PR #${pr.number} ${pr.title}`, detail, status, kind,
     `https://github.com/jplane/aw-test/pull/${pr.number}`);
+  if (Number.isSafeInteger(pr.number) && pr.number > 0) item.dataset.focusKey = `pr:${pr.number}`;
   const issueNumbers = new Set(Array.isArray(pr.issue_numbers) ? pr.issue_numbers : []);
   const branchIssue = issueNumber(pr.head_branch || "");
   if (branchIssue) issueNumbers.add(branchIssue);
@@ -367,10 +381,13 @@ function appendIssueContext(parent, number, snapshot) {
   if (!Number.isSafeInteger(number) || number <= 0) return;
   parent.dataset.issueNumber = String(number);
   const details = element("details", undefined, "issue-details");
-  details.open = expandedJourneys.has(number);
+  details.dataset.issueNumber = String(number);
+  const expansionKey = parent.dataset.focusKey ? `${parent.dataset.focusKey}:issue:${number}` : null;
+  details.open = expansionKey !== null && expandedJourneys.has(expansionKey);
   details.addEventListener("toggle", () => {
-    if (details.open) expandedJourneys.add(number);
-    else expandedJourneys.delete(number);
+    if (!expansionKey) return;
+    if (details.open) expandedJourneys.add(expansionKey);
+    else expandedJourneys.delete(expansionKey);
   });
   const summary = element("summary", `Issue #${number} context`);
   summary.setAttribute("aria-label", `Issue ${number} context`);
@@ -424,8 +441,11 @@ function appendIssueContext(parent, number, snapshot) {
   parent.append(details);
 }
 
-function addRunRow(parent, run, snapshot) {
+function addRunRow(parent, run, snapshot, location = "run") {
   const row = element("article", undefined, "item run-row");
+  if (Number.isSafeInteger(run.id) && run.id > 0) {
+    row.dataset.focusKey = `${location}:${run.id}:${run.run_attempt ?? "unknown"}`;
+  }
   const main = element("div", undefined, "run-main");
   const heading = element("div", undefined, "item-title");
   const title = run.display_title || run.name || "Workflow run";
@@ -481,27 +501,36 @@ function readyForHumanReview(pr, snapshot) {
 function stageFocusTarget(container) {
   const active = document.activeElement;
   if (!container.contains(active)) return null;
+  const card = [...container.querySelectorAll("article")]
+    .find((item) => item.dataset.focusKey && item.contains(active));
+  const details = [...container.querySelectorAll("details")]
+    .find((item) => item.dataset.issueNumber && item.contains(active));
+  if (details && !card) return { type: "fallback" };
+  const scope = { card: card?.dataset.focusKey, issue: details?.dataset.issueNumber };
   if (active.tagName === "A") {
-    const journey = [...container.querySelectorAll("article")]
-      .find((card) => card.dataset.issueNumber && card.contains(active));
-    return { type: "link", href: active.href, journey: journey?.dataset.issueNumber };
+    return { type: "link", href: active.href, ...scope };
   }
   if (active.tagName === "BUTTON") {
     const label = active.getAttribute("aria-label");
     if (label) return { type: "button", label };
   }
   if (active.tagName === "SELECT") return { type: "select", label: active.getAttribute("aria-label") };
-  if (active.tagName === "SUMMARY") return { type: "summary", label: active.getAttribute("aria-label") };
+  if (active.tagName === "SUMMARY") return { type: "summary", label: active.getAttribute("aria-label"), ...scope };
   return { type: "fallback" };
 }
 
 function restoreStageFocus(container, target, fallback = $("issue-flows-title")) {
   if (!target) return;
   let replacement;
+  let scope = target.card
+    ? [...container.querySelectorAll("article")].find((item) => item.dataset.focusKey === target.card)
+    : container;
+  if (scope && target.issue) {
+    scope = [...scope.querySelectorAll("details")]
+      .find((item) => item.dataset.issueNumber === target.issue);
+    if (scope && target.type === "link" && !scope.open) scope = null;
+  }
   if (target.type === "link") {
-    const scope = target.journey
-      ? [...container.querySelectorAll("article")].find((card) => card.dataset.issueNumber === target.journey)
-      : container;
     if (scope) {
       replacement = [...scope.querySelectorAll("a")].find((item) => item.href === target.href);
       if (replacement && [...scope.querySelectorAll("details")]
@@ -511,7 +540,7 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
     replacement = [...container.querySelectorAll("button")]
       .find((item) => item.getAttribute("aria-label") === target.label && !item.disabled);
   } else if (target.type === "select" || target.type === "summary") {
-    replacement = [...container.querySelectorAll(target.type)]
+    replacement = [...(scope?.querySelectorAll(target.type) || [])]
       .find((item) => item.getAttribute("aria-label") === target.label);
   }
   (replacement || fallback).focus();
@@ -608,6 +637,7 @@ function renderStage(snapshot) {
           selectedStage === "triage" ? "Marked factory:ready" : "Open issue",
           selectedStage === "triage" ? "Ready" : "Open issue", "",
           `https://github.com/jplane/aw-test/issues/${issue.number}`);
+        if (Number.isSafeInteger(issue.number) && issue.number > 0) row.dataset.focusKey = `issue:${issue.number}`;
         appendIssueContext(row, issue.number, snapshot);
       }, "No matching open issues found in the fetched page.", errorMessage);
     } else if (selectedStage === "build") {
@@ -632,7 +662,7 @@ function renderStage(snapshot) {
       } else {
         const latest = publishRuns[0];
         if (latest) {
-          addRunRow(resourceList, { ...latest, display_title: "Latest observed run" }, snapshot);
+          addRunRow(resourceList, { ...latest, display_title: "Latest observed run" }, snapshot, "latest");
         } else {
           resourceList.append(element("div", "No publication runs in loaded history.", "stage-detail"));
         }
@@ -800,8 +830,9 @@ function render(snapshot) {
   $("metric-active").textContent = activeRuns == null ? "Unknown" : `${activeRuns} runs`;
   $("metric-active-detail").textContent = activeRuns == null
     ? "Source unavailable" : `Active workflows in loaded pages${snapshot.runs?.truncated || snapshot.runs?.error ? " · incomplete" : ""}`;
-  $("metric-deploys").textContent = metrics.deploys_24h == null ? "Unknown" : `${metrics.deploys_24h} publication${metrics.deploys_24h === 1 ? "" : "s"}`;
-  $("metric-deploys-detail").textContent = metrics.deploys_24h == null
+  const publications = publicationCount(snapshot);
+  $("metric-deploys").textContent = publications == null ? "Unknown" : `${publications} publication${publications === 1 ? "" : "s"}`;
+  $("metric-deploys-detail").textContent = publications == null
     ? "Publication history unavailable" : "Successful main runs";
   $("metric-cycle").textContent = metrics.cycle_median_minutes == null
     ? "Unknown" : `${metrics.cycle_median_minutes}m`;

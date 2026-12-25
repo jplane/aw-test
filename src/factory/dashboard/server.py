@@ -470,7 +470,7 @@ def _parse_usage_archive(archive):
     except (
         zipfile.BadZipFile,
         UnicodeDecodeError,
-        json.JSONDecodeError,
+        ValueError,
         OSError,
         RuntimeError,
     ):

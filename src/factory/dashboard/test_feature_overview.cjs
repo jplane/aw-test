@@ -42,6 +42,36 @@ test("focus on a shared PR stays in the same issue context, then falls back", as
   assert.equal(document.activeElement, elements["issue-flows-title"]);
 });
 
+test("shared issue context keeps focus and expansion on the same run", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs.push({
+    id: 12, workflow_id: 2, run_attempt: 1, status: "in_progress",
+    display_title: "Factory Coding Worker - Issue #46",
+  });
+  const { elements, document } = await setup(snapshot);
+  const cards = () => [...elements["issue-flows"].querySelectorAll("article")]
+    .filter((card) => card.dataset.focusKey?.startsWith("run:"));
+  const second = cards().find((card) => card.dataset.focusKey === "run:12:1");
+  const details = second.querySelectorAll("details")[0];
+  details.open = true;
+  details.events.toggle();
+  details.children[0].focus();
+  await elements.refresh.click();
+  let updated = cards().find((card) => card.dataset.focusKey === "run:12:1");
+  assert.equal(document.activeElement, updated.querySelectorAll("summary")[0]);
+  assert.equal(cards().find((card) => card.dataset.focusKey.startsWith("run:11:"))
+    .querySelectorAll("details")[0].open, false);
+  const link = [...updated.querySelectorAll("a")].find((item) => item.href.endsWith("/issues/46"));
+  link.focus();
+  await elements.refresh.click();
+  updated = cards().find((card) => card.dataset.focusKey === "run:12:1");
+  assert.equal(updated.contains(document.activeElement), true);
+  assert.equal(document.activeElement.href, link.href);
+  snapshot.runs.data.workflow_runs.pop();
+  await elements.refresh.click();
+  assert.equal(document.activeElement, elements["issue-flows-title"]);
+});
+
 test("unavailable issue associations remain explicitly incomplete", async () => {
   const snapshot = fixture();
   snapshot.runs = { data: null, error: "Unavailable" };

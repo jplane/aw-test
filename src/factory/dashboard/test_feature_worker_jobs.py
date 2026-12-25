@@ -115,6 +115,18 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertIsNone(parsed["input_tokens"])
         self.assertEqual(parsed["output_tokens"], 300)
 
+    def test_usage_archive_rejects_oversized_integer_parse_errors(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "agent/token_usage.jsonl", '{"input_tokens":' + "9" * 10000 + "}"
+            )
+        self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
+        with patch.object(
+            dashboard.json, "loads", side_effect=ValueError("integer too large")
+        ):
+            self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
+
     def test_usage_archive_handles_overflow_and_invalid_records_as_incomplete(self):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as bundle:

@@ -151,3 +151,33 @@ test("truncated publication history loads its own pages without inventing a rele
   await more.click();
   assert.match(elements["issue-flows"].textContent, /Release manifest unavailable/);
 });
+
+test("publication metric reflects complete loaded pages rather than the initial snapshot", async () => {
+  const snapshot = publicationSnapshot();
+  snapshot.factory_metrics = { deploys_24h: 99 };
+  snapshot.publication_runs.data.workflow_runs = [{
+    id: 81, head_branch: "main", status: "completed", conclusion: "failure",
+    created_at: new Date().toISOString(),
+  }];
+  snapshot.publication_runs.truncated = true;
+  const { elements, stages, setFetch } = await setup(snapshot);
+  assert.equal(elements["metric-deploys"].textContent, "Unknown");
+  stages[5].click();
+  setFetch(async () => ({
+    ok: true, json: async () => ({
+      data: { workflow_runs: [
+        { id: 80, head_branch: "main", status: "completed", conclusion: "success",
+          created_at: new Date().toISOString() },
+        { id: 82, head_branch: "feature", status: "completed", conclusion: "success",
+          created_at: new Date().toISOString() },
+        { id: 83, head_branch: "main", status: "completed", conclusion: "success",
+          created_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() },
+      ] }, page: 2, truncated: false,
+    }),
+  }));
+  const more = [...elements["issue-flows"].querySelectorAll("button")]
+    .find((button) => button.className === "load-more");
+  await more.click();
+  assert.equal(elements["metric-deploys"].textContent, "1 publication");
+  assert.equal(elements["metric-deploys-detail"].textContent, "Successful main runs");
+});
