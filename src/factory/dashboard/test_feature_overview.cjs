@@ -262,6 +262,8 @@ test("phase reads retry budget omissions and discard results from before refresh
   await elements.refresh.click();
   assert.equal(pending.length, 1);
   await elements.refresh.click();
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 2);
   pending[0]({ ok: true, json: async () => ({
     runs: [{ run_id: 11, attempt: 1, jobs: [{ name: "stale", status: "completed", conclusion: "success" }] }],
   }) });
@@ -278,6 +280,79 @@ test("phase reads retry budget omissions and discard results from before refresh
   }) });
   await new Promise(setImmediate);
   assert.match(elements["issue-flows"].textContent, /fresh: success/);
+});
+
+test("phase queue drops hidden pages and does not retry after switching to Learn", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs = [];
+  snapshot.workflows.data.workflows.push({ id: 4, path: ".github/workflows/factory-review-gate.yml" });
+  const { elements, stages, setFetch } = await setup(snapshot);
+  stages[4].click();
+  snapshot.runs.data.workflow_runs = Array.from({ length: 11 }, (_, i) => ({
+    id: i + 100, workflow_id: 4, run_attempt: 1, status: "completed", conclusion: "success",
+  }));
+  const pending = [];
+  setFetch(async (url) => {
+    if (url === "/api/snapshot") return { ok: true, json: async () => snapshot };
+    if (url.startsWith("/api/run-phases?")) {
+      return new Promise((resolve) => pending.push({ url, resolve }));
+    }
+    return { ok: true, json: async () => ({ enabled: false, runs: [], issues: [] }) };
+  });
+  await elements.refresh.click();
+  const next = [...elements["issue-flows"].querySelectorAll("button")]
+    .find((button) => button.getAttribute("aria-label") === "Next page of workflow runs");
+  next.click();
+  pending[0].resolve({ ok: true, json: async () => ({
+    runs: Array.from({ length: 5 }, (_, i) => ({
+      run_id: i + 100, attempt: 1, error: "Job read budget exhausted.",
+    })),
+  }) });
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 2);
+  assert.match(pending[1].url, /run=110%3A1/);
+  assert.doesNotMatch(pending[1].url, /run=10[0-9]/);
+  stages[6].click();
+  pending[1].resolve({ ok: true, json: async () => ({
+    runs: [{ run_id: 110, attempt: 1, error: "Job read budget exhausted." }],
+  }) });
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 2);
+});
+
+test("refresh keeps focused cached phases visible while revalidating", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs = [];
+  snapshot.worker_jobs = { runs: [] };
+  const { elements, document, setFetch } = await setup(snapshot);
+  snapshot.runs.data.workflow_runs = [{
+    id: 11, workflow_id: 2, run_attempt: 1, status: "in_progress",
+  }];
+  const pending = [];
+  setFetch(async (url) => {
+    if (url === "/api/snapshot") return { ok: true, json: async () => snapshot };
+    if (url.startsWith("/api/run-phases?")) return new Promise((resolve) => pending.push(resolve));
+    return { ok: true, json: async () => ({ enabled: false }) };
+  });
+  await elements.refresh.click();
+  pending[0]({ ok: true, json: async () => ({
+    runs: [{ run_id: 11, attempt: 1, jobs: [{ name: "Agent", status: "in_progress" }] }],
+  }) });
+  await new Promise(setImmediate);
+  elements["issue-flows"].querySelectorAll("li")[0].focus();
+  await elements.refresh.click();
+  assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: in progress");
+  assert.match(elements["issue-flows"].textContent, /Refreshing phases; previous data shown/);
+  pending[1]({ ok: true, json: async () => ({
+    runs: [{ run_id: 11, attempt: 1, jobs: [{ name: "Agent", status: "completed", conclusion: "success" }] }],
+  }) });
+  await new Promise(setImmediate);
+  assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: success");
+  await elements.refresh.click();
+  pending[2]({ ok: false, status: 503 });
+  await new Promise(setImmediate);
+  assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: success");
+  assert.match(elements["issue-flows"].textContent, /Phase data unavailable:.*Previous data shown/);
 });
 
 test("elapsed time uses the observed attempt start, not an earlier run creation", async () => {

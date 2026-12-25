@@ -69,7 +69,8 @@ are not deleted by the code cleanup.
   artifact listing and downloads
   share an eight-second read budget per snapshot; unfinished usage is partial.
   Visible run phases load progressively in batches of up to five, each with an
-  eight-second read budget; failed or incomplete reads remain explicit.
+  eight-second read budget; failed or incomplete reads remain explicit. During
+  refresh, previously loaded phases remain visible and are marked until revalidated.
   Learn reads share a twelve-second budget and project sanitized jobs for the
   observed attempt. The health rail requests metrics only, not logs or traces.
   Ambiguous or over-budget usage archives are treated as unavailable; missing

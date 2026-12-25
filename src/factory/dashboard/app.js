@@ -9,7 +9,8 @@ let busy = false;
 let loadingRunPage = false;
 let phaseGeneration = 0;
 let phaseScheduled = false;
-let phaseLoading = false;
+let phaseLoading = null;
+let visiblePhases = new Set();
 const phaseResults = new Map();
 const phaseQueue = new Map();
 const phaseRetries = new Map();
@@ -458,7 +459,10 @@ function queuePhases(run) {
   if (!Number.isSafeInteger(run.id) || run.id <= 0 ||
       !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) return null;
   const key = `${run.id}:${run.run_attempt}`;
-  if (!phaseResults.has(key) && !phaseQueue.has(key)) {
+  visiblePhases.add(key);
+  const previous = phaseResults.get(key);
+  if ((!previous || previous.revalidate) && !phaseQueue.has(key)) {
+    if (previous) phaseResults.set(key, { ...previous, revalidate: false, refreshing: true });
     phaseQueue.set(key, run);
     if (!phaseScheduled && !phaseLoading) {
       phaseScheduled = true;
@@ -468,45 +472,72 @@ function queuePhases(run) {
   return phaseResults.get(key) || { loading: true };
 }
 
+function prunePhaseQueue() {
+  for (const key of phaseQueue.keys()) {
+    if (visiblePhases.has(key)) continue;
+    phaseQueue.delete(key);
+    const previous = phaseResults.get(key);
+    if (previous?.refreshing) phaseResults.set(key, { ...previous, refreshing: false, revalidate: true });
+  }
+}
+
 async function loadPhaseBatch() {
   phaseScheduled = false;
+  prunePhaseQueue();
   if (phaseLoading || !phaseQueue.size) return;
-  phaseLoading = true;
-  const generation = phaseGeneration;
+  const request = { generation: phaseGeneration, controller: new AbortController() };
+  phaseLoading = request;
   const batch = [...phaseQueue.entries()].slice(0, 5);
   for (const [key] of batch) {
     phaseQueue.delete(key);
-    phaseResults.set(key, { loading: true });
+    if (!phaseResults.has(key)) phaseResults.set(key, { loading: true });
   }
   try {
     const query = batch.map(([key]) => `run=${encodeURIComponent(key)}`).join("&");
-    const response = await fetch(`/api/run-phases?${query}`, { cache: "no-store" });
+    const response = await fetch(`/api/run-phases?${query}`, { cache: "no-store", signal: request.controller.signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
     if (!Array.isArray(result.runs)) throw new Error("Invalid phase data");
-    if (generation === phaseGeneration) {
+    if (request.generation === phaseGeneration) {
       for (const [key, run] of batch) {
         const [id, attempt] = key.split(":").map(Number);
         const entry = result.runs.find((item) => item.run_id === id && item.attempt === attempt);
         if (entry?.error === "Job read budget exhausted." && (phaseRetries.get(key) || 0) < 2) {
           phaseRetries.set(key, (phaseRetries.get(key) || 0) + 1);
-          phaseResults.delete(key);
-          phaseQueue.set(key, run);
+          const previous = phaseResults.get(key);
+          if (Array.isArray(previous?.jobs)) {
+            phaseResults.set(key, { ...previous, refreshing: visiblePhases.has(key), revalidate: !visiblePhases.has(key) });
+          } else {
+            phaseResults.delete(key);
+          }
+          if (visiblePhases.has(key)) phaseQueue.set(key, run);
         } else {
-          phaseResults.set(key, entry || { error: "Run phases unavailable." });
+          const result = entry || { error: "Run phases unavailable." };
+          const previous = phaseResults.get(key);
+          phaseResults.set(key, result.error && Array.isArray(previous?.jobs)
+            ? { ...previous, refreshing: false, revalidate: false, error: result.error }
+            : result);
         }
       }
     }
   } catch (error) {
-    if (generation === phaseGeneration) {
-      for (const [key] of batch) phaseResults.set(key, { error: `Could not load phases (${error.message}).` });
+    if (request.generation === phaseGeneration) {
+      for (const [key] of batch) {
+        const previous = phaseResults.get(key);
+        const detail = `Could not load phases (${error.message}).`;
+        phaseResults.set(key, Array.isArray(previous?.jobs)
+          ? { ...previous, refreshing: false, revalidate: false, error: detail }
+          : { error: detail });
+      }
     }
   } finally {
-    phaseLoading = false;
-    if (generation === phaseGeneration && current && selectedStage !== "learn") renderStage(current);
-    if (phaseQueue.size && !phaseScheduled) {
-      phaseScheduled = true;
-      Promise.resolve().then(loadPhaseBatch);
+    if (phaseLoading === request) {
+      phaseLoading = null;
+      if (request.generation === phaseGeneration && current && selectedStage !== "learn") renderStage(current);
+      if (phaseQueue.size && !phaseScheduled) {
+        phaseScheduled = true;
+        Promise.resolve().then(loadPhaseBatch);
+      }
     }
   }
 }
@@ -556,7 +587,8 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   }
   if (jobs.length) phases.append(track, phaseDetail);
   if (phaseData?.loading) phases.append(element("p", "Loading phases…", "hint"));
-  else if (phaseData?.error) phases.append(element("p", `Phase data unavailable: ${phaseData.error}`, "hint"));
+  else if (phaseData?.refreshing || phaseData?.revalidate) phases.append(element("p", "Refreshing phases; previous data shown.", "hint"));
+  else if (phaseData?.error) phases.append(element("p", `Phase data unavailable: ${phaseData.error}${phaseData.stale ? " Previous data shown." : ""}`, "hint"));
   else if (!phaseData?.jobs?.length && !phaseData?.truncated) phases.append(element("p", "Phase data unavailable.", "hint"));
   if (phaseData?.truncated) phases.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
   const usage = snapshot.ai_usage?.runs?.find((entry) =>
@@ -650,7 +682,9 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
 
 function renderStage(snapshot) {
   paginationControls = new Map();
+  visiblePhases = new Set();
   if (selectedStage === "learn") {
+    prunePhaseQueue();
     renderLearn();
     document.querySelectorAll(".stage").forEach((button) => {
       button.classList.toggle("selected", button.dataset.stage === selectedStage);
@@ -658,7 +692,10 @@ function renderStage(snapshot) {
     });
     return;
   }
-  if (!snapshot) return;
+  if (!snapshot) {
+    prunePhaseQueue();
+    return;
+  }
   $("factory-delivery").hidden = false;
   const workflows = data(snapshot.workflows, "workflows");
   const issues = data(snapshot.issues);
@@ -794,6 +831,7 @@ function renderStage(snapshot) {
     button.classList.toggle("selected", button.dataset.stage === selectedStage);
     button.setAttribute("aria-pressed", String(button.dataset.stage === selectedStage));
   });
+  prunePhaseQueue();
   restoreStageFocus(container, focusTarget);
 }
 
@@ -1003,7 +1041,15 @@ async function refresh() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const snapshot = await response.json();
     phaseGeneration++;
-    phaseResults.clear();
+    if (phaseLoading) phaseLoading.controller.abort();
+    phaseLoading = null;
+    for (const [key, result] of phaseResults) {
+      if (Array.isArray(result.jobs)) {
+        phaseResults.set(key, { ...result, error: undefined, stale: true, revalidate: true, refreshing: false });
+      } else {
+        phaseResults.delete(key);
+      }
+    }
     phaseQueue.clear();
     phaseRetries.clear();
     snapshotFailure = null;

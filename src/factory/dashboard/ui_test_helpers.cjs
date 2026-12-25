@@ -115,6 +115,7 @@ async function setup(snapshot = fixture()) {
     fetch: (...args) => fetchImpl(...args),
     setInterval: (fn, delay) => { intervals.push({ fn, delay }); return intervals.length; },
     clearInterval: (id) => { if (id) intervals[id - 1].cleared = true; },
+    AbortController,
     Date,
     console,
   };

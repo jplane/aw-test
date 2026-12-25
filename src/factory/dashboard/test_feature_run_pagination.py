@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -173,6 +175,42 @@ class RunPaginationTests(unittest.TestCase):
             self.assertEqual(self.request("/api/snapshot")[0], 200)
         self.assertEqual(self.request("/api/runs?page=2")[0], 200)
         self.assertEqual(self.request("/api/run-phases?run=20:1")[0], 200)
+
+    def test_slow_phase_reads_do_not_block_cached_snapshots(self):
+        snapshot = {
+            "workflows": {
+                "data": {
+                    "workflows": [{"id": 1, "path": ".github/workflows/backend-ci.yml"}]
+                }
+            },
+            "runs": {
+                "data": {
+                    "workflow_runs": [{"id": 10, "workflow_id": 1, "run_attempt": 1}]
+                }
+            },
+        }
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_jobs(*_args):
+            started.set()
+            release.wait(5)
+            return {"runs": []}
+
+        with (
+            patch.object(dashboard, "snapshot", return_value=snapshot),
+            patch.object(dashboard, "worker_jobs", side_effect=slow_jobs),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            self.assertEqual(self.request("/api/snapshot")[0], 200)
+            phase = pool.submit(self.request, "/api/run-phases?run=10:1")
+            try:
+                self.assertTrue(started.wait(2))
+                snapshot_read = pool.submit(self.request, "/api/snapshot")
+                self.assertEqual(snapshot_read.result(timeout=2)[0], 200)
+            finally:
+                release.set()
+            self.assertEqual(phase.result(timeout=2)[0], 200)
 
 
 if __name__ == "__main__":

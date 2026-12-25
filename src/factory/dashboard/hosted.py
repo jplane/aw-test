@@ -215,12 +215,9 @@ def create_app(preview_port=None):
                         for key in keys
                     ):
                         return None
-                    runs = [observed_runs[key][0] for key in keys]
-                    return server.worker_jobs(
-                        github,
-                        cached.get("workflows", {}).get("data"),
-                        {"workflow_runs": runs},
-                    )
+                    runs = copy.deepcopy([observed_runs[key][0] for key in keys])
+                    workflows = copy.deepcopy(cached.get("workflows", {}).get("data"))
+                return server.worker_jobs(github, workflows, {"workflow_runs": runs})
 
             result = await run_in_threadpool(phases)
             return result if result is not None else Response(status_code=400)
