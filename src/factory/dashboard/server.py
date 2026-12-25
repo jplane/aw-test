@@ -351,15 +351,20 @@ def _parse_usage_archive(archive):
     try:
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
             entries = [
-                (name, bundle.getinfo(name))
-                for name in bundle.namelist()
-                if name
-                and not name.endswith("/")
-                and (name.endswith(".json") or name.endswith(".jsonl"))
-            ][:100]
-            normalized = [
-                (name.replace("\\", "/").lstrip("./"), info) for name, info in entries
+                info
+                for info in bundle.infolist()
+                if info.filename
+                and not info.is_dir()
+                and info.filename.endswith((".json", ".jsonl"))
             ]
+            if len(entries) > 100:
+                return None
+            normalized = [
+                (info.filename.replace("\\", "/").lstrip("./"), info)
+                for info in entries
+            ]
+            if len({name for name, _ in normalized}) != len(normalized):
+                return None
             expanded = 0
             for producer in ("agent", "detection", "evals"):
                 canonical = [
@@ -368,6 +373,8 @@ def _parse_usage_archive(archive):
                     if f"/{producer}/" in f"/{name}"
                     and name.rsplit("/", 1)[-1] == "token_usage.jsonl"
                 ]
+                if len(canonical) > 1:
+                    return None
                 fallback_names = {
                     "agent": ("agent_usage.json", "agent_usage.jsonl"),
                     "detection": ("detection_usage.jsonl",),
@@ -398,6 +405,8 @@ def _parse_usage_archive(archive):
                         for name, info in fallback
                         if not (name.endswith(".jsonl") and name[:-1] in summaries)
                     ]
+                if len(selected) > 1:
+                    return None
                 if (
                     producer == "agent"
                     and canonical
@@ -421,7 +430,27 @@ def _parse_usage_archive(archive):
                             if line.strip()
                         ]
                     )
+                    canonical_records = name.rsplit("/", 1)[-1] == "token_usage.jsonl"
+                    seen_requests = set()
                     for payload in records:
+                        if canonical_records and isinstance(payload, dict):
+                            request_id = payload.get("request_id")
+                            request_id = (
+                                request_id.strip()
+                                if isinstance(request_id, str)
+                                else ""
+                            )
+                            event = payload.get("event")
+                            event = (
+                                event
+                                if isinstance(event, str) and event
+                                else "token_usage"
+                            )
+                            if request_id:
+                                request_key = (event, request_id)
+                                if request_key in seen_requests:
+                                    continue
+                                seen_requests.add(request_key)
                         record = _usage_record(payload)
                         if record is None:
                             complete = dict.fromkeys(totals, False)

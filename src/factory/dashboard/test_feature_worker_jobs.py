@@ -2,6 +2,7 @@ import importlib.util
 import io
 import json
 import unittest
+import warnings
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -148,6 +149,57 @@ class WorkerJobsTests(unittest.TestCase):
             bundle.writestr("detection_usage.jsonl", json.dumps({"aic": 5}))
         self.assertEqual(dashboard._parse_usage_archive(archive.getvalue())["aic"], 3)
 
+    def test_usage_archive_deduplicates_canonical_requests_per_producer_and_event(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(
+                "agent/token_usage.jsonl",
+                "\n".join(
+                    json.dumps(record)
+                    for record in [
+                        {"request_id": " id-1 ", "aic": 1},
+                        {"request_id": "id-1", "event": "token_usage", "aic": 1},
+                        {"request_id": "id-1", "event": "other", "aic": 2},
+                        {"aic": 3},
+                        {"aic": 3},
+                    ]
+                ),
+            )
+            bundle.writestr(
+                "detection/token_usage.jsonl",
+                json.dumps({"request_id": "id-1", "aic": 4}),
+            )
+        self.assertEqual(dashboard._parse_usage_archive(archive.getvalue())["aic"], 13)
+
+    def test_usage_archive_rejects_duplicate_and_ambiguous_usage_files(self):
+        for names in (
+            ("agent/token_usage.jsonl", "agent/token_usage.jsonl"),
+            ("agent/token_usage.jsonl", "./agent/token_usage.jsonl"),
+            ("agent/token_usage.jsonl", "usage/agent/token_usage.jsonl"),
+            ("agent_usage.json", "usage/agent_usage.json"),
+        ):
+            with self.subTest(names=names):
+                archive = io.BytesIO()
+                with warnings.catch_warnings(), zipfile.ZipFile(archive, "w") as bundle:
+                    warnings.simplefilter("ignore", UserWarning)
+                    for name in names:
+                        bundle.writestr(name, json.dumps({"aic": 1}))
+                self.assertIsNone(dashboard._parse_usage_archive(archive.getvalue()))
+
+    def test_usage_archive_rejects_more_than_100_json_entries(self):
+        for extra_entries in (99, 100):
+            with self.subTest(extra_entries=extra_entries):
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as bundle:
+                    bundle.writestr("agent_usage.json", json.dumps({"aic": 1}))
+                    for index in range(extra_entries):
+                        bundle.writestr(f"metadata/{index}.json", "{}")
+                parsed = dashboard._parse_usage_archive(archive.getvalue())
+                if extra_entries == 99:
+                    self.assertEqual(parsed["aic"], 1)
+                else:
+                    self.assertIsNone(parsed)
+
     def test_empty_authoritative_agent_log_does_not_claim_complete_fallback(self):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as bundle:
@@ -219,6 +271,55 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertFalse(result["available"])
         self.assertTrue(result["incomplete"])
         self.assertIn("Usage", result["error"] or "")
+
+    def test_usage_projection_marks_over_budget_archive_as_partial(self):
+        complete_archive = io.BytesIO()
+        truncated_archive = io.BytesIO()
+        usage = json.dumps(
+            {
+                "aic": 1,
+                "input_tokens": 2,
+                "output_tokens": 3,
+                "cache_read_tokens": 4,
+                "cache_write_tokens": 5,
+            }
+        )
+        for archive, extra_entries in ((complete_archive, 0), (truncated_archive, 100)):
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("agent_usage.json", usage)
+                for index in range(extra_entries):
+                    bundle.writestr(f"metadata/{index}.json", "{}")
+
+        class UsageGitHub:
+            def get(self, path, *, deadline):
+                run_id = path.split("/")[3]
+                return {
+                    "data": {
+                        "artifacts": [{"name": "usage", "archive_download_url": run_id}]
+                    }
+                }
+
+            def download_artifact(self, url, *, deadline):
+                return {
+                    "data": (
+                        complete_archive if url == "1" else truncated_archive
+                    ).getvalue()
+                }
+
+        runs = {
+            "workflow_runs": [
+                {
+                    "id": run_id,
+                    "workflow_id": 2,
+                    "created_at": datetime.now(UTC).isoformat(),
+                }
+                for run_id in (1, 2)
+            ]
+        }
+        result = dashboard.gh_aw_usage(UsageGitHub(), WORKFLOWS, runs)
+        self.assertTrue(result["available"])
+        self.assertTrue(result["incomplete"])
+        self.assertEqual(result["aic"], 1)
 
     def test_usage_completeness_is_independent_per_workflow_and_run_order(self):
         workflows = {
