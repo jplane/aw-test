@@ -3,6 +3,7 @@ import { ApiError, projectsApi, type Project } from '../api';
 import styles from './Projects.module.css';
 
 const pageSize = 25;
+const maxDescriptionLength = 4000;
 
 function message(cause: unknown) {
   if (cause instanceof ApiError) {
@@ -111,7 +112,10 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
         <fieldset disabled={saving || authBusy || expired}>
           <legend>{editId ? 'Edit project' : 'New project'}</legend>
           <label>Name <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label>Description <textarea maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+          <label>Description <textarea maxLength={maxDescriptionLength} aria-describedby="project-description-count" value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+          <p id="project-description-count" className={styles.count}>
+            {maxDescriptionLength - description.length} characters remaining
+          </p>
           <button disabled={!name.trim()} type="submit">
             {savePending ? (editId ? 'Saving...' : 'Creating...') : (editId ? 'Save changes' : 'Create project')}
           </button>

@@ -205,6 +205,51 @@ it('clears a failed edit and its save error when Cancel abandons the edit', asyn
   expect(api.list).toHaveBeenCalledTimes(1);
 });
 
+it('shows remaining description characters while creating, editing, clearing and cancelling', async () => {
+  const project = { id: 'project-1', name: 'Alpha', description: 'Saved', created_at: '', updated_at: '' };
+  const api = { list: vi.fn().mockResolvedValue([project]), save: vi.fn(), remove: vi.fn() };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  const description = screen.getByLabelText('Description');
+  expect(description).toHaveAttribute('maxLength', '4000');
+  expect(screen.getByText('4000 characters remaining')).toBeInTheDocument();
+  expect(description).toHaveAccessibleDescription('4000 characters remaining');
+
+  await user.type(description, 'Draft');
+  expect(description).toHaveAccessibleDescription('3995 characters remaining');
+
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  expect(screen.getByLabelText('Description')).toHaveAccessibleDescription('3995 characters remaining');
+  await user.type(screen.getByLabelText('Description'), '!');
+  expect(screen.getByLabelText('Description')).toHaveAccessibleDescription('3994 characters remaining');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByLabelText('Description')).toHaveAccessibleDescription('4000 characters remaining');
+
+  await user.type(screen.getByLabelText('Description'), 'x');
+  await user.click(screen.getByRole('button', { name: 'Clear form' }));
+  expect(screen.getByLabelText('Description')).toHaveAccessibleDescription('4000 characters remaining');
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it('counts description characters against the 4000 character limit when editing a saved description', async () => {
+  const project = { id: 'project-1', name: 'Alpha', description: 'x'.repeat(4000), created_at: '', updated_at: '' };
+  const api = { list: vi.fn().mockResolvedValue([project]), save: vi.fn(), remove: vi.fn() };
+  const user = userEvent.setup();
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  expect(screen.getByLabelText('Description')).toHaveAccessibleDescription('0 characters remaining');
+  await user.clear(screen.getByLabelText('Description'));
+  expect(screen.getByLabelText('Description')).toHaveAccessibleDescription('4000 characters remaining');
+});
+
 it('renders saved description line breaks in the project list', async () => {
   const project = {
     id: 'project-1',
