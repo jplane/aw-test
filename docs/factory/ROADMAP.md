@@ -13,10 +13,11 @@ comment-only GH-AW reviewer. Issue Researcher is manually dispatched. Learn
 is enabled by `FACTORY_LEARN_ENABLED` and its Actions workflow is active;
 activation does not establish that collection or a finding succeeded. The UX
 pipeline captures synthetic screenshots and publishes links through a
-validated PR Artifact. The current GH-AW deployment reports detection failures
-to [#47](https://github.com/jplane/aw-test/issues/47). The proposed replacement
-uses native Azure Monitor telemetry while retaining detection; it and
-factory-service telemetry are not yet deployed or verified.
+validated PR Artifact. GH-AW workflows use native Azure Monitor telemetry while
+retaining detection, and [#47](https://github.com/jplane/aw-test/issues/47) is
+closed. Factory-service signals and some GH-AW signals have been observed, but
+replacement detection and telemetry coverage across all four workflows remains
+unverified.
 See the [Azure runbook](../AZURE.md#factory-telemetry-rollout) and actual runs
 for rollout status.
 

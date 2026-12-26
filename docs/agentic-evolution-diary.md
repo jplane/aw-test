@@ -7,6 +7,49 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Restore detection reporting alongside telemetry
+
+The maintainer chose to retain GH-AW's detection tracking issue as a visible
+review queue alongside Azure telemetry. The four workflow sources restore
+`report-as-issue` without disabling telemetry or detection. The generated
+conclusion jobs need issue-write permission; agent jobs remain read-only, and
+the UX reusable caller already grants the required permission. This changes
+reporting, not detection enforcement or merge policy. No gallery workflow was
+used: this is a targeted configuration change to existing workflows.
+
+The [coding worker](https://github.com/jplane/aw-test/actions/runs/52020671144)
+was triggered by [#113](https://github.com/jplane/aw-test/issues/113), and
+the [research workflow](https://github.com/jplane/aw-test/actions/runs/52020638660)
+was dispatched for [#43](https://github.com/jplane/aw-test/issues/43). Both
+runs succeeded, executed detection with no threats reported, and exported
+spans visible in Azure. The worker created
+[draft #114](https://github.com/jplane/aw-test/pull/114), and the researcher
+[commented on #43](https://github.com/jplane/aw-test/issues/43#issuecomment-8105548310).
+These runs use the previous main configuration, which does not report detection
+to issues. The reporting change requires review, merge and a separate
+post-merge run; actual warning/failure reporting remains unverified. Azure
+alerts are not configured.
+
+## 2026-12-26: Verify the factory telemetry rollout
+
+The dashboard and relay telemetry revisions are deployed, and the dedicated
+writer has DCR-scoped Metrics Publisher access and main-only GitHub federation.
+Azure contains bounded service spans and logs; the factory dashboard metric
+query returned samples, while the relay had no samples in the latest 15-minute
+window. A dashboard read error was observed, but its underlying exception was
+not retained and its cause remains unverified. The
+[live smoke](https://github.com/jplane/aw-test/actions/runs/52019147982) passed.
+The isolated telemetry validation job `aw-test-dev-telemetry-validation-ny7v4jp`
+verified 30 spans, 30 logs, 30 correlated pairs and 30 histogram observations;
+its cleanup succeeded.
+
+The [UX artifact run](https://github.com/jplane/aw-test/actions/runs/51960310235)
+executed detection and exported spans. A recent Learn run exchanged the
+identity token, but skipped its agent and detection; Learn coverage remains
+unverified. [#47](https://github.com/jplane/aw-test/issues/47) was already
+closed, so its closure is not evidence that all replacement signals were
+verified. No policy or workflow authority changed.
+
 ## 2026-12-26: Dashboard deployment evidence and presentation
 
 The dashboard replaces publication counts with verified component deployment

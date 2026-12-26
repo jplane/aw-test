@@ -42,7 +42,7 @@ tools:
     - "cat *"
 safe-outputs:
   threat-detection:
-    report-as-issue: false
+    report-as-issue: true
   create-pull-request-artifact:
     target: "*"
     max: 1

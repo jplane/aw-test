@@ -16,7 +16,7 @@ WORKFLOWS = (
 
 
 class FactoryOtelContractTests(unittest.TestCase):
-    def test_detection_remains_active_without_issue_reporting(self):
+    def test_detection_issue_reporting_and_telemetry_remain_enabled(self):
         for name in WORKFLOWS:
             with self.subTest(workflow=name):
                 source = (ROOT / ".github/workflows" / f"{name}.md").read_text()
@@ -25,13 +25,14 @@ class FactoryOtelContractTests(unittest.TestCase):
                     lock.splitlines()[1].removeprefix("# gh-aw-manifest: ")
                 )
                 self.assertEqual(manifest["threat_detection"]["mode"], "enabled")
-                self.assertIn("report-as-issue: false", source)
+                self.assertIn("report-as-issue: true", source)
                 self.assertIn("validate_threat_detection_results.cjs", lock)
                 self.assertIn("conclude_threat_detection.sh", lock)
-                self.assertNotIn("handle_detection_runs.cjs", lock)
                 self.assertIn('GH_AW_OTLP_LOGS_ENABLED: "false"', lock)
                 self.assertIn("environment: aw-test-dev-otel", lock)
                 self.assertIn("OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf", lock)
+                self.assertIn("FACTORY_OTLP_TRACES_ENDPOINT", lock)
+                self.assertIn("FACTORY_OTLP_METRICS_ENDPOINT", lock)
                 self.assertIn("--exclude-env ACTIONS_ID_TOKEN_REQUEST_TOKEN", lock)
                 self.assertIn("--exclude-env ACTIONS_ID_TOKEN_REQUEST_URL", lock)
                 self.assertIn("--exclude-env GH_AW_OTLP_ALL_HEADERS", lock)
@@ -44,6 +45,10 @@ class FactoryOtelContractTests(unittest.TestCase):
                     lock.split("\n  conclusion:\n", 1)[1],
                     maxsplit=1,
                 )[0]
+                self.assertIn("issues: write", conclusion)
+                self.assertNotIn("issues: write", agent)
+                self.assertIn("handle_detection_runs.cjs", conclusion)
+                self.assertIn("GH_AW_DETECTION_REASON", conclusion)
                 self.assertTrue(
                     "    needs: activation\n" in agent
                     or "      - activation\n" in agent,
@@ -55,6 +60,9 @@ class FactoryOtelContractTests(unittest.TestCase):
         caller = (ROOT / ".github/workflows/ux-screenshot-publish.yml").read_text()
         self.assertNotIn("GH_AW_DEFAULT_OTLP_ENDPOINT:", caller)
         self.assertNotIn("GH_AW_DEFAULT_OTLP_HEADERS:", caller)
+        publisher = caller.split("\n  publish:\n", 1)[1]
+        self.assertIn("issues: write", publisher)
+        self.assertIn("uses: ./.github/workflows/ux-pr-artifacts.lock.yml", publisher)
 
     def test_activation_rejects_missing_or_wrong_token_without_printing_it(self):
         for name in WORKFLOWS:

@@ -104,7 +104,8 @@ The [Learn rollout](AZURE.md#learn-rollout-and-operation) describes finding
 signals, human dispositions and the prerequisites for scheduled publication.
 The factory service and GH-AW telemetry changes, accepted data and redaction
 limits are documented in the [Azure runbook](AZURE.md#factory-telemetry-rollout).
-Neither is yet verified in Azure.
+Factory service signals and some GH-AW signals have been observed in Azure;
+end-to-end coverage across all four GH-AW workflows remains unverified.
 
 Telemetry is optional and disabled by default. The frontend is not
 instrumented. The backend uses standard OpenTelemetry traces, HTTP request

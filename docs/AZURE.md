@@ -463,9 +463,8 @@ The workflow runs every six hours, serializes runs, and can request at most two
 issue creations and two comments per run. It cannot close issues, apply
 `factory:ready`, or change code or policy. It publishes only through GH-AW
 safe outputs after a fresh issue-history and active-revision recheck. The
-deployed read-only agent has no Azure identity. This branch proposes giving
-the compiled agent job a separate, DCR-scoped telemetry identity; see the
-[rollout notes](#factory-telemetry-rollout).
+compiled agent job uses the separate, DCR-scoped telemetry identity described in
+the [rollout notes](#factory-telemetry-rollout).
 
 The platform template defines a dedicated `aw-test-dev-learn` managed identity
 with Azure Monitor Metrics Data Reader on the metrics workspace. After reviewed
@@ -524,12 +523,15 @@ unverified.
 
 ### Factory telemetry rollout
 
-The dashboard and relay changes in this branch add traces, metrics and bounded
-operation logs through the existing private Collector. GH-AW workflow sources
-also configure native Azure OTLP and opt out of detection-issue reporting
-without disabling detection. **These changes are not deployed or verified.**
-The live workflows still report to
-[#47](https://github.com/jplane/aw-test/issues/47). No alerts are added.
+The deployed dashboard and relay export traces, metrics and bounded operation
+logs through the existing private Collector. The four GH-AW workflow
+definitions enable built-in detection-issue reporting alongside native Azure
+OTLP. The previous deployment opted out of issue reporting; the reporting
+change requires reviewed-main deployment before it is active. The dedicated
+writer identity and main-only environment are in place.
+[#47](https://github.com/jplane/aw-test/issues/47) is closed; live detection
+and signal coverage across all four workflows remains unverified. No Azure
+alerts are added.
 
 The maintainer accepted `id-token: write` on generated GH-AW jobs, including
 the agent and safe-output jobs, and the availability impact of the blocking
@@ -560,8 +562,8 @@ The isolated `infra/azure/factory-otel.bicep` template and
 whole platform. Local validate and what-if showed only creation of the identity
 and its DCR-scoped assignment; the full platform what-if also showed unrelated
 existing-resource changes, so do not substitute a full platform redeployment.
-After changes are reviewed, deploy the isolated
-template incrementally, merge its `identity` output into the protected operator
+For initial setup or recovery, deploy the reviewed isolated template
+incrementally, merge its `identity` output into the protected operator
 configuration as `identities.otel`, then run:
 
 ```sh
@@ -571,11 +573,9 @@ uv run --project src/factory --locked python scripts/factory_otel_identity.py \
 
 The helper validates endpoint shapes, protects the main-only environment,
 federates the dedicated identity, and updates nonsecret repository variables.
-After trusted-main rollout, verify signals and actual detector execution and
-outcome; an absent outcome is unknown, not a clean verdict. Close #47 only after
-all four deployed workflows have opted out and replacement signals have been
-observed. GH-AW prompts load from `main`, so a separate post-merge run is
-necessary.
+Verify issue reporting, signals and actual detector execution and outcome for
+each workflow; an absent outcome is unknown, not a clean verdict. GH-AW prompts
+load from `main`, so separate post-merge runs are necessary.
 
 After service deployment, inspect `OTelSpans` and `OTelLogs` filtered by
 service resource attributes and query `factory.operation.count` and
