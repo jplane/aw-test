@@ -62,7 +62,7 @@ network:
     - nodejs.org
 safe-outputs:
   threat-detection:
-    report-as-issue: false
+    report-as-issue: true
   github-token: ${{ secrets.GITHUB_TOKEN }}
   report-failure-as-issue: false
   report-failed-jobs: false
