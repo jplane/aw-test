@@ -5,6 +5,24 @@ keeping people responsible for direction, risk boundaries, and autonomy
 increases. Each stage is a separate implementation effort. Review outcomes and
 explicitly approve each transition; do not enable a later stage automatically.
 
+## Current implementation
+
+The coding worker proposes bounded drafts from eligible `factory:ready`
+issues; maintainers decide merges. Copilot code review replaced the former
+comment-only GH-AW reviewer. Issue Researcher is manually dispatched. Learn
+is enabled by `FACTORY_LEARN_ENABLED` and its Actions workflow is active;
+activation does not establish that collection or a finding succeeded. The UX
+pipeline captures synthetic screenshots and publishes links through a
+validated PR Artifact. The current GH-AW deployment reports detection failures
+to [#47](https://github.com/jplane/aw-test/issues/47). The proposed replacement
+uses native Azure Monitor telemetry while retaining detection; it and
+factory-service telemetry are not yet deployed or verified.
+See the [Azure runbook](../AZURE.md#factory-telemetry-rollout) and actual runs
+for rollout status.
+
+The stages below describe historical milestones and possible future work,
+not an inventory of currently enabled workflows.
+
 ## 1. Establish guardrails
 
 No agent delivery automation yet. Require backend and frontend CI on pull
@@ -19,23 +37,11 @@ repository guidance.
 
 ## 2. Observe and report
 
-Add read-only GH-AW Researchers that open evidence-backed issues, and a
-comment-only PR reviewer. People triage all findings and continue to write and
-merge code. All three workflows use the fine-grained
-[`COPILOT_GITHUB_TOKEN` Actions secret](https://github.github.com/gh-aw/reference/auth/#copilot_github_token).
-
-The proposed Issue Researcher adds on-demand, comment-only research using
-approved public documentation. See the [development guide](../DEVELOPMENT.md#issue-research)
-for triggers and limits. It does not create implementation issues automatically;
-maintainers review its recommendations. Live operation remains to be verified.
-
-The reviewer runs when a same-repository PR is marked ready for review; PRs
-opened as non-drafts and PRs from forks are not reviewed. It keeps
-`min-integrity: approved`: GitHub diff APIs return PR changes at `none`
-integrity, so it reads the diff from the checked-out merge commit instead. It
-can post only `COMMENT` reviews. Do not lower integrity to widen its inputs.
-When a stable GH-AW release supports `require-fresh-snapshot`, enable it so
-reviews of superseded commits are not posted.
+Issue Researcher provides on-demand, comment-only research using approved
+public documentation; it does not create implementation issues automatically.
+See the [development guide](../DEVELOPMENT.md#issue-research). Learn separately
+proposes evidence-backed findings through safe outputs when its gates pass.
+The earlier GH-AW reviewer was retired in favor of Copilot code review.
 
 The UX screenshot pipeline separately captures synthetic Projects and factory
 dashboard views with Playwright for same-repository PRs targeting `main` when
@@ -123,14 +129,10 @@ to assign eligible issues to Copilot cloud agent. That requires a separately
 scoped assignment token and equivalent eligibility, file-scope, retry, CI, and
 human-approval safeguards; verify them before switching.
 
-Also add a weekly GH-AW workflow, separate from the Stage 2 Researchers, that
-compares the factory configuration with the README's factory diagram and opens
-a README-only draft PR against `main` when it finds drift. It skips runs when
-it finds an open diagram PR. The comparison uses only repository files, not
-settings such as branch protection. On the first draft, verify the required CI
-checks run against its head commit, approving the Actions runs if prompted.
-To return to previews, restore `safe-outputs.staged: true` and regenerate
-the workflow lock.
+One possible future extension is a weekly GH-AW workflow comparing repository
+configuration with the README's factory architecture summary and proposing
+documentation updates. Repository files alone cannot verify live settings such
+as branch protection.
 
 **Advance when:** draft pull requests are consistently reviewable and rework is
 manageable. **Undo:** remove the dispatch label or disable the coding and

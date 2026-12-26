@@ -19,6 +19,19 @@ permissions:
   copilot-requests: none
 strict: true
 timeout-minutes: 15
+environment: aw-test-dev-otel
+env:
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  GH_AW_OTLP_LOGS_ENABLED: "false"
+observability:
+  otlp:
+    endpoint:
+      url: ${{ vars.FACTORY_OTLP_TRACES_ENDPOINT }}
+      metrics-url: ${{ vars.FACTORY_OTLP_METRICS_ENDPOINT }}
+    workload-identity:
+      provider: azure
+      azure-tenant-id: ${{ vars.FACTORY_OTEL_TENANT_ID }}
+      azure-client-id: ${{ vars.FACTORY_OTEL_CLIENT_ID }}
 checkout: false
 tools:
   bash: false
@@ -28,6 +41,8 @@ tools:
 network:
   allowed: []
 safe-outputs:
+  threat-detection:
+    report-as-issue: false
   github-token: ${{ secrets.GITHUB_TOKEN }}
   report-failure-as-issue: false
   report-failed-jobs: false
@@ -50,6 +65,16 @@ safe-outputs:
     hide-older-comments: false
     max: 2
 jobs:
+  activation:
+    steps:
+      - name: Validate Copilot inference token
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          if [[ "$COPILOT_GITHUB_TOKEN" != github_pat_* ]]; then
+            echo "::error::COPILOT_GITHUB_TOKEN must be a fine-grained PAT."
+            exit 1
+          fi
   collect:
     needs: [pre_activation]
     if: needs.pre_activation.outputs.activated == 'true' && github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' && vars.FACTORY_LEARN_ENABLED == 'true'

@@ -24,7 +24,11 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertNotIn("FACTORY_TIERED_SCOPE_ENABLED", collection)
         agent = job(text, "agent")
         permissions = agent.split("permissions:", 1)[1].split("cache-mode:", 1)[0]
-        self.assertNotIn("id-token: write", permissions)
+        self.assertIn("id-token: write", permissions)
+        self.assertIn("environment: aw-test-dev-otel", agent)
+        self.assertIn("--exclude-env ACTIONS_ID_TOKEN_REQUEST_TOKEN", agent)
+        self.assertIn("--exclude-env ACTIONS_ID_TOKEN_REQUEST_URL", agent)
+        self.assertIn("--exclude-env GH_AW_OTLP_ALL_HEADERS", agent)
         self.assertIn("needs.collect.outputs.has_candidates == 'true'", agent)
         recheck = job(text, "recheck")
         self.assertIn("needs.detection.outputs.detection_success == 'true'", recheck)
@@ -34,7 +38,8 @@ class WorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("needs.recheck.result == 'success'", safe)
         self.assertIn("needs.recheck.outputs.admitted == 'true'", safe)
         self.assertIn("issues: write", safe)
-        self.assertNotIn("id-token: write", safe)
+        self.assertIn("id-token: write", safe)
+        self.assertIn("environment: aw-test-dev-otel", safe)
         self.assertRegex(
             text,
             r"(?ms)^concurrency:\n  cancel-in-progress: false\n  group: factory-learn\n  queue: max",

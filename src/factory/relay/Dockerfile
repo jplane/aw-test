@@ -5,6 +5,7 @@ WORKDIR /app
 COPY src/factory/pyproject.toml src/factory/uv.lock ./
 RUN uv sync --locked --no-dev
 COPY src/factory/relay/*.py ./
+COPY src/factory/factory_telemetry.py ./factory_telemetry.py
 ENV PATH="/app/.venv/bin:$PATH"
 USER 10001:10001
 EXPOSE 8767

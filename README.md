@@ -1,46 +1,58 @@
-# Enterprise Projects: a sample project management app
+# Enterprise Projects and its software factory
 
-Sign in with Microsoft Entra ID to create, view, edit, and delete your own
-projects. The React frontend calls a FastAPI API backed by PostgreSQL. The app
-uses a single Entra tenant, but users cannot see one another's projects.
-For isolated development, an explicit local mode disables authentication and
-uses one fixed development identity.
+Enterprise Projects is a sample project-management app: a React frontend and
+FastAPI/PostgreSQL backend. Microsoft Entra ID provides single-tenant sign-in;
+users see only their own projects. An unauthenticated local mode is available
+for isolated development.
 
-[Development guide](docs/DEVELOPMENT.md) · [Azure deployment and operations](docs/AZURE.md)
-· [Software factory roadmap](docs/factory/ROADMAP.md)
-· [Factory dashboard](src/factory/dashboard/README.md)
+The accompanying software factory uses GitHub Actions and GitHub Agentic
+Workflows (GH-AW) to research issues, propose bounded draft changes, collect
+review and test evidence, and publish releases. Maintainers control scope and
+merge decisions. Azure hosts the app, a read-only factory dashboard, a signed
+review-event relay, and native Azure Monitor observability.
 
-The Azure POC is deployed and accepted, including application/database behavior,
-hosted Observe and genuine signed review transport through the existing webhook.
-Local app/PostgreSQL development and a loopback dashboard preview remain
-supported; local telemetry stores, SQLite relay and tunnels are retired.
-Automatic rollout and periodic smoke remain disabled until this cleanup reaches
-reviewed `main`, its affected cloud components are deployed and smoke passes.
+![Factory dashboard showing the delivery flow, active work and attention queue using synthetic data](docs/images/factory-dashboard.png)
 
-## The agentic software factory today
+## Quickstart
 
-Adapted from [Addy Osmani's software factory loop](https://addyosmani.com/assets/images/software-factories/agentic-software-factory.svg).
-This repo is at **Stage 4: review-only rollout**. A GH-AW worker can propose
-bounded changes from approved issues, and Copilot reviews pull requests to
-`main`; maintainers still decide whether and when to merge.
-Dashed arrows show the production feedback loop that isn't in place yet.
+With Docker Compose, Python 3.13, uv and Node 22 installed, start an **isolated**
+local app without Entra credentials:
 
-```mermaid
-flowchart TD
-    Intent["Intent · manual<br/>Maintainers set goals and scope"]
-    Signals["Signals · manual and agent-assisted<br/>People report bugs and requests;<br/>GH-AW research is manually dispatched"]
-    Queue["Queue · manual triage<br/>GitHub Issues, including researcher findings;<br/>maintainers prioritize and select work"]
-    Harness["Build harness · manual and agent-assisted<br/>People initiate changes and open PRs;<br/>a GH-AW worker opens draft PRs for factory:ready issues;<br/>no fix-up workflow"]
-    Checks["Automated checks · required<br/>Backend and frontend CI: lint, tests, coverage,<br/>migration checks, type checks, and build;<br/>no dedicated security scan workflow"]
-    Review["Review and merge · human merge decision<br/>Active Copilot review ruleset requests reviews for drafts and new pushes;<br/>GH-AW comment-only reviewer retired;<br/>CI required; zero required approvals; no auto-merge"]
-    Deploy["Deploy · Azure POC accepted<br/>CI-gated GHCR release with immutable receipts;<br/>independent component rollout and recovery;<br/>automation activation follows reviewed cleanup"]
-    Monitor["Monitor · Azure Observe<br/>Native application metrics, traces and correlated logs;<br/>signed review webhook cut over;<br/>Learn implementation pending reviewed activation"]
-
-    Intent --> Queue
-    Signals --> Queue
-    Queue --> Harness --> Checks --> Review
-    Review -->|Revise| Harness
-    Review --> Deploy
-    Deploy --> Monitor
-    Monitor -.-> Signals
+```sh
+cp src/app/backend/.env.example src/app/backend/.env
+cp src/app/frontend/.env.example src/app/frontend/.env
+# Set AUTH_MODE=local in src/app/backend/.env and VITE_AUTH_MODE=local
+# in src/app/frontend/.env.
+docker compose up -d --wait db
+cd src/app/backend
+uv sync --locked
+uv run --locked alembic upgrade head
+uv run --locked uvicorn app.main:create_app --factory --reload
 ```
+
+In another terminal:
+
+```sh
+cd src/app/frontend
+npm ci
+npm run dev
+```
+
+Open <http://localhost:5173>. Local mode disables authentication; use only
+disposable or non-sensitive data on an isolated machine. For Entra setup,
+package feeds, tests and troubleshooting, see the [development guide](docs/DEVELOPMENT.md).
+
+## Factory architecture
+
+Maintainers triage issues and mark eligible work `factory:ready`; the worker
+proposes a draft PR. CI, review gates and human decisions govern merging.
+Immutable GHCR releases deploy the app and factory components independently.
+The dashboard combines read-only GitHub and Azure observations; the relay
+accepts signed review events and dispatches a fixed review gate. Learn can
+turn observed patterns into human-triaged findings, subject to its gates.
+Automation settings and missing data must not be mistaken for successful runs.
+
+[Factory roadmap](docs/factory/ROADMAP.md) ·
+[Dashboard and preview](src/factory/dashboard/README.md) ·
+[Azure deployment and operations](docs/AZURE.md) ·
+[Evolution diary](docs/agentic-evolution-diary.md)

@@ -16,6 +16,19 @@ permissions:
   copilot-requests: none
 strict: true
 timeout-minutes: 20
+environment: aw-test-dev-otel
+env:
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  GH_AW_OTLP_LOGS_ENABLED: "false"
+observability:
+  otlp:
+    endpoint:
+      url: ${{ vars.FACTORY_OTLP_TRACES_ENDPOINT }}
+      metrics-url: ${{ vars.FACTORY_OTLP_METRICS_ENDPOINT }}
+    workload-identity:
+      provider: azure
+      azure-tenant-id: ${{ vars.FACTORY_OTEL_TENANT_ID }}
+      azure-client-id: ${{ vars.FACTORY_OTEL_CLIENT_ID }}
 checkout: false
 concurrency:
   group: research-issue-${{ inputs.issue_number }}
@@ -48,6 +61,8 @@ network:
     - www.typescriptlang.org
     - nodejs.org
 safe-outputs:
+  threat-detection:
+    report-as-issue: false
   github-token: ${{ secrets.GITHUB_TOKEN }}
   report-failure-as-issue: false
   report-failed-jobs: false
@@ -64,6 +79,16 @@ safe-outputs:
     pull-requests: false
     hide-older-comments: false
 jobs:
+  activation:
+    steps:
+      - name: Validate Copilot inference token
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          if [[ "$COPILOT_GITHUB_TOKEN" != github_pat_* ]]; then
+            echo "::error::COPILOT_GITHUB_TOKEN must be a fine-grained PAT."
+            exit 1
+          fi
   resolve_issue:
     runs-on: ubuntu-latest
     needs: [activation]
