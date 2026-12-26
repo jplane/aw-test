@@ -75,8 +75,10 @@ are not deleted by the code cleanup.
   Visible run phases load progressively in batches of up to five, each with an
   eight-second read budget; failed or incomplete reads remain explicit. During
   refresh, previously loaded phases remain visible and are marked until revalidated.
-  Learn reads share a twelve-second budget and project sanitized jobs for the
-  observed attempt. The health rail requests metrics only, not logs or traces.
+  Learn reads share a twelve-second budget and project sanitized jobs for
+  active attempts in the first ten learner runs. The latest run still supplies
+  collection evidence; budget exhaustion and failed job reads are shown per run.
+  The health rail requests metrics only, not logs or traces.
   Ambiguous or over-budget usage archives are treated as unavailable; missing
   agent usage or conflicting spend summaries make spend unknown.
   Missing detection or eval usage is shown as partial, not assumed to be zero.

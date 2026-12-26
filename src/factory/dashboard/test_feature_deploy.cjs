@@ -138,8 +138,8 @@ test("truncated publication history does not invent a release or load older page
 test("deployment metric uses deployment history instead of publication runs", async () => {
   const snapshot = publicationSnapshot();
   snapshot.deployment_history = { count: 0, components: {
-    app: { started_at: 1700000000 }, dashboard: { started_at: 1700000000 },
-    relay: { started_at: 1700000000 },
+    app: { count: 0, started_at: 1700000000 }, dashboard: { count: 0, started_at: 1700000000 },
+    relay: { count: 0, started_at: 1700000000 },
   } };
   const { elements } = await setup(snapshot);
   assert.equal(elements["metric-deploys"].textContent, "0 deployments");

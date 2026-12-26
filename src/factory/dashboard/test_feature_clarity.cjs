@@ -36,9 +36,23 @@ test("deployment count shows observed value and recording coverage", async () =>
     },
   };
   const { elements } = await setup(snapshot);
-  assert.equal(elements["metric-deploys"].textContent, "2 deployments");
+  assert.equal(elements["metric-deploys"].textContent, "2 deployments observed");
   assert.match(elements["metric-deploys-detail"].textContent, /relay/);
   assert.match(elements["metric-deploys-detail"].textContent, /Recorded since/);
+});
+
+test("deployment counts require at least one successful history read", async () => {
+  const snapshot = fixture();
+  snapshot.deployment_history = { count: 0, components: {
+    app: { error: "Read failed." }, dashboard: { error: "Read failed." }, relay: { error: "Read failed." },
+  } };
+  const { elements } = await setup(snapshot);
+  assert.equal(elements["metric-deploys"].textContent, "Load failed");
+  assert.match(elements["metric-deploys-detail"].textContent, /app: Read failed/);
+  snapshot.deployment_history.components.app = { count: 0, started_at: 1700000000 };
+  await elements.refresh.click();
+  assert.equal(elements["metric-deploys"].textContent, "0 deployments observed");
+  assert.match(elements["metric-deploys-detail"].textContent, /dashboard: Read failed/);
 });
 
 test("overlapping timestamped phases occupy separate lanes", async () => {

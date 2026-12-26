@@ -664,8 +664,8 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   } else {
     cost.append(element("strong", usage?.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC not reported"));
     const tokens = usage?.input_tokens != null && usage?.output_tokens != null
-      ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens${usage.incomplete ? " · reported artifacts only" : ""}` : "Tokens not reported";
-    cost.append(element("p", tokens));
+      ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens` : "Tokens not reported";
+    cost.append(element("p", `${tokens}${usage?.incomplete ? " · reported artifacts only" : ""}`));
   }
   row.append(main, cost, phases);
   const number = issueNumber(run.display_title || run.name || "") || issueNumber(run.head_branch || "");
@@ -1033,13 +1033,18 @@ function render(snapshot) {
     ? "Workflow runs could not be loaded" : `Active workflows in loaded pages${snapshot.runs?.truncated ? " · more available" : ""}`;
   const history = snapshot.deployment_history;
   const historySources = history?.components || {};
-  const historyErrors = ["app", "dashboard", "relay"].filter((name) => historySources[name]?.error)
-    .map((name) => `${name}: ${historySources[name].error}`);
+  const hasHistory = (source) => Number.isSafeInteger(source?.count) && source.count >= 0 && !source.error;
+  const historyErrors = ["app", "dashboard", "relay"]
+    .filter((name) => !hasHistory(historySources[name]))
+    .map((name) => `${name}: ${historySources[name]?.error || "Deployment history unavailable."}`);
   const starts = Object.values(historySources).map((source) => source.started_at).filter(Number.isFinite);
   const limited = Object.entries(historySources).filter(([, source]) => source.limit_reached).map(([name]) => name);
-  $("metric-deploys").textContent = history ? `${history.count} deployments` : "Not configured";
+  const observedHistory = ["app", "dashboard", "relay"]
+    .some((name) => hasHistory(historySources[name]));
+  $("metric-deploys").textContent = !history ? "Not configured"
+    : !observedHistory ? "Load failed" : `${history.count} deployments${historyErrors.length ? " observed" : ""}`;
   $("metric-deploys-detail").textContent = !history ? "Deployment event history is not configured"
-    : `${historyErrors.length ? `${historyErrors.join(" ")} ` : ""}${limited.length ? `First 1000 events: ${limited.join(", ")}. ` : ""}${starts.length ? `Recorded since ${when(new Date(Math.max(...starts) * 1000).toISOString())}; excludes rollbacks.` : "Recording has not started."}`;
+    : `${historyErrors.length ? `${historyErrors.join(" ")} ` : ""}${limited.length ? `First 1000 events: ${limited.join(", ")}. ` : ""}${starts.length ? `Recorded since ${when(new Date(Math.max(...starts) * 1000).toISOString())}; excludes rollbacks.` : "No deployment history could be read."}`;
   $("metric-cycle").textContent = metrics.cycle_median_minutes == null
     ? "Not calculated" : `${metrics.cycle_median_minutes}m`;
   $("metric-cycle-detail").textContent = metrics.cycle_source === "unavailable"
@@ -1188,8 +1193,11 @@ function renderLearn() {
   else {
     const activeRuns = runs.filter(isActiveRun);
     for (const run of activeRuns) {
-      const phases = learnData.worker_job;
-      const matchingPhases = phases?.run_id === run.id && phases.attempt != null && phases.attempt === run.run_attempt ? phases : null;
+      const phases = learnData.worker_jobs?.runs?.find((entry) =>
+        entry.run_id === run.id && entry.attempt === run.run_attempt && (entry.attempt != null || entry.error))
+        || learnData.worker_job;
+      const matchingPhases = phases?.run_id === run.id && phases.attempt === run.run_attempt
+        && (phases.attempt != null || phases.error) ? phases : null;
       addRunRow(container, { ...run, display_title: "Active learner run" }, current || {}, "run", matchingPhases);
     }
     if (!activeRuns.length) {

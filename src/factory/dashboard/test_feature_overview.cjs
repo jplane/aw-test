@@ -454,6 +454,9 @@ test("run usage marks missing producer evidence as partial", async () => {
   const { elements } = await setup(snapshot);
   assert.match(elements["issue-flows"].textContent, /2\.5 AIC/);
   assert.match(elements["issue-flows"].textContent, /15 reported input \+ output tokens · reported artifacts only/);
+  snapshot.ai_usage.runs[0].output_tokens = null;
+  await elements.refresh.click();
+  assert.match(elements["issue-flows"].textContent, /2\.5 AIC.*Tokens not reported · reported artifacts only/);
 });
 
 test("known conventional workflows show that GH-AW usage is not tracked", async () => {

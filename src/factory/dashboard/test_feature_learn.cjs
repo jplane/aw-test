@@ -45,8 +45,14 @@ test("Learn shows active reruns beyond the newest completed run", async () => {
       { id: 26, status: "completed", conclusion: "success" },
       { id: 25, run_attempt: 2, status: "in_progress" },
       { id: 24, run_attempt: 1, status: "waiting" },
+      { id: 23, run_attempt: null, status: "queued" },
     ],
-    worker_job: { run_id: 25, attempt: 2, jobs: [{ name: "collect", status: "in_progress" }] },
+    worker_job: { run_id: 26, attempt: 1, jobs: [{ name: "completed run", status: "completed" }] },
+    worker_jobs: { runs: [
+      { run_id: 25, attempt: 2, jobs: [{ name: "collect", status: "in_progress" }] },
+      { run_id: 24, attempt: 1, error: "Job read budget exhausted." },
+      { run_id: 23, attempt: null, error: "Run attempt was not provided." },
+    ] },
     collection: { state: "executed", completed_at: new Date().toISOString() },
   }) }));
   await stages[6].click();
@@ -54,6 +60,9 @@ test("Learn shows active reruns beyond the newest completed run", async () => {
   assert.ok(links.some((href) => href.endsWith("/actions/runs/25")));
   assert.ok(links.some((href) => href.endsWith("/actions/runs/24")));
   assert.match(elements["issue-flows"].textContent, /collect: in progress/);
+  assert.match(elements["issue-flows"].textContent, /Job read budget exhausted/);
+  assert.match(elements["issue-flows"].textContent, /Run attempt was not provided/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /completed run/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /No active learner runs/);
   assert.match(elements["issue-flows"].textContent, /Collection executed/);
 });
