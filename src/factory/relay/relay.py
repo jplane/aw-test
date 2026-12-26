@@ -9,13 +9,18 @@ import logging
 import os
 import re
 import signal
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import factory_telemetry
 from queue_errors import DeliveryConflict, QueueFull, StorageError
 
 REPOSITORY = "jplane/aw-test"
@@ -183,6 +188,7 @@ class Relay:
         delivery = self.queue.claim()
         if delivery is None:
             return False
+        started = time.monotonic()
         ownership = {"claim": delivery["claim"]}
         try:
             run_id = self.dispatcher.dispatch(delivery["pull_number"])
@@ -195,9 +201,13 @@ class Relay:
                 delay=min(300, 10 * 2 ** (delivery["attempts"] - 1)),
                 **ownership,
             )
+            factory_telemetry.record(
+                "relay.dispatch", "retry" if retry else "failure", started
+            )
             LOG.warning("Delivery %s: %s", delivery["id"], error.code)
         else:
             self.queue.finish(delivery["id"], "accepted", run_id=run_id, **ownership)
+            factory_telemetry.record("relay.dispatch", "success", started)
             LOG.info(
                 "Delivery %s: refresh accepted for PR %s",
                 delivery["id"],
@@ -282,6 +292,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(content)
+        started = getattr(self, "_factory_started", None)
+        if started is not None:
+            self._factory_started = None
+            outcome = (
+                "failure" if code >= 500 else "rejected" if code >= 400 else "success"
+            )
+            factory_telemetry.record("relay.webhook", outcome, started)
 
     def do_GET(self):
         if self.path == "/healthz":
@@ -291,6 +308,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {"error": "not_found"})
 
     def do_POST(self):
+        self._factory_started = time.monotonic()
         if self.path != "/webhooks/github":
             self.respond(404, {"error": "not_found"})
             return
@@ -377,6 +395,7 @@ def main():
             print("Delivery queued for retry.")
             return
         relay = Relay(config, queue)
+        factory_telemetry.configure("aw-test-factory-relay")
         with Server((args.bind, args.port), relay) as public:
             relay.worker.start()
             previous_sigterm = signal.signal(signal.SIGTERM, signal.default_int_handler)
@@ -387,6 +406,7 @@ def main():
             finally:
                 signal.signal(signal.SIGTERM, previous_sigterm)
                 relay.close()
+                factory_telemetry.close()
 
 
 if __name__ == "__main__":

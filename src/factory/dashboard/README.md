@@ -7,6 +7,9 @@ The dashboard cannot start workflows, retry deliveries, approve or merge.
 
 The [Azure runbook](../../../docs/AZURE.md) covers the accepted POC deployment,
 tenant-protected hosting, managed-identity reads and independent releases.
+The proposed factory service telemetry uses the private Collector and is
+not yet deployed or verified; see its
+[rollout notes](../../../docs/AZURE.md#factory-telemetry-rollout).
 Authenticated hosted document navigation can arrive from GitHub or Entra;
 cross-site API, subresource, iframe and unsafe requests remain rejected.
 Host, Origin and tenant checks remain independent.

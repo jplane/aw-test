@@ -55,12 +55,14 @@ jobs:
           files=(
             scripts/azure*.py scripts/release_evidence.py scripts/test_azure*.py
             scripts/learn_identity.py scripts/test_learn_identity.py
+            scripts/factory_otel_identity.py scripts/test_factory_otel_identity.py
             scripts/publish_release.py scripts/test_release.py
             scripts/{deploy_local,test_deploy}.py
             src/factory/dashboard/{azure_observe,hosted,http_reads,server}.py
             src/factory/dashboard/{cloud_*,test_azure_observe,test_cloud_*,test_hosted}.py
             src/factory/dashboard/{test_dashboard,test_feature_run_pagination,test_feature_learn}.py
             src/factory/dashboard/learn_data.py
+            src/factory/factory_telemetry.py src/factory/dashboard/test_factory_telemetry.py
             src/factory/relay/{relay,test_relay,table_queue,queue_errors,test_table_*}.py
             src/factory/learn/*.py
           )

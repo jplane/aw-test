@@ -7,6 +7,7 @@ WORKDIR /repo
 COPY src/factory/pyproject.toml src/factory/uv.lock ./
 RUN uv sync --locked --no-dev
 COPY src/factory/dashboard/ src/factory/dashboard/
+COPY src/factory/factory_telemetry.py src/factory/factory_telemetry.py
 COPY .github/workflows/ .github/workflows/
 ENV PATH="/repo/.venv/bin:$PATH"
 USER 10001:10001

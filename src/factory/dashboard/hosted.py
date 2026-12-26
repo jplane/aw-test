@@ -5,11 +5,16 @@ import copy
 import json
 import os
 import re
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.parse import urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import factory_telemetry
 import learn_data
 import server
 from azure_observe import AzureObserve
@@ -62,7 +67,10 @@ def create_app(preview_port=None):
 
     @asynccontextmanager
     async def lifespan(app):
+        if origin:
+            factory_telemetry.configure("aw-test-factory-dashboard")
         yield
+        factory_telemetry.close()
         if status:
             status.close()
         observe.close()
@@ -118,6 +126,22 @@ def create_app(preview_port=None):
             }
         )
         return response
+
+    @app.middleware("http")
+    async def record_request(request: Request, call_next):
+        if request.url.path == "/health/live":
+            return await call_next(request)
+        started = time.monotonic()
+        code = 500
+        try:
+            response = await call_next(request)
+            code = response.status_code
+            return response
+        finally:
+            outcome = (
+                "failure" if code >= 500 else "rejected" if code >= 400 else "success"
+            )
+            factory_telemetry.record("dashboard.request", outcome, started)
 
     def relay():
         return status.relay() if status else {"enabled": False}

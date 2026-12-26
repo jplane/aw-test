@@ -7,6 +7,49 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Factory telemetry pilot blocked by job identity boundaries
+
+The dashboard and relay now have an un-deployed implementation for bounded
+operation signals through the private Collector; no alerts are added. An
+attempt to configure native GH-AW Azure workload identity and opt out of
+detection-issue reporting compiled, but it gave the Learn agent and safe-output
+jobs `id-token: write`, contrary to the protected
+[workflow boundary test](../src/factory/learn/test_workflow.py). Its token
+exchange also blocked job startup on identity failure. The attempted workflow
+changes were removed rather than weakening the boundary.
+
+See the [rollout notes](AZURE.md#factory-telemetry-rollout) and
+[#47](https://github.com/jplane/aw-test/issues/47). GH-AW export, tracker
+retirement, live ingestion, privacy inspection and detection coverage remain
+unverified. Keep #47 open and reporting until a safe replacement has been
+reviewed and observed. No merge or review policy changed.
+
+## 2026-12-26: Accept native identity and telemetry tradeoffs
+
+The maintainer chose native GH-AW Azure identity despite the generated agent
+and safe-output jobs receiving OIDC permission and the token exchange blocking
+job startup on failure. The branch now configures the four workflows with
+that identity and preserves detection while disabling its issue reporting.
+The proposed dedicated writer has only DCR-scoped Monitoring Metrics Publisher
+and a main-only environment; the [updated boundary test](../src/factory/learn/test_workflow.py)
+also checks sandbox exclusion of OIDC and exporter-header variables.
+
+Review of the pinned [GH-AW exporter](https://github.com/github/gh-aw-actions/blob/29b01478ccbdb65ea27177feaa565e847ff2c698/setup/js/send_otlp_span.cjs)
+found actor metadata, run URLs and potentially free-form agent error messages
+in native spans. The maintainer accepted these operational details and the
+possibility of other details in errors. Key-based redaction and disabled
+session logs do not guarantee that credentials embedded in arbitrary text are
+removed; avoid putting secrets or prompts in errors and inspect live signals.
+A narrow identity-template what-if showed
+only the new identity and assignment; a full platform what-if reported
+unrelated existing-resource changes and was not applied. The workflows,
+identity and service telemetry remain un-deployed; #47 remains open. See the
+[rollout notes](AZURE.md#factory-telemetry-rollout).
+The top-level environment causes GH-AW 1.5.6 to omit its built-in Copilot-token
+validation. An activation hook restores a fine-grained-token format check;
+the general activation-failure conclusion remains, but the old secret-specific
+conclusion output does not. Live failure behavior remains unverified.
+
 ## 2026-12-24: Fit UX previews to the live attachment budget
 
 The post-merge [capture](https://github.com/jplane/aw-test/actions/runs/51637088173)

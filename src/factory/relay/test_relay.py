@@ -176,6 +176,17 @@ class RelayTests(unittest.TestCase):
             self.relay.process_one()
         self.assertEqual(self.queue.status(False)["events"][0]["run_id"], "123")
 
+    def test_dispatch_telemetry_is_bounded_and_excludes_delivery_data(self):
+        self.ingest()
+        with (
+            patch.object(self.relay.dispatcher, "dispatch", return_value=123),
+            patch.object(relay.factory_telemetry, "record") as record,
+        ):
+            self.assertTrue(self.relay.process_one())
+        self.assertEqual(record.call_args.args[:2], ("relay.dispatch", "success"))
+        for private in (SECRET, TOKEN, "private review body"):
+            self.assertNotIn(private, str(record.call_args))
+
     def test_retry_budget_is_bounded_and_recovery_is_explicit(self):
         self.ingest()
         with patch.object(
@@ -334,7 +345,12 @@ class HttpTests(unittest.TestCase):
         instance = relay.Relay(
             relay.Config(SECRET, TOKEN), TableQueue(MemoryTable(), MemoryTable())
         )
-        with relay.Server(("127.0.0.1", 0), instance) as server:
+        with (
+            patch.object(relay.factory_telemetry, "record") as record,
+            relay.Server(("127.0.0.1", 0), instance) as server,
+        ):
+            recorded = threading.Event()
+            record.side_effect = lambda *args: recorded.set()
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -351,6 +367,7 @@ class HttpTests(unittest.TestCase):
 
                 self.assertEqual(request("GET", "/status")[0], 404)
                 self.assertEqual(request("GET", "/healthz")[0], 503)
+                record.assert_not_called()
                 body, signature = signed(payload())
                 headers = {
                     "Content-Type": "application/json",
@@ -360,10 +377,21 @@ class HttpTests(unittest.TestCase):
                 self.assertEqual(
                     request("POST", "/webhooks/github", body, headers)[0], 403
                 )
+                self.assertTrue(recorded.wait(2))
+                self.assertEqual(
+                    record.call_args.args[:2], ("relay.webhook", "rejected")
+                )
+                recorded.clear()
                 headers["X-Hub-Signature-256"] = signature
                 self.assertEqual(
                     request("POST", "/webhooks/github", body, headers)[0], 202
                 )
+                self.assertTrue(recorded.wait(2))
+                self.assertEqual(
+                    record.call_args.args[:2], ("relay.webhook", "success")
+                )
+                for private in (SECRET, TOKEN, "private review body", signature):
+                    self.assertNotIn(private, str(record.mock_calls))
                 self.assertEqual(
                     request(
                         "POST",

@@ -57,6 +57,8 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'AW_TEST_SOURCE_SHA', value: version }
           { name: 'AZURE_CLIENT_ID', value: identity.clientId }
           { name: 'FACTORY_SERVICE_VERSION', value: version }
+          { name: 'FACTORY_OTEL_ENABLED', value: 'true' }
+          { name: 'OTEL_EXPORTER_OTLP_ENDPOINT', value: 'https://${configuration.prefix}-collector.internal.${configuration.environmentDomain}' }
         ])
         resources: { cpu: json('0.25'), memory: '0.5Gi' }
         probes: [

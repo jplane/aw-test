@@ -1,8 +1,8 @@
 # Azure development environment
 
 The target is Azure Container Apps, private PostgreSQL and native Azure Monitor
-OTLP, with **GHCR as the only registry**. Learn and automatic issue creation
-have not yet been enabled or verified in this deployment.
+OTLP, with **GHCR as the only registry**. The Learn workflow and its activation
+variable are enabled; live finding publication remains a separate verification.
 
 **POC cutover status:** the application, private database, dashboard, relay and
 internal Collector are deployed in `centralus`. Application sign-in, CRUD,
@@ -445,14 +445,18 @@ that interval. Entra/runtime identity tokens rotate through their SDKs.
 
 ## Learn rollout and operation
 
-The [Learn workflow](../.github/workflows/factory-learn.md) is not enabled by
-this change. Do not enable it until the workflow, pinned `azure/login` action,
-generated job graph and remaining feedback limitations have been reviewed.
+The [Learn workflow](../.github/workflows/factory-learn.md) is active and
+`FACTORY_LEARN_ENABLED` is `true` in the current repository. Inspect actual
+runs and findings separately; enabled does not mean collection or publication
+succeeded. Review the workflow, pinned `azure/login` action, generated job
+graph and remaining feedback limitations before changing activation.
 The workflow runs every six hours, serializes runs, and can request at most two
 issue creations and two comments per run. It cannot close issues, apply
 `factory:ready`, or change code or policy. It publishes only through GH-AW
-safe outputs after a fresh issue-history and active-revision recheck. Its
-read-only agent has no Azure identity.
+safe outputs after a fresh issue-history and active-revision recheck. The
+deployed read-only agent has no Azure identity. This branch proposes giving
+the compiled agent job a separate, DCR-scoped telemetry identity; see the
+[rollout notes](#factory-telemetry-rollout).
 
 The platform template defines a dedicated `aw-test-dev-learn` managed identity
 with Azure Monitor Metrics Data Reader on the metrics workspace. After reviewed
@@ -508,6 +512,85 @@ and future incidents can leave live publication, recurrence and recovery
 unverified.
 
 ## Observe contract, retention and costs
+
+### Factory telemetry rollout
+
+The dashboard and relay changes in this branch add traces, metrics and bounded
+operation logs through the existing private Collector. GH-AW workflow sources
+also configure native Azure OTLP and opt out of detection-issue reporting
+without disabling detection. **These changes are not deployed or verified.**
+The live workflows still report to
+[#47](https://github.com/jplane/aw-test/issues/47). No alerts are added.
+
+The maintainer accepted `id-token: write` on generated GH-AW jobs, including
+the agent and safe-output jobs, and the availability impact of the blocking
+token exchange. The separate `aw-test-dev-otel` identity is scoped to
+Monitoring Metrics Publisher on the existing DCR, with a main-only GitHub
+environment. The compiled sandbox excludes OIDC request and OTLP header
+environment variables, but the job itself has OIDC permission. Anyone who can
+change trusted main workflows can request that environment's identity.
+
+The maintainer accepted actor metadata, workflow-run URLs and issue titles in
+telemetry, including the possibility of other details in free-form errors.
+Session logs are disabled, but the pinned GH-AW exporter can still send those
+fields and error text in spans. Its key-based OTLP redaction is not a guarantee
+that credentials embedded in arbitrary text are removed. Artifact redaction
+runs before the agent conclusion span, but the span step is not conditional on
+redaction succeeding; avoid placing credentials, headers, prompts or bodies
+in errors and inspect telemetry access and content during rollout. See the pinned
+[exporter implementation](https://github.com/github/gh-aw-actions/blob/29b01478ccbdb65ea27177feaa565e847ff2c698/setup/js/send_otlp_span.cjs).
+With a top-level environment, GH-AW 1.5.6 omits its built-in token validation.
+Each workflow restores a fine-grained `COPILOT_GITHUB_TOKEN` format check in
+activation; failures stop activation and the conclusion job still runs, but
+the former secret-specific conclusion output is not generated. The UX reusable
+workflow no longer declares the unused default OTLP secrets, so its caller
+must not pass them.
+
+The isolated `infra/azure/factory-otel.bicep` template and
+`scripts/factory_otel_identity.py` prepare the writer without reapplying the
+whole platform. Local validate and what-if showed only creation of the identity
+and its DCR-scoped assignment; the full platform what-if also showed unrelated
+existing-resource changes, so do not substitute a full platform redeployment.
+After changes are reviewed, deploy the isolated
+template incrementally, merge its `identity` output into the protected operator
+configuration as `identities.otel`, then run:
+
+```sh
+uv run --project src/factory --locked python scripts/factory_otel_identity.py \
+  --configuration "$AZURE_CONFIGURATION_FILE"
+```
+
+The helper validates endpoint shapes, protects the main-only environment,
+federates the dedicated identity, and updates nonsecret repository variables.
+After trusted-main rollout, verify signals and actual detector execution and
+outcome; an absent outcome is unknown, not a clean verdict. Close #47 only after
+all four deployed workflows have opted out and replacement signals have been
+observed. GH-AW prompts load from `main`, so a separate post-merge run is
+necessary.
+
+After service deployment, inspect `OTelSpans` and `OTelLogs` filtered by
+service resource attributes and query `factory.operation.count` and
+`factory.operation.duration` in the metrics workspace. Verify privacy and
+allow for ingestion delay; missing telemetry is not a clean verdict. Service
+dimensions contain allowlisted operation and outcome values, not request
+payloads, headers, URLs or issue text. Use normal
+trusted-main release and rollback gates, and never expose the Collector.
+
+For example, in the Log Analytics workspace:
+
+```kusto
+OTelSpans
+| where TimeGenerated > ago(1h)
+| where ServiceName in ("aw-test-factory-dashboard", "aw-test-factory-relay")
+| project TimeGenerated, ServiceName, DurationMs, StatusCode, Attributes
+| order by TimeGenerated desc
+```
+
+In the metrics workspace, an example PromQL count is:
+
+```promql
+sum(histogram_count(sum_over_time({__name__="factory.operation.duration","service.name"="aw-test-factory-relay"}[15m])))
+```
 
 The app has one OTLP emitter: sanitized traces/logs plus **delta exponential**
 HTTP histograms, with a unique `service.instance.id` per provider. The internal

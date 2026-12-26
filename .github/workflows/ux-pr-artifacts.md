@@ -13,10 +13,36 @@ permissions:
   contents: read
   pull-requests: read
 strict: true
+environment: aw-test-dev-otel
+env:
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  GH_AW_OTLP_LOGS_ENABLED: "false"
+observability:
+  otlp:
+    endpoint:
+      url: ${{ vars.FACTORY_OTLP_TRACES_ENDPOINT }}
+      metrics-url: ${{ vars.FACTORY_OTLP_METRICS_ENDPOINT }}
+    workload-identity:
+      provider: azure
+      azure-tenant-id: ${{ vars.FACTORY_OTEL_TENANT_ID }}
+      azure-client-id: ${{ vars.FACTORY_OTEL_CLIENT_ID }}
+jobs:
+  activation:
+    steps:
+      - name: Validate Copilot inference token
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          if [[ "$COPILOT_GITHUB_TOKEN" != github_pat_* ]]; then
+            echo "::error::COPILOT_GITHUB_TOKEN must be a fine-grained PAT."
+            exit 1
+          fi
 tools:
   bash:
     - "cat *"
 safe-outputs:
+  threat-detection:
+    report-as-issue: false
   create-pull-request-artifact:
     target: "*"
     max: 1
