@@ -170,10 +170,10 @@ test("phase timeline shows start order, status colors and full labels on focus",
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;
   snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
-    { name: "Queued", status: "queued" },
-    { name: "Failed", status: "completed", conclusion: "failure", started_at: "2026-01-01T10:01:00Z" },
-    { name: "Running", status: "in_progress", started_at: "2026-01-01T10:00:00Z" },
-    { name: "Succeeded", status: "completed", conclusion: "success", started_at: "2026-01-01T10:00:30Z" },
+    { id: 1, name: "Queued", status: "queued" },
+    { id: 2, name: "Failed", status: "completed", conclusion: "failure", started_at: "2026-01-01T10:01:00Z" },
+    { id: 3, name: "Running", status: "in_progress", started_at: "2026-01-01T10:00:00Z" },
+    { id: 4, name: "Succeeded", status: "completed", conclusion: "success", started_at: "2026-01-01T10:00:30Z" },
   ] }] };
   const { elements, document } = await setup(snapshot);
   const track = elements["issue-flows"].querySelectorAll("ol")[0];
@@ -202,6 +202,27 @@ test("phase timeline shows start order, status colors and full labels on focus",
   phases[0].events.focus();
   await elements.refresh.click();
   assert.equal(document.activeElement.getAttribute("aria-label"), "Running: in progress");
+});
+
+test("phase focus follows job ID through reordering and falls back for ambiguous IDs", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].run_attempt = 1;
+  const jobs = [
+    { id: 101, name: "First", status: "in_progress" },
+    { id: 102, name: "Second", status: "in_progress" },
+  ];
+  snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs }] };
+  const { elements, document } = await setup(snapshot);
+  elements["issue-flows"].querySelectorAll("li")[0].focus();
+  jobs.reverse();
+  await elements.refresh.click();
+  assert.equal(document.activeElement.getAttribute("aria-label"), "First: in progress");
+  jobs[1].id = 102;
+  await elements.refresh.click();
+  assert.equal(document.activeElement, elements["issue-flows-title"]);
+  elements["issue-flows"].querySelectorAll("li")[0].focus();
+  await elements.refresh.click();
+  assert.equal(document.activeElement, elements["issue-flows-title"]);
 });
 
 test("visible run phases load progressively in bounded batches", async () => {
@@ -347,7 +368,7 @@ test("refresh keeps focused cached phases visible while revalidating", async () 
   });
   await elements.refresh.click();
   pending[0]({ ok: true, json: async () => ({
-    runs: [{ run_id: 11, attempt: 1, jobs: [{ name: "Agent", status: "in_progress" }] }],
+    runs: [{ run_id: 11, attempt: 1, jobs: [{ id: 87, name: "Agent", status: "in_progress" }] }],
   }) });
   await new Promise(setImmediate);
   elements["issue-flows"].querySelectorAll("li")[0].focus();
@@ -355,7 +376,7 @@ test("refresh keeps focused cached phases visible while revalidating", async () 
   assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: in progress");
   assert.match(elements["issue-flows"].textContent, /Refreshing phases; previous data shown/);
   pending[1]({ ok: true, json: async () => ({
-    runs: [{ run_id: 11, attempt: 1, jobs: [{ name: "Agent", status: "completed", conclusion: "success" }] }],
+    runs: [{ run_id: 11, attempt: 1, jobs: [{ id: 87, name: "Agent", status: "completed", conclusion: "success" }] }],
   }) });
   await new Promise(setImmediate);
   assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: success");

@@ -52,6 +52,7 @@ class FakeGitHub:
             "data": {
                 "jobs": [
                     {
+                        "id": 27,
                         "name": "agent",
                         "status": "in_progress",
                         "conclusion": None,
@@ -1154,6 +1155,7 @@ class WorkerJobsTests(unittest.TestCase):
             result["runs"][0]["jobs"],
             [
                 {
+                    "id": 27,
                     "name": "agent",
                     "status": "in_progress",
                     "conclusion": None,
@@ -1163,6 +1165,24 @@ class WorkerJobsTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result["runs"][2]["error"], "Unavailable")
+
+    def test_job_identifiers_are_bounded_safe_integers(self):
+        for value in (None, True, 0, -1, 9007199254740992, "27"):
+            github = FakeGitHub()
+            original_get = github.get
+
+            def get(path, *, deadline=None):
+                result = original_get(path, deadline=deadline)
+                result["data"]["jobs"][0]["id"] = value
+                return result
+
+            github.get = get
+            result = dashboard.worker_jobs(
+                github,
+                WORKFLOWS,
+                {"workflow_runs": [{"id": 1, "workflow_id": 2, "run_attempt": 1}]},
+            )
+            self.assertIsNone(result["runs"][0]["jobs"][0]["id"])
 
     def test_job_reads_share_deadline_and_mark_remaining_runs_unavailable(self):
         clock = [0]

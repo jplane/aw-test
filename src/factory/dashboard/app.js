@@ -561,6 +561,10 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     entry.run_id === run.id && (entry.attempt ?? null) === (run.run_attempt ?? null));
   const phaseData = projected || (selectedStage !== "learn" ? queuePhases(run) : null);
   const jobs = (phaseData?.jobs || []).map((job, index) => ({ job, index }));
+  const jobIdCounts = new Map();
+  for (const { job } of jobs) {
+    if (Number.isSafeInteger(job.id) && job.id > 0) jobIdCounts.set(job.id, (jobIdCounts.get(job.id) || 0) + 1);
+  }
   jobs.sort((a, b) => {
     const first = Date.parse(a.job.started_at);
     const second = Date.parse(b.job.started_at);
@@ -574,13 +578,13 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   const updatePhaseDetail = () => {
     phaseDetail.textContent = focusedPhase?.label || hoveredPhase?.label || "Start order · phases may overlap";
   };
-  for (const { job, index } of jobs) {
+  for (const { job } of jobs) {
     const state = job.status === "completed" ? (job.conclusion || "unknown") : (job.status || "unknown");
     const kind = job.status === "in_progress" ? "running" : statusKind(job.conclusion || job.status);
     const label = `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`;
     const phase = element("li", undefined, `stage-phase ${kind}`);
     const text = element("span", label);
-    phase.dataset.phaseKey = String(index);
+    if (jobIdCounts.get(job.id) === 1) phase.dataset.phaseKey = String(job.id);
     phase.setAttribute("tabindex", "0");
     phase.setAttribute("aria-label", label);
     text.setAttribute("aria-label", label);
