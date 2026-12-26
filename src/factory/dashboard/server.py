@@ -50,6 +50,7 @@ WORKER_JOB_PATHS = {
     ".github/workflows/dashboard-ci.yml",
     ".github/workflows/factory-review-gate.yml",
     ".github/workflows/publish-images.yml",
+    ".github/workflows/deploy-azure.yml",
 }
 
 

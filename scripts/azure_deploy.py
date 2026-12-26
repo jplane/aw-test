@@ -174,18 +174,73 @@ class State:
         if operation:
             # Expired operations require operator inspection, not unsafe takeover.
             raise ValueError("An unfinished deployment requires operator recovery")
+        state.setdefault("deployment_history_started_at", time.time())
         state["operation"] = {"claim": self.claim, "started_at": time.time()}
         self.write(row, state)
         return state
 
-    def save(self, state, finish=False):
+    def save(self, state, finish=False, event_at=None):
+        from azure.core import MatchConditions
+
         row, current = self.read()
         if current.get("operation", {}).get("claim") != self.claim:
             raise ValueError("Deployment claim is no longer owned")
         value = copy.deepcopy(state)
         if finish:
             value.pop("operation", None)
-        self.write(row, value)
+        if event_at is None:
+            self.write(row, value)
+            return
+        payload = json.dumps(value, separators=(",", ":"), allow_nan=False)
+        if len(payload.encode("utf-16-le")) > 60_000:
+            raise ValueError("Deployment state exceeds its bounded record size")
+        self.table.submit_transaction(
+            [
+                (
+                    "update",
+                    {
+                        "PartitionKey": self.component,
+                        "RowKey": "current",
+                        "payload": payload,
+                    },
+                    {
+                        "mode": "replace",
+                        "etag": row.metadata["etag"],
+                        "match_condition": MatchConditions.IfNotModified,
+                    },
+                ),
+                (
+                    "create",
+                    {
+                        "PartitionKey": self.component,
+                        "RowKey": f"event:{int(event_at * 1000):016d}:{self.claim}",
+                        "verified_at": event_at,
+                    },
+                ),
+            ]
+        )
+
+    def prune_history(self):
+        from azure.core.exceptions import AzureError
+
+        try:
+            deadline = time.monotonic() + 3
+            cutoff = int((time.time() - 7 * 24 * 60 * 60) * 1000)
+            rows = self.table.query_entities(
+                query_filter="PartitionKey eq @component and RowKey ge @first and RowKey lt @last",
+                parameters={
+                    "component": self.component,
+                    "first": "event:",
+                    "last": f"event:{cutoff:016d}:",
+                },
+                results_per_page=100,
+            )
+            for index, row in enumerate(rows):
+                if index >= 10 or time.monotonic() >= deadline:
+                    break
+                self.table.delete_entity(self.component, row["RowKey"])
+        except (AzureError, OSError, ValueError, KeyError):
+            pass
 
     def close(self):
         self.service.close()
@@ -433,6 +488,7 @@ def deploy(
     state = None
     mutation_started = False
     finished = False
+    event_commit_uncertain = False
     try:
         state = store.acquire()
         if not check_order(state, release, rollback, automatic):
@@ -626,7 +682,13 @@ def deploy(
             "verified_at": time.time(),
         }
         completed.pop("last_error", None)
-        store.save(completed)
+        # A failed transaction response may still mean Azure committed both rows.
+        event_commit_uncertain = not rollback
+        store.save(
+            completed,
+            event_at=None if rollback else completed["verified"]["verified_at"],
+        )
+        event_commit_uncertain = False
         state = completed
         finished = True
     except Exception:
@@ -637,8 +699,10 @@ def deploy(
         raise
     finally:
         try:
-            if state is not None:
+            if state is not None and not event_commit_uncertain:
                 store.save(state, finish=finished or not mutation_started)
+                if finished:
+                    store.prune_history()
         finally:
             store.close()
         if finished and state.get("desired", {}).get("outcome") == "unchanged":

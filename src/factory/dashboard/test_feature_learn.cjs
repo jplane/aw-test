@@ -13,10 +13,10 @@ test("Learn shows incomplete history and does not infer that collection ran", as
     runs: [{ id: 5, status: "completed", conclusion: "success", created_at: "2026-01-01T00:00:00Z" }],
   }) }));
   await stages[6].click();
-  assert.match(elements["issue-flows"].textContent, /history or evidence is incomplete/);
+  assert.match(elements["issue-flows"].textContent, /finding evidence could not be loaded/);
   assert.match(elements["issue-flows"].textContent, /run status alone does not confirm collection/i);
-  assert.match(elements["issue-flows"].textContent, /Collection execution is unknown/);
-  assert.match(elements["issue-flows"].textContent, /Repeated failure.*Last recorded evidence: unknown/);
+  assert.match(elements["issue-flows"].textContent, /Collection execution could not be determined/);
+  assert.match(elements["issue-flows"].textContent, /Repeated failure.*Last recorded evidence: not recorded/);
 });
 
 test("Learn distinguishes executed, stale, and failed collection from source completeness", async () => {
@@ -27,11 +27,11 @@ test("Learn distinguishes executed, stale, and failed collection from source com
     collection,
   }) }));
   await stages[6].click();
-  assert.match(elements["issue-flows"].textContent, /Collection executed.*source completeness unknown/);
+  assert.match(elements["issue-flows"].textContent, /Collection executed/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /stale or unknown/);
   collection = { state: "executed", completed_at: "2020-01-01T00:00:00Z" };
   await stages[6].click();
-  assert.match(elements["issue-flows"].textContent, /Collection executed.*stale or unknown/);
+  assert.match(elements["issue-flows"].textContent, /Collection executed.*older than 12 hours/);
   collection = { state: "failed" };
   await stages[6].click();
   assert.match(elements["issue-flows"].textContent, /Collection failed/);

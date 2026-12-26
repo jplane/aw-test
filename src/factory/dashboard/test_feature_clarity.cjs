@@ -1,0 +1,77 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { fixture, setup } = require("./ui_test_helpers.cjs");
+
+test("attention shows observed zero and identifies bounded sources", async () => {
+  const snapshot = fixture();
+  snapshot.checks[7].data.check_runs = [{ status: "completed", conclusion: "success" }];
+  snapshot.runs.truncated = true;
+  const { elements } = await setup(snapshot);
+  assert.equal(elements["attention-count"].textContent, "· 0 observed");
+  assert.match(elements["attention-summary"].textContent, /runs: first page loaded/);
+});
+
+test("stage runs omit completed runs and provide no older-run button", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs.push({
+    id: 33, workflow_id: 2, status: "completed", conclusion: "failure", name: "Finished",
+  });
+  snapshot.runs.truncated = true;
+  const { elements } = await setup(snapshot);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Finished/);
+  assert.match(elements["attention-summary"].textContent, /Finished/);
+  assert.equal([...elements["issue-flows"].querySelectorAll("button")]
+    .some((button) => button.className === "load-more"), false);
+});
+
+test("deployment count shows observed value and recording coverage", async () => {
+  const snapshot = fixture();
+  snapshot.deployment_history = {
+    count: 2, components: {
+      app: { count: 2, started_at: 1700000000 },
+      dashboard: { count: 0, started_at: 1700000001 },
+      relay: { error: "Recording has not started." },
+    },
+  };
+  const { elements } = await setup(snapshot);
+  assert.equal(elements["metric-deploys"].textContent, "2 deployments");
+  assert.match(elements["metric-deploys-detail"].textContent, /relay/);
+  assert.match(elements["metric-deploys-detail"].textContent, /Recorded since/);
+});
+
+test("overlapping timestamped phases occupy separate lanes", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].run_attempt = 1;
+  snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
+    { id: 1, name: "First", status: "completed", conclusion: "success",
+      started_at: "2026-01-01T10:00:00Z", completed_at: "2026-01-01T10:02:00Z" },
+    { id: 2, name: "Second", status: "completed", conclusion: "success",
+      started_at: "2026-01-01T10:01:00Z", completed_at: "2026-01-01T10:03:00Z" },
+  ] }] };
+  const { elements } = await setup(snapshot);
+  const phases = [...elements["issue-flows"].querySelectorAll("ol")[0].querySelectorAll("li")];
+  assert.equal(phases.length, 2);
+  assert.notEqual(phases[0].style.top, phases[1].style.top);
+  assert.equal(phases[0].style.left, "0%");
+  assert.match(phases[1].style.left, /^33\.3/);
+});
+
+test("factory health distinguishes zero measurements, empty samples and source errors", async () => {
+  const { elements, setFetch } = await setup();
+  setFetch(async (url) => {
+    if (url === "/api/observe?source=factory") return { ok: true, json: async () => ({
+      window: "15m", services: {
+        dashboard: { available: true, data: { request_rate: 0, error_rate: 0, p95_ms: null } },
+        relay: { available: true, data: { request_rate: null, error_rate: null, p95_ms: null } },
+      },
+    }) };
+    if (url === "/api/snapshot") return { ok: true, json: async () => fixture() };
+    return { ok: false };
+  });
+  await elements.refresh.click();
+  await new Promise(setImmediate);
+  assert.match(elements["factory-health"].textContent, /0\.00Operations\/s/);
+  assert.match(elements["factory-health"].textContent, /No metric samples/);
+});

@@ -51,7 +51,7 @@ are not deleted by the code cleanup.
 ## Reading the view
 
 - The dashboard opens as a compact factory HUD. The top metric strip reports
-  bounded 24-hour AI spend and publication throughput, median issue-to-merge
+  bounded 24-hour AI spend and verified component deployments, median issue-to-merge
   cycle time when available, ready queue length and active runs. Counts from
   incomplete sources are marked. The right rail contains actionable attention
   items and aggregate application health.
@@ -61,9 +61,10 @@ are not deleted by the code cleanup.
   context in a relevant row to see associated worker runs, PRs and checks.
   Associations are inferred from observed titles, branches and PR references;
   missing or truncated sources mean related work may not be shown.
-- Each Actions or GH-AW run row shows the run title, elapsed state and inline
-  job phases when observed. Phases fit in one row in start order, not elapsed
-  time; they may overlap. Focus or hover a phase to read its full label.
+- Each active or waiting Actions or GH-AW run row shows the run title and
+  time-scaled job phases when observed. Overlapping phases use separate rows;
+  phases without usable timestamps are labeled separately. Focus or hover a
+  phase to read its full label.
   Per-run AIC and reported input plus output tokens
   appear when GH-AW usage artifacts are available. Token counts are not
   necessarily cache-inclusive totals. Missing or truncated phase and usage data
@@ -83,7 +84,7 @@ are not deleted by the code cleanup.
   The 24-hour window covers run starts; rerun and unknown-attempt usage is
   omitted and marked partial when it may fall within the window, because
   GitHub's artifact listing does not identify the producing attempt.
-- The header retains manual and timed GitHub refresh plus relay status, and
+- The header combines manual and timed GitHub refresh plus relay status, and
   offers persisted light/dark themes. Light is the first-visit default.
 - The attention queue summarizes observed data, not a complete health or
   merge-readiness assessment. Truncated, missing or stale data is marked;
@@ -94,8 +95,8 @@ are not deleted by the code cleanup.
   conditional GitHub reads. Failures, truncated job lists and runs without
   matching attempts remain explicit. Job steps, logs and arbitrary job URLs
   are not exposed.
-- GitHub sources load their first 100 results and at most 20 PR heads; incomplete
-  pages and failures remain visible. Run pagination loads bounded older pages.
+- GitHub sources load their first 100 results and at most 20 PR heads; source
+  limits and failures remain visible. Previous/Next navigates loaded items.
   Check counts are not a complete audit of status contexts or merge rules.
 - Triggers come from workflow files in the checkout or hosted image, not live
   GitHub settings. Dynamic or missing workflows show unknown triggers.
@@ -107,6 +108,10 @@ are not deleted by the code cleanup.
 - Deploy shows validated public GHCR publication artifacts and, when hosted,
   independently verified Azure serving revisions. Publication is not deployment.
   Private or unavailable artifacts stay unknown.
+- The Deployments metric counts newly recorded verified changes to the app,
+  dashboard and relay over 24 hours, one per component. Rollbacks, no-ops,
+  skipped and failed operations do not count. Coverage starts when each
+  updated component deployer first runs; earlier history cannot be reconstructed.
 - Relay status comes from a separate sanitized Azure Table heartbeat, refreshed
   independently of the GitHub cache. Stale heartbeat means unknown/stale, not
   healthy; failed/retrying deliveries need attention. It does not prove delivery,
@@ -138,6 +143,11 @@ application health. Ingestion/query latency can delay new activity. The
 browser receives bounded safe display fields, not arbitrary attributes,
 credentials or query access. See the
 [native contract and evidence](../../../docs/AZURE.md#verification-record).
+
+Factory health separately shows dashboard and relay operation rate, failure
+fraction and p95 duration over 15 minutes. A successful empty metrics query
+shows no samples, not a healthy zero; a failed query is reported per service.
+Factory telemetry must be deployed and verified before values can appear.
 
 ## Checks
 

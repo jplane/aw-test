@@ -228,6 +228,15 @@ path; dashboard assets/APIs require authentication.
 Each component's Table record separates `desired`, `applied`, `verified`,
 `previous` and the publication watermark. ETags and an operation claim serialize
 mutations. Behind/diverged releases cannot overwrite newer accepted work.
+The deployment metric records verified changed non-rollback component
+deployments in the existing component tables, atomically with verified state.
+The dashboard identity needs Storage Table Data Reader on each component
+deployment table; rerun the documented OIDC setup to apply the scoped grants.
+History begins when the updated deployer first acquires each component state;
+earlier activity cannot be reconstructed. Events older than seven days are
+pruned in bounded batches after successful deployment operations. The
+dashboard reads at most 1,000 events per component per 24-hour window and
+reports unavailable access or recording coverage.
 The SHA watermark also records `watermark_publication` with the producer run
 ID and attempt. For the same source SHA, normal deployments are ordered by run
 ID first, then attempt; superseded generations are skipped, including manually

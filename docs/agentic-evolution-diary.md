@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Dashboard deployment evidence and presentation
+
+The dashboard replaces publication counts with verified component deployment
+events, excludes rollbacks and unchanged operations, and makes source limits
+explicit. It also simplifies stage runs and refresh controls and exposes
+factory service metrics. Events share component state tables and are recorded
+with verified receipts; the dashboard identity needs read grants. See the
+[Azure runbook](AZURE.md) and [dashboard guide](../src/factory/dashboard/README.md).
+Live rollout, event coverage and Azure telemetry queries remain unverified.
+
 ## 2026-12-26: Factory telemetry pilot blocked by job identity boundaries
 
 The dashboard and relay now have an un-deployed implementation for bounded

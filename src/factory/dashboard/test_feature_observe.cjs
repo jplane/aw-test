@@ -83,7 +83,7 @@ test("a pending health refresh cannot replace another stage's detail", async () 
   const snapshot = fixture();
   const { elements, stages, setFetch } = await setup(snapshot);
   let finish;
-  setFetch((url) => url.startsWith("/api/observe")
+  setFetch((url) => url.includes("source=metrics")
     ? new Promise((resolve) => { finish = resolve; })
     : Promise.resolve(response(snapshot)));
   await elements.refresh.click();

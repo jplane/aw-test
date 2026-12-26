@@ -54,12 +54,12 @@ test("failed checks without usable names keep the counts and omit the name list"
 
 test("truncated and unknown check evidence is not presented as complete", async () => {
   const truncated = snapshotWithChecks([{ name: "backend", status: "completed", conclusion: "failure" }], { truncated: true });
-  assert.match((await prDetail(truncated)).detail, /backend.*check list incomplete/);
+  assert.match((await prDetail(truncated)).detail, /backend.*first page of checks/);
 
   const unknown = fixture();
   unknown.checks = { 7: { data: null, checked_at: "2026-01-01T00:00:00Z", error: "unavailable" } };
   const { detail } = await prDetail(unknown);
-  assert.match(detail, /checks unknown/);
+  assert.match(detail, /checks could not be loaded/);
   assert.doesNotMatch(detail, /failed/);
 });
 

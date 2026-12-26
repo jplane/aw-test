@@ -70,6 +70,18 @@ def fixture(source):
 
 
 class AzureObserveTests(unittest.TestCase):
+    def test_factory_metrics_are_fixed_separate_and_fail_independently(self):
+        client = self.client()
+        with patch.object(
+            client, "_query", side_effect=[fixture("metrics"), TimeoutError()]
+        ) as query:
+            result = client.read_factory()
+        self.assertTrue(result["services"]["dashboard"]["available"])
+        self.assertEqual(result["services"]["dashboard"]["data"]["error_rate"], 0.1)
+        self.assertFalse(result["services"]["relay"]["available"])
+        self.assertIn('"aw-test-factory-dashboard"', query.call_args_list[0].args[1])
+        self.assertIn('"aw-test-factory-relay"', query.call_args_list[1].args[1])
+
     def client(self):
         return AzureObserve(
             ObserveConfig(

@@ -77,7 +77,7 @@ test("unavailable issue associations remain explicitly incomplete", async () => 
   snapshot.runs = { data: null, error: "Unavailable" };
   const { elements, stages } = await setup(snapshot);
   stages[0].click();
-  assert.match(elements["issue-flows"].textContent, /Associations may be incomplete/);
+  assert.match(elements["issue-flows"].textContent, /Associations use loaded issues/);
 });
 
 test("stage selection and unavailable state remain visible after initial snapshot failure", async () => {
@@ -99,11 +99,11 @@ test("attention separates approval gates from failed checks and marks stale data
   assert.match(elements["attention-summary"].textContent, /0 failed check/);
   snapshot.checks[7].truncated = true;
   await elements.refresh.click();
-  assert.match(elements["attention-summary"].textContent, /incomplete/i);
+  assert.match(elements["attention-summary"].textContent, /first page loaded/i);
   setFetch(async () => ({ ok: false, status: 503 }));
   await elements.refresh.click();
   assert.match(elements.notice.textContent, /stale/i);
-  assert.match(elements["attention-summary"].textContent, /unknown/i);
+  assert.match(elements["attention-summary"].textContent, /Refresh failed/i);
 });
 
 test("attention includes undecided learning findings but not resolved dispositions", async () => {
@@ -136,21 +136,18 @@ test("attention counts mapped failures and retains focus across refresh", async 
   assert.equal(document.activeElement.href, original.href);
 });
 
-test("loading more runs cannot make a failed refresh look fresh", async () => {
+test("failed refresh retains the observed count and reports stale data", async () => {
   const snapshot = fixture();
   snapshot.runs.truncated = true;
   const { elements, stages, setFetch } = await setup(snapshot);
   stages[0].click();
   setFetch(async () => ({ ok: false, status: 503 }));
   await elements.refresh.click();
-  setFetch(async () => ({ ok: true, json: async () => ({
-    data: { workflow_runs: [] }, page: 2, truncated: false,
-  }) }));
   const more = [...elements["issue-flows"].querySelectorAll("button")]
     .find((button) => button.className === "load-more");
-  await more.click();
-  assert.match(elements["attention-count"].textContent, /Unknown/);
-  assert.match(elements["attention-summary"].textContent, /unknown/i);
+  assert.equal(more, undefined);
+  assert.match(elements["attention-count"].textContent, /observed/);
+  assert.match(elements["attention-summary"].textContent, /previous attention count/i);
   assert.match(elements.notice.textContent, /Refresh failed/);
 });
 
@@ -171,19 +168,19 @@ test("phase timeline shows start order, status colors and full labels on focus",
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;
   snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
     { id: 1, name: "Queued", status: "queued" },
-    { id: 2, name: "Failed", status: "completed", conclusion: "failure", started_at: "2026-01-01T10:01:00Z" },
+    { id: 2, name: "Failed", status: "completed", conclusion: "failure", started_at: "2026-01-01T10:01:00Z", completed_at: "2026-01-01T10:02:00Z" },
     { id: 3, name: "Running", status: "in_progress", started_at: "2026-01-01T10:00:00Z" },
-    { id: 4, name: "Succeeded", status: "completed", conclusion: "success", started_at: "2026-01-01T10:00:30Z" },
+    { id: 4, name: "Succeeded", status: "completed", conclusion: "success", started_at: "2026-01-01T10:00:30Z", completed_at: "2026-01-01T10:01:30Z" },
   ] }] };
   const { elements, document } = await setup(snapshot);
   const track = elements["issue-flows"].querySelectorAll("ol")[0];
-  assert.match(track.getAttribute("aria-label"), /start order.*may overlap/);
+  assert.match(track.getAttribute("aria-label"), /overlapping phases/);
   const phases = [...track.querySelectorAll("li")];
   assert.deepEqual(phases.map((phase) => phase.getAttribute("aria-label")), [
-    "Running: in progress", "Succeeded: success", "Failed: failure", "Queued: queued",
+    "Running: in progress", "Succeeded: success", "Failed: failure",
   ]);
   assert.deepEqual(phases.map((phase) => phase.className), [
-    "stage-phase running", "stage-phase good", "stage-phase bad", "stage-phase warn",
+    "stage-phase running", "stage-phase good", "stage-phase bad",
   ]);
   assert.equal(phases[0].getAttribute("tabindex"), "0");
   phases[0].focus();
@@ -198,7 +195,7 @@ test("phase timeline shows start order, status colors and full labels on focus",
   phases[0].events.blur();
   assert.equal(detail.textContent, "Succeeded: success");
   phases[1].events.mouseleave();
-  assert.equal(detail.textContent, "Start order · phases may overlap");
+  assert.equal(detail.textContent, "");
   phases[0].events.focus();
   await elements.refresh.click();
   assert.equal(document.activeElement.getAttribute("aria-label"), "Running: in progress");
@@ -232,7 +229,7 @@ test("visible run phases load progressively in bounded batches", async () => {
   const { elements, stages, setFetch } = await setup(snapshot);
   stages[4].click();
   snapshot.runs.data.workflow_runs = Array.from({ length: 11 }, (_, index) => ({
-    id: index + 100, workflow_id: 4, run_attempt: 1, status: "completed", conclusion: "success",
+    id: index + 100, workflow_id: 4, run_attempt: 1, status: "in_progress",
   }));
   const pending = [];
   setFetch(async (url) => {
@@ -321,7 +318,7 @@ test("phase queue drops hidden pages and does not retry after switching to Learn
   const { elements, stages, setFetch } = await setup(snapshot);
   stages[4].click();
   snapshot.runs.data.workflow_runs = Array.from({ length: 11 }, (_, i) => ({
-    id: i + 100, workflow_id: 4, run_attempt: 1, status: "completed", conclusion: "success",
+    id: i + 100, workflow_id: 4, run_attempt: 1, status: "in_progress",
   }));
   const pending = [];
   setFetch(async (url) => {
@@ -387,7 +384,7 @@ test("refresh keeps focused cached phases visible while revalidating", async () 
   assert.match(elements["issue-flows"].textContent, /Phase data unavailable:.*Previous data shown/);
 });
 
-test("elapsed time uses the observed attempt start, not an earlier run creation", async () => {
+test("run row omits elapsed time and attempt metadata", async () => {
   const snapshot = fixture();
   const run = snapshot.runs.data.workflow_runs[0];
   const recent = new Date(Date.now() - 150_000).toISOString();
@@ -395,18 +392,17 @@ test("elapsed time uses the observed attempt start, not an earlier run creation"
   run.run_started_at = recent;
   run.run_attempt = 2;
   const { elements } = await setup(snapshot);
-  assert.match(elements["issue-flows"].textContent, /2m elapsed/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /2m elapsed/);
   delete run.run_started_at;
   await elements.refresh.click();
-  assert.match(elements["issue-flows"].textContent, /unknown time/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /elapsed/);
   run.created_at = recent;
   run.run_attempt = 1;
   await elements.refresh.click();
-  assert.match(elements["issue-flows"].textContent, /2m elapsed/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /2m elapsed/);
 });
 
-test("Learn uses its observed run attempt start", async () => {
+test("Learn run row omits elapsed time", async () => {
   const { elements, stages, setFetch } = await setup();
   setFetch(async () => ({ ok: true, json: async () => ({
     checked_at: new Date().toISOString(), issues: [], incomplete: false,
@@ -417,7 +413,7 @@ test("Learn uses its observed run attempt start", async () => {
   }) }));
   stages[6].click();
   await new Promise(setImmediate);
-  assert.match(elements["issue-flows"].textContent, /2m elapsed/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /2m elapsed/);
 });
 
 test("Learn displays only phases for its observed attempt", async () => {
@@ -440,14 +436,14 @@ test("run usage is shown only for the matching attempt", async () => {
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;
   snapshot.ai_usage = { runs: [{ run_id: 11, attempt: 2, aic: 2.5, input_tokens: 10, output_tokens: 5 }] };
   const { elements } = await setup(snapshot);
-  assert.match(elements["issue-flows"].textContent, /AIC unknown/);
+  assert.match(elements["issue-flows"].textContent, /AIC not reported/);
   snapshot.ai_usage.runs[0].attempt = 1;
   await elements.refresh.click();
   assert.match(elements["issue-flows"].textContent, /2\.5 AIC/);
   assert.match(elements["issue-flows"].textContent, /15 reported input \+ output tokens/);
   snapshot.runs.data.workflow_runs[0].run_attempt = 2;
   await elements.refresh.click();
-  assert.match(elements["issue-flows"].textContent, /AIC unknown/);
+  assert.match(elements["issue-flows"].textContent, /AIC not reported/);
 });
 
 test("run usage marks missing producer evidence as partial", async () => {
@@ -456,32 +452,32 @@ test("run usage marks missing producer evidence as partial", async () => {
   snapshot.ai_usage = { runs: [{ run_id: 11, attempt: 1, aic: 2.5,
     input_tokens: 10, output_tokens: 5, incomplete: true }] };
   const { elements } = await setup(snapshot);
-  assert.match(elements["issue-flows"].textContent, /Partial 2\.5 AIC/);
-  assert.match(elements["issue-flows"].textContent, /15 reported input \+ output tokens · Partial/);
+  assert.match(elements["issue-flows"].textContent, /2\.5 AIC/);
+  assert.match(elements["issue-flows"].textContent, /15 reported input \+ output tokens · reported artifacts only/);
 });
 
 test("known conventional workflows show that GH-AW usage is not tracked", async () => {
   const snapshot = fixture();
   snapshot.workflows.data.workflows.push({ id: 4, path: ".github/workflows/factory-review-gate.yml" });
   snapshot.runs.data.workflow_runs.push({
-    id: 12, workflow_id: 4, run_attempt: 1, status: "completed", conclusion: "success",
+    id: 12, workflow_id: 4, run_attempt: 1, status: "in_progress",
   });
   const { elements, stages } = await setup(snapshot);
   stages[4].click();
   assert.match(elements["issue-flows"].textContent, /Non-GH-AW workflow.*AI usage not tracked/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /AIC unknown|Tokens unknown/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /AIC not reported|Tokens not reported/);
   stages[2].click();
-  assert.match(elements["issue-flows"].textContent, /AIC unknown.*Tokens unknown/);
+  assert.match(elements["issue-flows"].textContent, /AIC not reported.*Tokens not reported/);
 });
 
 test("Learn matches usage to an observed attempt and not an unknown or different attempt", async () => {
-  for (const [attempt, expected] of [[1, /3\.0 AIC.*15 reported input \+ output tokens/], [2, /AIC unknown.*Tokens unknown/], [null, /AIC unknown.*Tokens unknown/]]) {
+  for (const [attempt, expected] of [[1, /3\.0 AIC.*15 reported input \+ output tokens/], [2, /AIC not reported.*Tokens not reported/], [null, /AIC not reported.*Tokens not reported/]]) {
     const snapshot = fixture();
     snapshot.ai_usage = { runs: [{ run_id: 25, attempt: 1, aic: 3, input_tokens: 10, output_tokens: 5 }] };
     const { elements, stages, setFetch } = await setup(snapshot);
     setFetch(async () => ({ ok: true, json: async () => ({
       checked_at: new Date().toISOString(), issues: [], incomplete: false,
-      runs: [{ id: 25, run_attempt: attempt, status: "completed", conclusion: "success" }],
+      runs: [{ id: 25, run_attempt: attempt, status: "in_progress" }],
       collection: { state: "unknown" },
     }) }));
     stages[6].click();

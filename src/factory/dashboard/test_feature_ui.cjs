@@ -40,8 +40,8 @@ test("HUD labels partial usage and unknown measurements honestly", async () => {
     cache_read_tokens: null,
   };
   const { elements } = await setup(snapshot);
-  assert.match(elements["metric-ai"].textContent, /Partial 2\.5 AIC/);
-  assert.match(elements["metric-ai-detail"].textContent, /Unknown.*Partial/);
+  assert.match(elements["metric-ai"].textContent, /2\.5 AIC/);
+  assert.match(elements["metric-ai-detail"].textContent, /Not available.*reported artifacts only/);
 });
 
 test("usage labels reported input and output without assuming cache semantics", async () => {
@@ -59,8 +59,8 @@ test("queue and active counts disclose truncated source pages", async () => {
   snapshot.issues.truncated = true;
   snapshot.runs.truncated = true;
   const { elements } = await setup(snapshot);
-  assert.match(elements["metric-ready-detail"].textContent, /incomplete/);
-  assert.match(elements["metric-active-detail"].textContent, /incomplete/);
+  assert.match(elements["metric-ready-detail"].textContent, /more available/);
+  assert.match(elements["metric-active-detail"].textContent, /more available/);
 });
 
 test("HUD deduplicates action-required runs and reports unknown attention counts", async () => {
@@ -70,7 +70,8 @@ test("HUD deduplicates action-required runs and reports unknown attention counts
   ];
   snapshot.checks_limit_reached = true;
   const { elements } = await setup(snapshot);
-  assert.match(elements["attention-count"].textContent, /Unknown/);
+  assert.match(elements["attention-count"].textContent, /2 observed/);
+  assert.match(elements["attention-summary"].textContent, /first 20 pull requests/);
 });
 
 test("auto-refresh is off until selected and uses the selected interval", async () => {
@@ -115,7 +116,7 @@ test("Build marks nonempty truncated phase lists as incomplete", async () => {
   assert.match(elements["issue-flows"].textContent, /Agent/);
   assert.equal([...elements["issue-flows"].querySelectorAll("span")]
     .find((span) => span.textContent === "Agent: in progress").getAttribute("aria-label"), "Agent: in progress");
-  assert.match(elements["issue-flows"].textContent, /Phase data incomplete; job list was truncated/);
+  assert.match(elements["issue-flows"].textContent, /First 100 phases loaded; more are available/);
   snapshot.worker_jobs.runs[0].truncated = false;
   await elements.refresh.click();
   assert.match(elements["issue-flows"].textContent, /Agent/);
