@@ -42,7 +42,7 @@ test("focus on a shared PR stays in the same issue context, then falls back", as
   assert.equal(document.activeElement, elements["issue-flows-title"]);
 });
 
-test("shared issue context keeps focus and expansion on the same run", async () => {
+test("Build keeps run-link focus across refresh without redundant issue context", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs.push({
     id: 12, workflow_id: 2, run_attempt: 1, status: "in_progress",
@@ -52,19 +52,11 @@ test("shared issue context keeps focus and expansion on the same run", async () 
   const cards = () => [...elements["issue-flows"].querySelectorAll("article")]
     .filter((card) => card.dataset.focusKey?.startsWith("run:"));
   const second = cards().find((card) => card.dataset.focusKey === "run:12:1");
-  const details = second.querySelectorAll("details")[0];
-  details.open = true;
-  details.events.toggle();
-  details.children[0].focus();
-  await elements.refresh.click();
-  let updated = cards().find((card) => card.dataset.focusKey === "run:12:1");
-  assert.equal(document.activeElement, updated.querySelectorAll("summary")[0]);
-  assert.equal(cards().find((card) => card.dataset.focusKey.startsWith("run:11:"))
-    .querySelectorAll("details")[0].open, false);
-  const link = [...updated.querySelectorAll("a")].find((item) => item.href.endsWith("/issues/46"));
+  assert.equal(second.querySelectorAll("details").length, 0);
+  const link = [...second.querySelectorAll("a")].find((item) => item.href.endsWith("/actions/runs/12"));
   link.focus();
   await elements.refresh.click();
-  updated = cards().find((card) => card.dataset.focusKey === "run:12:1");
+  const updated = cards().find((card) => card.dataset.focusKey === "run:12:1");
   assert.equal(updated.contains(document.activeElement), true);
   assert.equal(document.activeElement.href, link.href);
   snapshot.runs.data.workflow_runs.pop();
@@ -163,7 +155,7 @@ test("unmatched job attempts remain unknown and phase names are literal text", a
   assert.equal(elements["issue-flows"].querySelectorAll("img").length, 0);
 });
 
-test("phase timeline shows start order, status colors and full labels on focus", async () => {
+test("compact phases show timestamps, durations, status and tooltip without hover detail", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;
   snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
@@ -174,31 +166,25 @@ test("phase timeline shows start order, status colors and full labels on focus",
   ] }] };
   const { elements, document } = await setup(snapshot);
   const track = elements["issue-flows"].querySelectorAll("ol")[0];
-  assert.match(track.getAttribute("aria-label"), /overlapping phases/);
+  assert.match(track.getAttribute("aria-label"), /start order/);
   const phases = [...track.querySelectorAll("li")];
-  assert.deepEqual(phases.map((phase) => phase.getAttribute("aria-label")), [
-    "Running: in progress", "Succeeded: success", "Failed: failure",
+  assert.deepEqual(phases.map((phase) => phase.children[0].textContent), [
+    "Running: in progress", "Succeeded: success", "Failed: failure", "Queued: queued",
   ]);
   assert.deepEqual(phases.map((phase) => phase.className), [
-    "stage-phase running", "stage-phase good", "stage-phase bad",
+    "stage-phase running", "stage-phase good", "stage-phase bad", "stage-phase warn",
   ]);
   assert.equal(phases[0].getAttribute("tabindex"), "0");
+  assert.match(phases[0].textContent, /Started .*Elapsed /);
+  assert.match(phases[1].textContent, /Started .*Finished .*Duration 1m/);
+  assert.match(phases[1].title, /Succeeded: success.*Duration 1m/);
+  assert.match(phases[3].textContent, /Start time not provided.*Duration not available/);
+  assert.equal(phases[0].events.mouseenter, undefined);
+  assert.equal([...elements["issue-flows"].querySelectorAll("p")]
+    .some((item) => item.className === "phase-detail"), false);
   phases[0].focus();
-  phases[0].events.focus();
-  const detail = [...elements["issue-flows"].querySelectorAll("p")]
-    .find((item) => item.className === "phase-detail");
-  assert.equal(detail.textContent, "Running: in progress");
-  phases[1].events.mouseenter();
-  phases[1].events.mouseleave();
-  assert.equal(detail.textContent, "Running: in progress");
-  phases[1].events.mouseenter();
-  phases[0].events.blur();
-  assert.equal(detail.textContent, "Succeeded: success");
-  phases[1].events.mouseleave();
-  assert.equal(detail.textContent, "");
-  phases[0].events.focus();
   await elements.refresh.click();
-  assert.equal(document.activeElement.getAttribute("aria-label"), "Running: in progress");
+  assert.match(document.activeElement.getAttribute("aria-label"), /^Running: in progress · Started /);
 });
 
 test("phase focus follows job ID through reordering and falls back for ambiguous IDs", async () => {
@@ -213,7 +199,7 @@ test("phase focus follows job ID through reordering and falls back for ambiguous
   elements["issue-flows"].querySelectorAll("li")[0].focus();
   jobs.reverse();
   await elements.refresh.click();
-  assert.equal(document.activeElement.getAttribute("aria-label"), "First: in progress");
+  assert.match(document.activeElement.getAttribute("aria-label"), /^First: in progress/);
   jobs[1].id = 102;
   await elements.refresh.click();
   assert.equal(document.activeElement, elements["issue-flows-title"]);
@@ -370,17 +356,17 @@ test("refresh keeps focused cached phases visible while revalidating", async () 
   await new Promise(setImmediate);
   elements["issue-flows"].querySelectorAll("li")[0].focus();
   await elements.refresh.click();
-  assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: in progress");
+  assert.match(document.activeElement.getAttribute("aria-label"), /^Agent: in progress/);
   assert.match(elements["issue-flows"].textContent, /Refreshing phases; previous data shown/);
   pending[1]({ ok: true, json: async () => ({
     runs: [{ run_id: 11, attempt: 1, jobs: [{ id: 87, name: "Agent", status: "completed", conclusion: "success" }] }],
   }) });
   await new Promise(setImmediate);
-  assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: success");
+  assert.match(document.activeElement.getAttribute("aria-label"), /^Agent: success/);
   await elements.refresh.click();
   pending[2]({ ok: false, status: 503 });
   await new Promise(setImmediate);
-  assert.equal(document.activeElement.getAttribute("aria-label"), "Agent: success");
+  assert.match(document.activeElement.getAttribute("aria-label"), /^Agent: success/);
   assert.match(elements["issue-flows"].textContent, /Phase data unavailable:.*Previous data shown/);
 });
 

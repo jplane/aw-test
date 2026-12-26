@@ -36,6 +36,31 @@ test("unidentified worker runs are omitted when workflow data is unavailable", a
   assert.doesNotMatch(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
 });
 
+test("Triage and Build omit redundant issue context while Find retains it", async () => {
+  const { elements, stages } = await setup();
+  stages[1].click();
+  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
+  assert.equal(elements["issue-flows"].querySelectorAll("details").length, 0);
+  stages[2].click();
+  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
+  assert.equal(elements["issue-flows"].querySelectorAll("details").length, 0);
+  stages[0].click();
+  assert.match(elements["issue-flows"].textContent, /Issue #46 context/);
+});
+
+test("draft PRs appear in Review without being marked ready for approval", async () => {
+  const snapshot = fixture();
+  snapshot.checks = {};
+  const { elements, stages } = await setup(snapshot);
+  stages[4].click();
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PRDraft/);
+  assert.match(elements["issue-flows"].textContent, /checks could not be loaded/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PRReady for approval/);
+  assert.equal(elements["map-review"].textContent, "1 PR shown");
+  stages[3].click();
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PRDraft/);
+});
+
 test("selected detail remains visible across refresh", async () => {
   const snapshot = fixture();
   const { elements, stages, setFetch } = await setup(snapshot);

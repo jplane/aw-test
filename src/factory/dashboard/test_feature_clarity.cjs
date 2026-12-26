@@ -55,7 +55,7 @@ test("deployment counts require at least one successful history read", async () 
   assert.match(elements["metric-deploys-detail"].textContent, /dashboard: Read failed/);
 });
 
-test("overlapping timestamped phases occupy separate lanes", async () => {
+test("overlapping phases retain their start, end and duration evidence", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;
   snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
@@ -67,12 +67,28 @@ test("overlapping timestamped phases occupy separate lanes", async () => {
   const { elements } = await setup(snapshot);
   const phases = [...elements["issue-flows"].querySelectorAll("ol")[0].querySelectorAll("li")];
   assert.equal(phases.length, 2);
-  assert.notEqual(phases[0].style.top, phases[1].style.top);
-  assert.equal(phases[0].style.left, "0%");
-  assert.match(phases[1].style.left, /^33\.3/);
+  assert.ok(phases[0].textContent.includes(`Started ${new Date("2026-01-01T10:00:00Z").toLocaleString()}`));
+  assert.ok(phases[1].textContent.includes(`Started ${new Date("2026-01-01T10:01:00Z").toLocaleString()}`));
+  assert.match(phases[0].textContent, /Duration 2m/);
+  assert.match(phases[1].textContent, /Duration 2m/);
 });
 
-test("short consecutive phases have distinct hit targets and adapt to track resizing", async () => {
+test("missing and invalid phase timing does not invent a duration", async () => {
+  const snapshot = fixture();
+  snapshot.runs.data.workflow_runs[0].run_attempt = 1;
+  snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
+    { id: 1, name: "Missing end", status: "completed", conclusion: "success",
+      started_at: "2026-01-01T10:00:00Z" },
+    { id: 2, name: "End before start", status: "completed", conclusion: "success",
+      started_at: "2026-01-01T10:01:00Z", completed_at: "2026-01-01T10:00:00Z" },
+  ] }] };
+  const { elements } = await setup(snapshot);
+  const phases = [...elements["issue-flows"].querySelectorAll("li")];
+  assert.match(phases[0].textContent, /End time not provided.*Duration not available/);
+  assert.match(phases[1].textContent, /Finished .*Duration not available/);
+});
+
+test("short phases have distinct readable targets despite a long phase", async () => {
   const snapshot = fixture();
   snapshot.runs.data.workflow_runs[0].run_attempt = 1;
   snapshot.worker_jobs = { runs: [{ run_id: 11, attempt: 1, jobs: [
@@ -83,16 +99,14 @@ test("short consecutive phases have distinct hit targets and adapt to track resi
     { id: 3, name: "Second", status: "completed", conclusion: "success",
       started_at: "2026-01-01T10:00:01Z", completed_at: "2026-01-01T10:00:02Z" },
   ] }] };
-  const { elements, observers } = await setup(snapshot);
+  const { elements } = await setup(snapshot);
   const track = elements["issue-flows"].querySelectorAll("ol")[0];
   const phases = [...track.querySelectorAll("li")];
-  observers[0].resize(track, 400);
-  assert.notEqual(phases[1].style.top, phases[2].style.top);
-  observers[0].resize(track, 10000);
-  assert.equal(phases[1].style.top, phases[2].style.top);
-  observers[0].resize(track, 300);
-  assert.notEqual(phases[1].style.top, phases[2].style.top);
-  assert.equal(phases[1].getAttribute("aria-label"), "First: success");
+  assert.equal(phases.length, 3);
+  assert.match(phases[1].textContent, /First: success.*Duration 1s/);
+  assert.match(phases[2].textContent, /Second: success.*Duration 1s/);
+  assert.equal(phases[1].style.left, undefined);
+  assert.equal(phases[2].style.left, undefined);
 });
 
 test("run rows identify queued and waiting work without time or attempt metadata", async () => {

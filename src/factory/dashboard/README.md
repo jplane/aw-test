@@ -58,13 +58,16 @@ are not deleted by the code cleanup.
 - The 7-stage flow is the primary navigation: Find, Triage, Build, Verify,
   Review, Deploy and Learn. Build opens first. Selecting a stage replaces the
   detail below the flow with stage-specific live evidence. Expand an issue's
-  context in a relevant row to see associated worker runs, PRs and checks.
+  context in Find or a PR row to see associated worker runs, PRs and checks.
   Associations are inferred from observed titles, branches and PR references;
   missing or truncated sources mean related work may not be shown.
+  Review includes drafts as well as PRs ready for human approval; drafts are
+  not treated as approval-ready and also remain visible in Verify.
 - Each active or waiting Actions or GH-AW run row shows the run title and
-  time-scaled job phases when observed. Overlapping phases use separate rows;
-  phases without usable timestamps are labeled separately. Focus or hover a
-  phase to read its full label.
+  compact job phases in start order when observed, with timestamps and duration
+  or elapsed time. The list is not time-scaled; overlapping phases can be
+  identified by their timestamps. Missing timing remains explicit. Hover a
+  phase for its full label and timing.
   Per-run AIC and reported input plus output tokens
   appear when GH-AW usage artifacts are available. Token counts are not
   necessarily cache-inclusive totals. Missing or truncated phase and usage data

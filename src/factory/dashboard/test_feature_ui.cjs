@@ -114,8 +114,8 @@ test("Build marks nonempty truncated phase lists as incomplete", async () => {
   const { elements, stages } = await setup(snapshot);
   stages[2].click();
   assert.match(elements["issue-flows"].textContent, /Agent/);
-  assert.equal([...elements["issue-flows"].querySelectorAll("span")]
-    .find((span) => span.textContent === "Agent: in progress").getAttribute("aria-label"), "Agent: in progress");
+  assert.match([...elements["issue-flows"].querySelectorAll("li")]
+    .find((phase) => phase.textContent.startsWith("Agent: in progress")).getAttribute("aria-label"), /^Agent: in progress/);
   assert.match(elements["issue-flows"].textContent, /First 100 phases loaded; more are available/);
   snapshot.worker_jobs.runs[0].truncated = false;
   await elements.refresh.click();
