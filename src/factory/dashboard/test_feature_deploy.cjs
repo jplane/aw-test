@@ -48,6 +48,7 @@ test("deploy separates latest failure from tags for the last observed successful
   const { elements, stages } = await setup(publicationSnapshot());
   assert.equal(elements["map-deploy"].textContent, "failure");
   stages[5].click();
+  assert.equal(elements["issue-flows-count"].textContent, "2 publications loaded");
   const [runs, images] = elements["issue-flows"].children[0].children;
   assert.match(runs.textContent, /Latest observed publicationfailure/);
   assert.match(images.textContent, /Latest observed successful publication:/);

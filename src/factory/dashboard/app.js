@@ -811,7 +811,9 @@ function renderStage(snapshot) {
     $("issue-flows-title").textContent = stageNames[selectedStage];
     $("issue-flows-hint").textContent = stageHints[selectedStage];
     $("issue-flows-count").textContent = countByStage[selectedStage] === undefined
-      ? "Load failed" : `${countByStage[selectedStage]} shown`;
+      ? "Load failed" : selectedStage === "deploy"
+        ? `${countByStage.deploy} ${countByStage.deploy === 1 ? "publication" : "publications"} loaded`
+        : `${countByStage[selectedStage]} shown`;
     container.replaceChildren();
     const columnTitles = {
       find: ["Open issues", "Discovery workflow runs"],
