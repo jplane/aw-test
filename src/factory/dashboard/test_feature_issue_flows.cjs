@@ -18,7 +18,8 @@ test("Build is the initial stage and Find exposes contextual issue details", asy
   const { elements, stages } = await setup(snapshot);
   assert.equal(elements["factory-delivery"].hidden, false);
   assert.equal(stages[2].getAttribute("aria-pressed"), "true");
-  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46.*failure/);
+  assert.match(elements["issue-flows"].textContent, /No active Factory Coding Worker runs/);
+  assert.match(elements["attention-summary"].textContent, /Factory Coding Worker - Issue #46/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /in_progress/);
   stages[0].click();
   assert.match(elements["issue-flows"].textContent, /#46 <unsafe>.*Issue #46 context/);
@@ -31,7 +32,7 @@ test("unidentified worker runs are omitted when workflow data is unavailable", a
   snapshot.runs.data.workflow_runs[0].name = "Factory Coding Worker - Issue #46";
   const { elements, stages } = await setup(snapshot);
   stages[2].click();
-  assert.match(elements["issue-flows"].textContent, /Workflow identity unknown/);
+  assert.match(elements["issue-flows"].textContent, /Workflow identity could not be loaded/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
 });
 
@@ -54,7 +55,7 @@ test("unavailable issue data is shown in Find; PR data remains in Verify", async
   snapshot.issues = result(null, { error: "HTTP 403" });
   const { elements, stages } = await setup(snapshot);
   stages[0].click();
-  assert.match(elements["issue-flows"].textContent, /Issue list unknown/);
+  assert.match(elements["issue-flows"].textContent, /Issue list could not be loaded/);
   stages[3].click();
   assert.match(elements["issue-flows"].textContent, /PR #7 Test PR.*1 failed/);
 });
@@ -149,16 +150,16 @@ test("workflow runs are mapped to stages; skipped and unmapped runs stay hidden"
   assert.doesNotMatch(elements["issue-flows"].textContent, /Workflow runs|Researcher|Worker failure/);
 
   stages[2].click();
-  assert.match(elements["issue-flows"].textContent, /Worker failure.*failure/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Worker failure/);
+  assert.match(elements["attention-summary"].textContent, /Worker failure/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Researcher|Review assistant failure/);
 
   stages[3].click();
-  assert.match(elements["issue-flows"].textContent, /Dashboard CI failure.*failure/);
-  assert.match(elements["issue-flows"].textContent, /Dashboard CI success.*success/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Dashboard CI failure|Dashboard CI success/);
   assert.match(elements["issue-flows"].textContent, /PR #7 Test PR.*1 failed \/ 0 pending checks: backend/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Skipped review|Unmapped failure|Worker failure/);
 
   stages[4].click();
-  assert.match(elements["issue-flows"].textContent, /Review gate failure.*failure/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Review gate failure/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Skipped review|Unmapped failure|Dashboard CI failure/);
 });

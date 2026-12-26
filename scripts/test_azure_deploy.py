@@ -69,6 +69,23 @@ def dashboard_policy(config, action="RedirectToLoginPage"):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_verified_event_and_state_are_written_atomically(self):
+        state = deploy.State.__new__(deploy.State)
+        state.component = "relay"
+        state.claim = "12345678-1234-1234-1234-123456789abc"
+        state.table = Mock()
+        row = Mock()
+        row.metadata = {"etag": "etag"}
+        state.read = Mock(return_value=(row, {"operation": {"claim": state.claim}}))
+        value = {"operation": {"claim": state.claim}, "verified": {"source_sha": "a"}}
+        state.save(value, event_at=123456.0)
+        operations = state.table.submit_transaction.call_args.args[0]
+        self.assertEqual([item[0] for item in operations], ["update", "create"])
+        self.assertEqual(operations[0][1]["PartitionKey"], "relay")
+        self.assertEqual(operations[1][1]["PartitionKey"], "relay")
+        self.assertEqual(operations[1][1]["verified_at"], 123456.0)
+        self.assertEqual(operations[0][2]["etag"], "etag")
+
     def test_docs_and_unrelated_components_do_not_restart_a_component(self):
         config, published = configuration(), release()
         original = {
@@ -553,6 +570,32 @@ class RolloutTests(unittest.TestCase):
         self.assertIn("applied", self.saved[-1][0])
         self.assertNotIn("verified", self.saved[-1][0])
         self.assertFalse(self.saved[-1][1]["finish"])
+        self.assertFalse(any(item[1].get("event_at") for item in self.saved))
+
+    def test_uncertain_event_commit_does_not_overwrite_a_possible_verified_receipt(
+        self,
+    ):
+        self.apps.side_effect = [
+            self.relay_app("original"),
+            self.relay_app("candidate"),
+            self.relay_app("candidate"),
+        ]
+        self.revision.return_value = {"name": "candidate", "fqdn": "relay.example"}
+        record = self.store.save.side_effect
+
+        def save(state, **kwargs):
+            if kwargs.get("event_at") is not None:
+                raise TimeoutError("transaction outcome unknown")
+            record(state, **kwargs)
+
+        self.store.save.side_effect = save
+        with self.assertRaises(TimeoutError):
+            deploy.deploy(self.config, self.release, "relay")
+        self.assertIn("applied", self.saved[-1][0])
+        self.assertNotIn("verified", self.saved[-1][0])
+        self.assertNotIn("finish", self.saved[-1][1])
+        self.store.prune_history.assert_not_called()
+        self.store.close.assert_called_once()
 
     def test_unchanged_release_checks_running_provenance_without_restarting_it(self):
         old_source = "b" * 40
@@ -587,6 +630,7 @@ class RolloutTests(unittest.TestCase):
         )
         self.assertTrue(self.saved[-1][1]["finish"])
         self.assertEqual(self.saved[-1][0]["watermark"], self.release["source_sha"])
+        self.assertFalse(any(item[1].get("event_at") for item in self.saved))
 
     def test_recovery_restages_verified_configuration_instead_of_accepting_same_image(
         self,
@@ -650,6 +694,11 @@ class RolloutTests(unittest.TestCase):
             smoke.side_effect = public_smoke
             deploy.deploy(self.config, self.release, "relay")
             completed = self.saved[-1][0]
+            events = [
+                kwargs["event_at"] for _, kwargs in self.saved if kwargs.get("event_at")
+            ]
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0], completed["verified"]["verified_at"])
             self.assertEqual(completed["verified"]["revisions"]["relay"], ready)
             self.assertEqual(completed["verified"]["configuration"], self.config)
             self.assertNotIn("last_error", completed)
@@ -843,6 +892,7 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual(self.saved[-1][0]["watermark"], candidate["source_sha"])
         self.assertEqual(self.saved[-1][0]["rollback_hold"], candidate["source_sha"])
         self.assertTrue(self.saved[-1][1]["finish"])
+        self.assertFalse(any(item[1].get("event_at") for item in self.saved))
 
     def test_failed_rollback_retains_target_through_recovery_and_retry(self):
         target = {

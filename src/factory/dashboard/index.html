@@ -10,24 +10,27 @@
 <body>
   <header class="topbar">
     <h1 class="brand">AW<span>//</span>FACTORY</h1>
-    <span id="relay-state" class="pill" role="status" aria-label="Relay: Unknown. Status has not been checked." title="Relay status has not been checked.">Relay: Unknown</span>
+    <span id="relay-state" class="pill" role="status" aria-label="Relay: Checking." title="Relay status has not been checked.">Relay: Checking</span>
     <div class="controls">
-      <span class="range">Rolling · 24 hours</span>
-      <a id="azure-portal" class="top-link" href="https://portal.azure.com/" target="_blank" rel="noopener noreferrer">Azure Portal ↗</a>
       <button id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">Theme: Light</button>
-      <label for="interval">Auto-refresh</label>
-      <select id="interval"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
-      <button id="refresh" type="button">Refresh now</button>
+      <details class="refresh-menu">
+        <summary>Refresh ▾</summary>
+        <div class="refresh-options">
+          <button id="refresh" type="button">Refresh now</button>
+          <label for="interval">Auto-refresh</label>
+          <select id="interval"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
+        </div>
+      </details>
     </div>
   </header>
   <main>
     <div id="notice" class="notice" role="status" hidden></div>
     <section class="metric-strip" aria-label="Factory metrics">
-      <div class="metric-card"><span>AI spend · 24h</span><strong id="metric-ai">Unknown</strong><small id="metric-ai-detail">Loading</small></div>
-      <div class="metric-card"><span>Publications · 24h</span><strong id="metric-deploys">Unknown</strong><small id="metric-deploys-detail">Loading</small></div>
-      <div class="metric-card"><span>Median cycle time</span><strong id="metric-cycle">Unknown</strong><small id="metric-cycle-detail">Issue → merged PR</small></div>
-      <div class="metric-card"><span>Factory queue</span><strong id="metric-ready">Unknown</strong><small id="metric-ready-detail">Loading</small></div>
-      <div class="metric-card"><span>Active work</span><strong id="metric-active">Unknown</strong><small id="metric-active-detail">Loading</small></div>
+      <div class="metric-card"><span>AI spend · 24h</span><strong id="metric-ai">Loading</strong><small id="metric-ai-detail">Loading</small></div>
+      <div class="metric-card"><span>Deployments · 24h</span><strong id="metric-deploys">Loading</strong><small id="metric-deploys-detail">Loading</small></div>
+      <div class="metric-card"><span>Median cycle time</span><strong id="metric-cycle">Loading</strong><small id="metric-cycle-detail">Issue → merged PR</small></div>
+      <div class="metric-card"><span>Factory queue</span><strong id="metric-ready">Loading</strong><small id="metric-ready-detail">Loading</small></div>
+      <div class="metric-card"><span>Active work</span><strong id="metric-active">Loading</strong><small id="metric-active-detail">Loading</small></div>
     </section>
     <section class="flow-section" aria-label="Factory flow">
       <div class="panel-header"><h2>Factory flow</h2><a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">View all runs →</a></div>
@@ -49,7 +52,7 @@
       </div>
     </section>
     <aside id="attention-panel" class="attention-panel" aria-labelledby="attention-title">
-      <div class="panel-header"><h2 id="attention-title" tabindex="-1">Attention queue</h2><span id="attention-count">Unknown</span></div>
+      <div class="panel-header"><h2 id="attention-title" tabindex="-1">Attention queue</h2><span id="attention-count">Loading</span></div>
       <div id="attention-summary" role="status">Loading observed activity...</div>
       <section class="health-block" aria-labelledby="health-title">
         <h3 id="health-title" tabindex="-1">Application health</h3>
@@ -60,6 +63,10 @@
           <div><strong id="health-p95">—</strong><span>P95</span></div>
         </div>
         <div id="health-links" class="health-links"></div>
+      </section>
+      <section class="health-block" aria-labelledby="factory-health-title">
+        <h3 id="factory-health-title">Factory health · 15 minutes</h3>
+        <div id="factory-health" role="status">Loading factory metrics...</div>
       </section>
     </aside>
     <footer><span id="provenance"></span><a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">Open GitHub Actions ↗</a></footer>

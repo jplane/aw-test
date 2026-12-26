@@ -6,7 +6,6 @@ let snapshotFailure = null;
 let selectedStage = "build";
 let timer = null;
 let busy = false;
-let loadingRunPage = false;
 let phaseGeneration = 0;
 let phaseScheduled = false;
 let phaseLoading = null;
@@ -18,12 +17,19 @@ const expandedJourneys = new Set();
 const stagePageSize = 10;
 const stagePages = new Map();
 let paginationControls = new Map();
+const phaseLayouts = new WeakMap();
+const phaseResizeObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver((entries) => {
+    for (const entry of entries) phaseLayouts.get(entry.target)?.(entry.contentRect.width);
+  }) : null;
 let observeData = null;
 let observeWindow = "15m";
 let observeLoading = false;
 let observeError = false;
 let observeRequest = 0;
 let observeQuery = null;
+let factoryHealth = null;
+let factoryRequest = 0;
 let learnData = null;
 let learnLoading = false;
 let learnError = false;
@@ -56,6 +62,7 @@ const workflowStages = Object.freeze({
   ".github/workflows/dashboard-ci.yml": "verify",
   ".github/workflows/factory-review-gate.yml": "review",
   ".github/workflows/publish-images.yml": "deploy",
+  ".github/workflows/deploy-azure.yml": "deploy",
 });
 const conventionalWorkflows = new Set([
   ".github/workflows/backend-ci.yml",
@@ -63,17 +70,69 @@ const conventionalWorkflows = new Set([
   ".github/workflows/dashboard-ci.yml",
   ".github/workflows/factory-review-gate.yml",
   ".github/workflows/publish-images.yml",
+  ".github/workflows/deploy-azure.yml",
 ]);
 const publicationImages = Object.freeze([
   "app-frontend", "app-backend", "factory-dashboard", "factory-relay",
 ]);
 const failureStates = Object.freeze(["failure", "timed_out", "action_required", "startup_failure"]);
+const activeStates = Object.freeze(["queued", "in_progress", "requested", "pending", "waiting", "action_required"]);
+const isActiveRun = (run) => activeStates.includes(run.status);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+function renderFactoryHealth() {
+  const container = $("factory-health");
+  container.replaceChildren();
+  for (const name of ["dashboard", "relay"]) {
+    const source = factoryHealth?.services?.[name];
+    const section = element("div", undefined, "factory-health-service");
+    section.append(element("strong", name === "dashboard" ? "Dashboard" : "Relay"));
+    if (!source?.available) {
+      section.append(element("p", source?.error || "Factory metrics could not be loaded.", "health-status"));
+    } else {
+      const values = source.data || {};
+      const formatted = [
+        ["Operations/s", values.request_rate, 1, ""],
+        ["Failures", values.error_rate, 100, "%"],
+        ["P95", values.p95_ms, 1, "ms"],
+      ];
+      if (!formatted.some(([, value]) => Number.isFinite(value))) {
+        section.append(element("p", "No metric samples in the last 15 minutes.", "health-status"));
+      } else {
+        const grid = element("div", undefined, "health-grid");
+        for (const [label, value, scale, suffix] of formatted) {
+          const item = element("div");
+          item.append(element("strong", Number.isFinite(value) ? `${(value * scale).toFixed(2)}${suffix}` : "No samples"));
+          item.append(element("span", label));
+          grid.append(item);
+        }
+        section.append(grid);
+      }
+    }
+    container.append(section);
+  }
+}
+
+async function loadFactoryHealth() {
+  const request = ++factoryRequest;
+  try {
+    const response = await fetch("/api/observe?source=factory", { cache: "no-store" });
+    if (!response.ok) throw new Error("Factory metrics read failed");
+    const result = await response.json();
+    if (!result.services || result.window !== "15m") throw new Error("Invalid factory metrics");
+    if (request !== factoryRequest) return;
+    factoryHealth = result;
+  } catch {
+    if (request !== factoryRequest) return;
+    factoryHealth = null;
+  }
+  renderFactoryHealth();
 }
 
 function link(text, url) {
@@ -89,18 +148,9 @@ function githubLink(text, path) {
 }
 
 function when(value) {
-  if (!value) return "unknown time";
+  if (!value) return "time not provided";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "unknown time" : date.toLocaleString();
-}
-
-function elapsed(value) {
-  const started = Date.parse(value);
-  const minutes = Math.floor((Date.now() - started) / 60000);
-  if (!Number.isFinite(minutes) || minutes < 0) return null;
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h ${minutes % 60}m` : `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  return Number.isNaN(date.getTime()) ? "time not provided" : date.toLocaleString();
 }
 
 function formatTokenCount(value) {
@@ -123,7 +173,7 @@ function statusKind(status) {
 
 function stateText(run) {
   if (!run) return "No recent run observed";
-  return run.status === "completed" ? (run.conclusion || "unknown") : (run.status || "unknown");
+  return run.status === "completed" ? (run.conclusion || "result not provided") : (run.status || "status not provided");
 }
 
 function isSkippedRun(run) {
@@ -142,21 +192,8 @@ function publicationTime(run) {
   return run.run_started_at || run.created_at;
 }
 
-function publicationCount(snapshot) {
-  const source = snapshot.publication_runs;
-  const runs = data(source, "workflow_runs");
-  if (!Array.isArray(runs) || source.error || source.truncated) return null;
-  const now = Date.now();
-  return runs.filter((run) => {
-    const started = Date.parse(publicationTime(run));
-    return run.head_branch === "main" && run.status === "completed"
-      && run.conclusion === "success" && Number.isFinite(started)
-      && now - started <= 24 * 60 * 60 * 1000;
-  }).length;
-}
-
 function publicationStatus(run) {
-  return run.status === "completed" && !run.conclusion ? "unknown" : stateText(run);
+  return run.status === "completed" && !run.conclusion ? "result not provided" : stateText(run);
 }
 
 function renderPublicationImages(container, snapshot) {
@@ -173,7 +210,7 @@ function renderPublicationImages(container, snapshot) {
     `Latest observed successful publication: ${when(snapshot.release.run_started_at)}. Publication does not prove active deployment.`,
     "hint"));
   if (snapshot.release.truncated || snapshot.publication_runs?.truncated || snapshot.publication_runs?.error) {
-    container.append(element("p", "Run history is incomplete; older reruns may be missing.", "hint"));
+    container.append(element("p", "Only the first page of publication runs was loaded.", "hint"));
   }
   for (const name of publicationImages) {
     addItem(container, name, "Published image", "Published", "good");
@@ -203,7 +240,7 @@ function renderAzureDeployments(container, snapshot) {
         && /^ghcr\.io\/jplane\/aw-test-(app-backend|app-frontend|factory-dashboard|factory-relay)@sha256:[a-f0-9]{64}$/.test(item.image || ""));
     const state = valid && ["ready", "not_ready"].includes(value?.state) ? value.state : "unknown";
     addItem(container, `Azure ${component}`, `Checked ${when(observed.checked_at)}`,
-      state === "ready" ? "Ready revisions" : state === "not_ready" ? "Not ready" : "Unknown",
+      state === "ready" ? "Ready revisions" : state === "not_ready" ? "Not ready" : "Revision read failed",
       state === "ready" ? "good" : "warn");
     if (valid) {
       for (const item of revisions) {
@@ -282,61 +319,28 @@ function appendStageRuns(container, snapshot, stage, excludedRunIds = new Set())
   }
   const source = stage === "deploy" ? snapshot.publication_runs : snapshot.runs;
   const runs = data(source, "workflow_runs");
-  if (runs === null) {
+  if (runs === null && stage !== "deploy") {
     renderPagedItems(container, stage, "workflow runs", null, () => {},
-      "", `Workflow runs unknown: ${source?.error || "GitHub data unavailable."}`);
+      "", `Workflow runs could not be loaded: ${source?.error || "GitHub data unavailable."}`);
     return;
   }
-  const stageRuns = stage === "deploy"
-    ? (publicationRuns(snapshot) || []).filter((run) => !excludedRunIds.has(run.id))
-    : runs.filter((run) =>
-      workflowIds.has(run.workflow_id) && !excludedRunIds.has(run.id) && !isSkippedRun(run));
+  const stageRuns = (stage === "deploy"
+    ? [...(publicationRuns(snapshot) || []), ...(data(snapshot.runs, "workflow_runs") || [])
+      .filter((run) => workflowIds.has(run.workflow_id) && !(runs || []).some((publication) => publication.id === run.id))]
+    : runs.filter((run) => workflowIds.has(run.workflow_id)))
+    .filter((run) => !excludedRunIds.has(run.id) && !isSkippedRun(run))
+    .filter(isActiveRun);
   renderPagedItems(container, stage, "workflow runs", stageRuns, (run) => {
     addRunRow(container, run, snapshot);
-  }, "No workflow runs found in the fetched page.", "");
-  if (source.error && runs !== null) {
-    container.append(element("div", source.error, "empty"));
-  }
-  if (source.truncated) {
-    const more = element("button", "Load more runs", "load-more");
-    more.type = "button";
-    more.setAttribute("aria-label", "Load more workflow runs");
-    more.addEventListener("click", () => loadMoreRuns(more, stage === "deploy" ? "publication_runs" : "runs"));
-    container.append(more);
-  }
-}
-
-async function loadMoreRuns(button, key = "runs") {
-  if (busy || loadingRunPage || !current?.[key]?.truncated) return;
-  loadingRunPage = true;
-  button.disabled = true;
-  button.textContent = "Loading…";
-  try {
-    const page = (current[key].page || 1) + 1;
-    const endpoint = key === "publication_runs" ? "publication-runs" : "runs";
-    const response = await fetch(`/api/${endpoint}?page=${page}`, { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const result = await response.json();
-    if (result.error) throw new Error(result.error);
-    const newRuns = result.data?.workflow_runs;
-    const existingRuns = current[key].data?.workflow_runs;
-    if (!Array.isArray(newRuns) || !Array.isArray(existingRuns)) {
-      throw new Error("Invalid workflow run data");
+  }, "No active workflow runs found in the fetched page.", "");
+  const sources = stage === "deploy"
+    ? [["Publication runs", snapshot.publication_runs], ["Recent workflow runs", snapshot.runs]]
+    : [["Workflow runs", source]];
+  for (const [label, result] of sources) {
+    if (data(result, "workflow_runs") === null || result?.error) {
+      container.append(element("div", `${label} could not be loaded: ${result?.error || "GitHub data unavailable."}`, "empty"));
     }
-    const seen = new Set(existingRuns.map((run) => run.id));
-    for (const run of newRuns) {
-      if (seen.has(run.id)) continue;
-      existingRuns.push(run);
-      seen.add(run.id);
-    }
-    current[key].page = result.page || page;
-    current[key].truncated = result.truncated === true;
-    delete current[key].error;
-  } catch (error) {
-    current[key].error = `Could not load more runs (${error.message}).`;
-  } finally {
-    loadingRunPage = false;
-    render(current);
+    if (result?.truncated) container.append(element("p", `${label}: first page loaded; more are available.`, "hint"));
   }
 }
 
@@ -376,10 +380,10 @@ function addPull(parent, pr, snapshot, status = pr.draft ? "Draft" : "Open PR",
     const waiting = checks.filter((check) => ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length;
     detail += ` · ${failed.length} failed / ${waiting} pending checks`;
     if (names.length) detail += `: ${names.join(", ")}`;
-    if (result.truncated) detail += " · check list incomplete";
+    if (result.truncated) detail += " · first page of checks";
     detail += " (check runs only)";
   } else {
-    detail += " · checks unknown";
+    detail += " · checks could not be loaded";
   }
   if (approvalRequired) detail += " · Owner approval required";
   const item = addItem(parent, `PR #${pr.number} ${pr.title}`, detail, status, kind,
@@ -436,10 +440,11 @@ function appendIssueContext(parent, number, snapshot) {
       failureStates.includes(check.conclusion) && !isApprovalRequiredGate(check)).length : null;
     const pending = Array.isArray(checks) ? checks.filter((check) =>
       ["waiting", "pending", "queued", "in_progress", "requested"].includes(check.status)).length : null;
-    let detail = failed === null ? "Checks unknown"
+    let detail = failed === null ? "Checks could not be loaded"
       : !checks.length ? "No check runs observed"
         : `${failed} failed / ${pending} pending checks`;
-    if (checkResult?.truncated || checkResult?.error) detail += " · incomplete";
+    if (checkResult?.truncated) detail += " · first page of checks";
+    if (checkResult?.error) detail += ` · ${checkResult.error}`;
     addItem(context, `PR #${pr.number} ${pr.title}`, detail,
       pr.draft ? "Draft" : "Open", pr.draft ? "warn" : "",
       `https://github.com/jplane/aw-test/pull/${pr.number}`);
@@ -449,7 +454,7 @@ function appendIssueContext(parent, number, snapshot) {
   }
   if (["issues", "workflows", "runs", "pulls"].some((key) =>
     !snapshot[key] || snapshot[key].data == null || snapshot[key].error || snapshot[key].truncated)) {
-    context.append(element("p", "Associations may be incomplete because source data is unavailable or truncated.", "hint"));
+    context.append(element("p", "Associations use loaded issues, runs and pull requests; a source failed or has more pages.", "hint"));
   }
   details.append(context);
   parent.append(details);
@@ -552,10 +557,9 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   const title = run.display_title || run.name || "Workflow run";
   heading.append(Number.isSafeInteger(run.id) && run.id > 0
     ? githubLink(title, `actions/runs/${run.id}`) : element("span", title));
+  const status = stateText(run).replaceAll("_", " ");
+  heading.append(badge(status, statusKind(stateText(run))));
   main.append(heading);
-  const started = run.run_started_at || (run.run_attempt === 1 ? run.created_at : null);
-  const duration = run.status !== "completed" ? elapsed(started) : null;
-  main.append(element("p", `${stateText(run).replaceAll("_", " ")} · ${duration ? `${duration} elapsed` : when(started)}${run.run_attempt ? ` · attempt ${run.run_attempt}` : ""}`));
   const phases = element("div", undefined, "timeline-phases");
   const projected = phaseProjection || snapshot.worker_jobs?.runs?.find((entry) =>
     entry.run_id === run.id && (entry.attempt ?? null) === (run.run_attempt ?? null));
@@ -571,15 +575,27 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     return (Number.isFinite(first) ? first : Infinity) - (Number.isFinite(second) ? second : Infinity) || a.index - b.index;
   });
   const track = element("ol", undefined, "phase-track");
-  track.setAttribute("aria-label", "Workflow phases in start order; phases may overlap");
-  const phaseDetail = element("p", "Start order · phases may overlap", "phase-detail");
+  const untimedTrack = element("ul", undefined, "phase-untimed");
+  track.setAttribute("aria-label", "Workflow phases by time; overlapping phases appear on separate rows");
+  const phaseDetail = element("p", "", "phase-detail");
   let focusedPhase = null;
   let hoveredPhase = null;
   const updatePhaseDetail = () => {
-    phaseDetail.textContent = focusedPhase?.label || hoveredPhase?.label || "Start order · phases may overlap";
+    phaseDetail.textContent = focusedPhase?.label || hoveredPhase?.label || "";
   };
+  const intervals = jobs.map(({ job }) => {
+    const start = Date.parse(job.started_at);
+    const end = job.status === "in_progress" ? Date.now() : Date.parse(job.completed_at);
+    return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null;
+  });
+  const timed = intervals.filter(Boolean);
+  const startTime = timed.length ? Math.min(...timed.map((item) => item.start)) : 0;
+  const endTime = timed.length ? Math.max(...timed.map((item) => item.end)) : 1;
+  const timedPhases = [];
+  let hasUntimed = false;
+  let phaseIndex = 0;
   for (const { job } of jobs) {
-    const state = job.status === "completed" ? (job.conclusion || "unknown") : (job.status || "unknown");
+    const state = job.status === "completed" ? (job.conclusion || "result not provided") : (job.status || "status not provided");
     const kind = job.status === "in_progress" ? "running" : statusKind(job.conclusion || job.status);
     const label = `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`;
     const phase = element("li", undefined, `stage-phase ${kind}`);
@@ -593,15 +609,51 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     phase.addEventListener("blur", () => { if (focusedPhase?.phase === phase) focusedPhase = null; updatePhaseDetail(); });
     phase.addEventListener("mouseenter", () => { hoveredPhase = { phase, label }; updatePhaseDetail(); });
     phase.addEventListener("mouseleave", () => { if (hoveredPhase?.phase === phase) hoveredPhase = null; updatePhaseDetail(); });
+    const interval = intervals[phaseIndex++];
+    if (interval) {
+      const duration = endTime - startTime;
+      phase.style.left = `${100 * (interval.start - startTime) / duration}%`;
+      phase.style.width = `calc(${100 * (interval.end - interval.start) / duration}% - 3px)`;
+      timedPhases.push({ phase, interval });
+    } else {
+      hasUntimed = true;
+      phase.className += " untimed";
+      phase.title = `${label} · duration not provided`;
+    }
     phase.append(text);
-    track.append(phase);
+    if (interval) track.append(phase);
+    else untimedTrack.append(phase);
   }
-  if (jobs.length) phases.append(track, phaseDetail);
+  if (timed.length) {
+    const layout = (width) => {
+      const lanes = [];
+      const duration = endTime - startTime;
+      for (const { phase, interval } of timedPhases) {
+        const start = 100 * (interval.start - startTime) / duration;
+        const span = 100 * (interval.end - interval.start) / duration;
+        const minimum = Math.min(10, width);
+        const size = Math.max(minimum, width * span / 100 - 3);
+        const left = width > 0 ? Math.min(width * start / 100, Math.max(0, width - size)) : 0;
+        let lane = width > 0 ? lanes.findIndex((end) => end <= left) : -1;
+        if (lane < 0) lane = lanes.length;
+        lanes[lane] = left + size;
+        phase.style.left = `${width > 0 ? 100 * left / width : start}%`;
+        phase.style.top = `${lane * 28}px`;
+      }
+      track.style.height = `${lanes.length * 28}px`;
+    };
+    layout(0);
+    phaseLayouts.set(track, layout);
+    phaseResizeObserver?.observe(track);
+    phases.append(track);
+  }
+  if (hasUntimed) phases.append(untimedTrack, element("p", "Duration not provided for some phases.", "hint"));
+  if (jobs.length) phases.append(phaseDetail);
   if (phaseData?.loading) phases.append(element("p", "Loading phases…", "hint"));
   else if (phaseData?.refreshing || phaseData?.revalidate) phases.append(element("p", "Refreshing phases; previous data shown.", "hint"));
   else if (phaseData?.error) phases.append(element("p", `Phase data unavailable: ${phaseData.error}${phaseData.stale ? " Previous data shown." : ""}`, "hint"));
   else if (!phaseData?.jobs?.length && !phaseData?.truncated) phases.append(element("p", "Phase data unavailable.", "hint"));
-  if (phaseData?.truncated) phases.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
+  if (phaseData?.truncated) phases.append(element("p", "First 100 phases loaded; more are available.", "hint"));
   const usage = snapshot.ai_usage?.runs?.find((entry) =>
     entry.run_id === run.id && entry.attempt != null && entry.attempt === run.run_attempt);
   const cost = element("div", undefined, "run-usage");
@@ -610,12 +662,12 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     cost.append(element("strong", "Non-GH-AW workflow"));
     cost.append(element("p", "AI usage not tracked"));
   } else {
-    cost.append(element("strong", usage?.aic != null ? `${usage.incomplete ? "Partial " : ""}${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown"));
+    cost.append(element("strong", usage?.aic != null ? `${Number(usage.aic).toFixed(1)} AIC` : "AIC not reported"));
     const tokens = usage?.input_tokens != null && usage?.output_tokens != null
-      ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens${usage.incomplete ? " · Partial" : ""}` : "Tokens unknown";
-    cost.append(element("p", tokens));
+      ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens` : "Tokens not reported";
+    cost.append(element("p", `${tokens}${usage?.incomplete ? " · reported artifacts only" : ""}`));
   }
-  row.append(main, phases, cost);
+  row.append(main, cost, phases);
   const number = issueNumber(run.display_title || run.name || "") || issueNumber(run.head_branch || "");
   if (number) appendIssueContext(row, number, snapshot);
   parent.append(row);
@@ -692,6 +744,7 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
 }
 
 function renderStage(snapshot) {
+  phaseResizeObserver?.disconnect();
   paginationControls = new Map();
   visiblePhases = new Set();
   if (selectedStage === "learn") {
@@ -718,8 +771,7 @@ function renderStage(snapshot) {
   const worker = workflows?.find((item) =>
     item.path === ".github/workflows/factory-coding-worker.lock.yml");
   const activeRuns = worker && runs
-    ? runs.filter((run) => run.workflow_id === worker?.id
-      && ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status))
+    ? runs.filter((run) => run.workflow_id === worker?.id && isActiveRun(run))
     : null;
   const publishRuns = publicationRuns(snapshot);
   const verifyPulls = pulls === null ? null : pulls.filter((pr) => !readyForHumanReview(pr, snapshot));
@@ -738,7 +790,7 @@ function renderStage(snapshot) {
   const stageHints = {
     find: "All open issues in the fetched page, alongside runs from mapped discovery workflows.",
     triage: "Open issues labeled factory:ready in the fetched page.",
-    build: "Currently active Factory Coding Worker runs alongside its other recent runs.",
+    build: "Currently active or waiting Factory Coding Worker runs.",
     verify: "Draft PRs and open PRs with failed, pending, missing, or incomplete check-run evidence, alongside mapped verification runs.",
     review: "Non-draft open PRs with available check-run evidence and no reported failures or pending checks, alongside factory review-gate runs. These still need human approval; this does not imply merge readiness.",
     deploy: "Traffic-selected Azure revisions and independent publication history. A successful image publication does not prove deployment.",
@@ -759,7 +811,9 @@ function renderStage(snapshot) {
     $("issue-flows-title").textContent = stageNames[selectedStage];
     $("issue-flows-hint").textContent = stageHints[selectedStage];
     $("issue-flows-count").textContent = countByStage[selectedStage] === undefined
-      ? "Unknown" : `${countByStage[selectedStage]} shown`;
+      ? "Load failed" : selectedStage === "deploy"
+        ? `${countByStage.deploy} ${countByStage.deploy === 1 ? "publication" : "publications"} loaded`
+        : `${countByStage[selectedStage]} shown`;
     container.replaceChildren();
     const columnTitles = {
       find: ["Open issues", "Discovery workflow runs"],
@@ -778,9 +832,9 @@ function renderStage(snapshot) {
     }
     if (selectedStage === "find" || selectedStage === "triage") {
       const selectedIssues = selectedStage === "find" ? openIssues : readyIssues;
-      const errorMessage = `Issue list unknown: ${snapshot.issues.error || "GitHub data unavailable."}`;
+      const errorMessage = `Issue list could not be loaded: ${snapshot.issues.error || "GitHub data unavailable."}`;
       if (selectedIssues === null) {
-        $("issue-flows-count").textContent = "Unknown";
+        $("issue-flows-count").textContent = "Load failed";
       }
       renderPagedItems(resourceList, selectedStage, "issues", selectedIssues, (issue) => {
         const row = addItem(resourceList, `#${issue.number} ${issue.title}`,
@@ -792,38 +846,36 @@ function renderStage(snapshot) {
       }, "No matching open issues found in the fetched page.", errorMessage);
     } else if (selectedStage === "build") {
       if (activeRuns === null) {
-        $("issue-flows-count").textContent = "Unknown";
+        $("issue-flows-count").textContent = "Load failed";
       }
       const errorMessage = runs === null
-        ? `Run list unknown: ${snapshot.runs.error || "GitHub data unavailable."}`
-        : `Workflow identity unknown: ${snapshot.workflows.error || "GitHub data unavailable."}`;
+        ? `Run list could not be loaded: ${snapshot.runs.error || "GitHub data unavailable."}`
+        : `Workflow identity could not be loaded: ${snapshot.workflows.error || "GitHub data unavailable."}`;
       renderPagedItems(resourceList, selectedStage, "active worker runs", activeRuns, (run) => {
         addRunRow(resourceList, run, snapshot);
       }, "No active Factory Coding Worker runs found in the fetched page.", errorMessage);
-      resourceList.append(element("h3", "Other recent worker runs", "stage-column-title"));
-      appendStageRuns(resourceList, snapshot, selectedStage,
-        new Set((activeRuns || []).map((run) => run.id)));
     } else if (selectedStage === "deploy") {
       renderAzureDeployments(resourceList, snapshot);
       resourceList.append(element("h3", "Publication history"));
       if (publishRuns === null) {
-        $("issue-flows-count").textContent = "Unknown";
-        resourceList.append(element("div", "Publication history is unknown or the workflow has not been observed.", "empty"));
+        $("issue-flows-count").textContent = "Load failed";
+        resourceList.append(element("div", "Publication history could not be loaded or the workflow was not found.", "empty"));
       } else {
         const latest = publishRuns[0];
         if (latest) {
-          addRunRow(resourceList, { ...latest, display_title: "Latest observed run" }, snapshot, "latest");
+          addItem(resourceList, "Latest observed publication", when(publicationTime(latest)), publicationStatus(latest), "",
+            Number.isSafeInteger(latest.id) && latest.id > 0 ? `https://github.com/jplane/aw-test/actions/runs/${latest.id}` : null);
         } else {
           resourceList.append(element("div", "No publication runs in loaded history.", "stage-detail"));
         }
-        appendStageRuns(resourceList, snapshot, selectedStage);
       }
+      appendStageRuns(resourceList, snapshot, selectedStage);
       renderPublicationImages(workflowList, snapshot);
     } else {
       const selectedPulls = selectedStage === "verify" ? verifyPulls : reviewPulls;
-      const errorMessage = `Pull request list unknown: ${snapshot.pulls.error || "GitHub data unavailable."}`;
+      const errorMessage = `Pull request list could not be loaded: ${snapshot.pulls.error || "GitHub data unavailable."}`;
       if (selectedPulls === null) {
-        $("issue-flows-count").textContent = "Unknown";
+        $("issue-flows-count").textContent = "Load failed";
       }
       renderPagedItems(resourceList, selectedStage, "pull requests", selectedPulls, (pr) => {
         addPull(resourceList, pr, snapshot,
@@ -863,19 +915,27 @@ function observedSignals(snapshot) {
       && !isApprovalRequiredGate(check)).map((check) => ({ pr, check })) : [];
   });
   const waiting = mappedRuns.filter((run) => ["waiting", "action_required"].includes(stateText(run)));
-  const incomplete = ["workflows", "issues", "runs", "pulls"].some((key) =>
-    !snapshot[key] || snapshot[key].data == null || snapshot[key].error || snapshot[key].truncated)
-    || snapshot.checks_limit_reached
-    || !data(snapshot.workflows, "workflows")?.some((workflow) =>
-      workflow.path === ".github/workflows/factory-coding-worker.lock.yml")
-    || (pulls || []).some((pr) => !Array.isArray(data(checks[String(pr.number)], "check_runs"))
-      || !data(checks[String(pr.number)], "check_runs").length
-      || checks[String(pr.number)]?.truncated || checks[String(pr.number)]?.error);
-  return { failures, failedChecks, waiting, incomplete };
+  const notices = [];
+  for (const key of ["workflows", "issues", "runs", "pulls"]) {
+    const source = snapshot[key];
+    if (!source || source.data == null || source.error) notices.push(`${key}: ${source?.error || "could not be loaded"}.`);
+    if (source?.truncated) notices.push(`${key}: first page loaded; more are available.`);
+  }
+  if (snapshot.checks_limit_reached) notices.push("PR checks: only the first 20 pull requests were checked.");
+  if (workflows && !workflows.some((workflow) =>
+    workflow.path === ".github/workflows/factory-coding-worker.lock.yml")) notices.push("Factory worker workflow was not found.");
+  for (const pr of pulls || []) {
+    const result = checks[String(pr.number)];
+    const items = data(result, "check_runs");
+    if (!Array.isArray(items) || result?.error) notices.push(`PR #${pr.number} checks: ${result?.error || "could not be loaded"}.`);
+    else if (!items.length) notices.push(`PR #${pr.number}: no checks returned.`);
+    if (result?.truncated) notices.push(`PR #${pr.number} checks: first page loaded; more are available.`);
+  }
+  return { failures, failedChecks, waiting, notices };
 }
 
 function renderSignals(snapshot) {
-  const { failures, failedChecks, waiting, incomplete } = observedSignals(snapshot);
+  const { failures, failedChecks, waiting, notices } = observedSignals(snapshot);
   const approvals = (data(snapshot.pulls) || []).filter((pr) =>
     (data(snapshot.checks?.[String(pr.number)], "check_runs") || []).some(isApprovalRequiredGate));
   const findings = (data(snapshot.issues) || []).filter((issue) => {
@@ -889,11 +949,7 @@ function renderSignals(snapshot) {
     if (run?.id != null) openRuns.set(String(run.id), run);
   }
   const attentionCount = openRuns.size + failedChecks.length + approvals.length + findings.length;
-  $("attention-count").textContent = incomplete
-    ? "· Unknown"
-    : attentionCount
-      ? `· ${attentionCount} open`
-      : "· 0 open";
+  $("attention-count").textContent = `· ${attentionCount} observed`;
   const panel = $("attention-summary");
   const focusTarget = stageFocusTarget(panel);
   panel.replaceChildren();
@@ -908,8 +964,7 @@ function renderSignals(snapshot) {
     panel.append(item);
   };
   if (snapshotFailure) {
-    $("attention-count").textContent = "· Unknown";
-    panel.append(element("p", "Attention status is unknown because the latest refresh failed.", "attention-copy"));
+    panel.append(element("p", "Refresh failed; showing the previous results.", "attention-copy"));
     restoreStageFocus(panel, focusTarget, $("attention-title"));
     return;
   }
@@ -938,11 +993,9 @@ function renderSignals(snapshot) {
       panel.append(element("p", "Additional observed items are not listed here.", "hint"));
     }
   } else {
-    panel.append(element("p", incomplete
-      ? "Attention status is incomplete; some data could not be checked."
-      : "No failures or waiting runs found in the loaded data.", "attention-copy"));
+    panel.append(element("p", "No failures or waiting runs found in the loaded data.", "attention-copy"));
   }
-  if (incomplete && (count || waiting.length || approvals.length || findings.length)) panel.append(element("p", "Some sources or pages are incomplete; additional items may be missing.", "hint"));
+  for (const message of notices) panel.append(element("p", message, "hint"));
   restoreStageFocus(panel, focusTarget, $("attention-title"));
 }
 
@@ -958,48 +1011,57 @@ function render(snapshot) {
   const worker = workflows?.find((item) =>
     item.path === ".github/workflows/factory-coding-worker.lock.yml");
   const activeWorkerRuns = worker && runs
-    ? runs.filter((run) => run.workflow_id === worker?.id
-      && ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status))
+    ? runs.filter((run) => run.workflow_id === worker?.id && isActiveRun(run))
     : null;
-  $("map-find").textContent = openIssues ? `${openIssues.length} open shown` : "Unknown";
-  $("map-triage").textContent = readyIssues ? `${readyIssues.length} ready shown` : "Unknown";
-  $("map-build").textContent = activeWorkerRuns ? `${activeWorkerRuns.length} active shown` : "Unknown";
+  $("map-find").textContent = openIssues ? `${openIssues.length} open shown` : "Issue load failed";
+  $("map-triage").textContent = readyIssues ? `${readyIssues.length} ready shown` : "Issue load failed";
+  $("map-build").textContent = activeWorkerRuns ? `${activeWorkerRuns.length} active shown` : "Run load failed";
   $("map-verify").textContent = pulls
-    ? `${pulls.filter((pr) => !readyForHumanReview(pr, snapshot)).length} need verification` : "Unknown";
+    ? `${pulls.filter((pr) => !readyForHumanReview(pr, snapshot)).length} need verification` : "PR load failed";
   $("map-review").textContent = pulls
-    ? `${pulls.filter((pr) => readyForHumanReview(pr, snapshot)).length} ready for review` : "Unknown";
+    ? `${pulls.filter((pr) => readyForHumanReview(pr, snapshot)).length} ready for review` : "PR load failed";
   const publishRuns = publicationRuns(snapshot);
-  $("map-deploy").textContent = publishRuns === null ? "Unknown"
+  $("map-deploy").textContent = publishRuns === null ? "Run load failed"
     : publishRuns.length ? publicationStatus(publishRuns[0])
       : snapshot.publication_runs?.truncated ? "Not in loaded history" : "No runs observed";
   const metrics = snapshot.factory_metrics || {};
-  $("metric-ready").textContent = metrics.ready == null ? "Unknown" : `${metrics.ready} ready`;
+  $("metric-ready").textContent = metrics.ready == null ? "Load failed" : `${metrics.ready} ready`;
   $("metric-ready-detail").textContent = metrics.ready == null
-    ? "Source unavailable" : `${metrics.ready === 1 ? "Issue" : "Issues"} in fetched page${snapshot.issues?.truncated || snapshot.issues?.error ? " · incomplete" : ""}`;
+    ? "Issue source could not be loaded" : `${metrics.ready === 1 ? "Issue" : "Issues"} in fetched page${snapshot.issues?.truncated ? " · more available" : ""}`;
   const activeRuns = runs?.filter((run) =>
-    ["queued", "in_progress", "requested", "pending", "waiting"].includes(run.status)).length;
-  $("metric-active").textContent = activeRuns == null ? "Unknown" : `${activeRuns} runs`;
+    isActiveRun(run)).length;
+  $("metric-active").textContent = activeRuns == null ? "Load failed" : `${activeRuns} ${activeRuns === 1 ? "run" : "runs"}`;
   $("metric-active-detail").textContent = activeRuns == null
-    ? "Source unavailable" : `Active workflows in loaded pages${snapshot.runs?.truncated || snapshot.runs?.error ? " · incomplete" : ""}`;
-  const publications = publicationCount(snapshot);
-  $("metric-deploys").textContent = publications == null ? "Unknown" : `${publications} publication${publications === 1 ? "" : "s"}`;
-  $("metric-deploys-detail").textContent = publications == null
-    ? "Publication history unavailable" : "Successful main runs";
+    ? "Workflow runs could not be loaded" : `Active workflows in loaded pages${snapshot.runs?.truncated ? " · more available" : ""}`;
+  const history = snapshot.deployment_history;
+  const historySources = history?.components || {};
+  const hasHistory = (source) => Number.isSafeInteger(source?.count) && source.count >= 0 && !source.error;
+  const historyErrors = ["app", "dashboard", "relay"]
+    .filter((name) => !hasHistory(historySources[name]))
+    .map((name) => `${name}: ${historySources[name]?.error || "Deployment history unavailable."}`);
+  const starts = Object.values(historySources).map((source) => source.started_at).filter(Number.isFinite);
+  const limited = Object.entries(historySources).filter(([, source]) => source.limit_reached).map(([name]) => name);
+  const observedHistory = ["app", "dashboard", "relay"]
+    .some((name) => hasHistory(historySources[name]));
+  $("metric-deploys").textContent = !history ? "Not configured"
+    : !observedHistory ? "Load failed" : `${history.count} deployments${historyErrors.length ? " observed" : ""}`;
+  $("metric-deploys-detail").textContent = !history ? "Deployment event history is not configured"
+    : `${historyErrors.length ? `${historyErrors.join(" ")} ` : ""}${limited.length ? `First 1000 events: ${limited.join(", ")}. ` : ""}${starts.length ? `Recorded since ${when(new Date(Math.max(...starts) * 1000).toISOString())}; excludes rollbacks.` : "No deployment history could be read."}`;
   $("metric-cycle").textContent = metrics.cycle_median_minutes == null
-    ? "Unknown" : `${metrics.cycle_median_minutes}m`;
+    ? "Not calculated" : `${metrics.cycle_median_minutes}m`;
   $("metric-cycle-detail").textContent = metrics.cycle_source === "unavailable"
     ? "Issue/merge evidence unavailable" : "Issue → merged PR";
   const usage = snapshot.ai_usage || {};
   $("metric-ai").textContent = usage.available && usage.aic != null
-    ? `${usage.incomplete ? "Partial " : ""}${Number(usage.aic).toFixed(1)} AIC`
-    : "Unknown";
+    ? `${Number(usage.aic).toFixed(1)} AIC`
+    : "Not available";
   if (usage.available) {
     const tokensAvailable = usage.input_tokens != null && usage.output_tokens != null;
     const tokens = tokensAvailable
       ? usage.input_tokens + usage.output_tokens
       : null;
-    const tokenText = tokensAvailable ? formatTokenCount(tokens) : "Unknown";
-    $("metric-ai-detail").textContent = `${tokenText} reported input + output tokens${usage.incomplete ? " · Partial" : ""}`;
+    const tokenText = tokensAvailable ? formatTokenCount(tokens) : "Not available";
+    $("metric-ai-detail").textContent = `${tokenText} reported input + output tokens${usage.incomplete ? " · reported artifacts only" : ""}`;
   } else {
     $("metric-ai-detail").textContent = usage.error || "Usage artifacts unavailable";
   }
@@ -1032,7 +1094,7 @@ function render(snapshot) {
   notice.textContent = snapshotFailure || (failedSources.length
     ? `GitHub fetch failed: ${failedSources.join(", ")}.`
     : "");
-  $("provenance").textContent = `GitHub checked ${when(snapshot.generated_at)} · Recent runs: ${runs === null ? "unknown" : `${runs.length} loaded`}`;
+  $("provenance").textContent = `GitHub checked ${when(snapshot.generated_at)} · Recent runs: ${runs === null ? "load failed" : `${runs.length} loaded`}`;
 }
 
 function renderRefreshButton() {
@@ -1042,8 +1104,9 @@ function renderRefreshButton() {
 }
 
 async function refresh() {
-  if (busy || loadingRunPage) return;
+  if (busy) return;
   loadObserve();
+  loadFactoryHealth();
   if (selectedStage === "learn") loadLearn();
   busy = true;
   renderRefreshButton();
@@ -1069,23 +1132,32 @@ async function refresh() {
     if (current) current.relay = {
       enabled: true, state: "unknown", reason: "Dashboard refresh failed; relay status may be stale.",
     };
-    $("relay-state").textContent = "Relay: Unknown";
+    $("relay-state").textContent = "Relay: Read failed";
     $("relay-state").setAttribute("title", "Dashboard refresh failed; relay status may be stale.");
-    $("relay-state").setAttribute("aria-label", "Relay: Unknown. Dashboard refresh failed; status may be stale.");
+    $("relay-state").setAttribute("aria-label", "Relay: Read failed. Dashboard refresh failed; status may be stale.");
     $("relay-state").setAttribute("data-state", "unknown");
     $("notice").hidden = false;
     $("notice").classList.add("warning");
     snapshotFailure = `Refresh failed (${error.message}). ${current ? `Displayed data is stale; last loaded ${when(current.generated_at)}.` : "No data is available."}`;
     $("notice").textContent = snapshotFailure;
+    if (!current) {
+      for (const id of ["ai", "deploys", "cycle", "ready", "active"]) {
+        $(`metric-${id}`).textContent = "Load failed";
+        $(`metric-${id}-detail`).textContent = "Dashboard snapshot could not be loaded.";
+      }
+      for (const stage of ["find", "triage", "build", "verify", "review", "deploy"]) {
+        $(`map-${stage}`).textContent = "Load failed";
+      }
+    }
     if (!current && selectedStage !== "learn") {
-      $("issue-flows-count").textContent = "Unknown";
+      $("issue-flows-count").textContent = "Load failed";
       $("issue-flows").replaceChildren(element("p", "Factory activity is unavailable.", "empty"));
     }
-    $("attention-count").textContent = "· Unknown";
+    if (!current) $("attention-count").textContent = "Load failed";
     const panel = $("attention-summary");
     const focusTarget = stageFocusTarget(panel);
     panel.replaceChildren(element("p",
-      "Attention status is unknown because the latest refresh failed.", "attention-copy"));
+      current ? "Refresh failed; showing previous attention count." : "Attention sources could not be loaded.", "attention-copy"));
     restoreStageFocus(panel, focusTarget, $("attention-title"));
   } finally {
     busy = false;
@@ -1094,15 +1166,16 @@ async function refresh() {
 }
 
 function renderLearn() {
+  phaseResizeObserver?.disconnect();
   $("factory-delivery").hidden = false;
   $("factory-delivery-heading").classList.remove("visually-hidden");
   $("issue-flows-hint").textContent = "";
   $("issue-flows-title").textContent = "Learn findings";
   $("issue-flows-count").textContent = Array.isArray(learnData?.issues)
-    ? `${learnData.issues.length} shown` : "Unknown";
-  $("map-learn").textContent = learnError ? "Unknown"
-    : Array.isArray(learnData?.issues) ? `${learnData.issues.length} findings${learnData.incomplete ? " · partial" : ""}`
-      : learnLoading ? "Loading" : "Unknown";
+    ? `${learnData.issues.length} shown` : "Load failed";
+  $("map-learn").textContent = learnError ? "Load failed"
+    : Array.isArray(learnData?.issues) ? `${learnData.issues.length} findings`
+      : learnLoading ? "Loading" : "Load failed";
   const container = $("issue-flows");
   const focusTarget = stageFocusTarget(container);
   container.replaceChildren();
@@ -1115,32 +1188,40 @@ function renderLearn() {
   const checked = Date.parse(learnData.checked_at);
   const stale = !Number.isFinite(checked) || Date.now() - checked > 12 * 60 * 60 * 1000;
   container.append(element("p", `GitHub checked ${when(learnData.checked_at)}${stale ? " · stale" : ""}. Findings are read-only.`, "hint"));
-  if (learnData.incomplete) container.append(element("p", "Finding history or evidence is incomplete; results are bounded.", "hint"));
+  if (learnData.incomplete) container.append(element("p", "Some finding evidence could not be loaded or exceeds the 20-issue read limit.", "hint"));
   const runs = learnData.runs;
   if (!Array.isArray(runs)) container.append(element("p", "Learner run history unavailable.", "hint"));
   else if (!runs.length) container.append(element("p", "No learner run observed.", "hint"));
   else {
-    const run = runs[0];
-    const phases = learnData.worker_job;
-    const matchingPhases = phases?.run_id === run.id && phases.attempt != null && phases.attempt === run.run_attempt ? phases : null;
-    addRunRow(container, { ...run, display_title: "Latest learner run" }, current || {}, "run", matchingPhases);
+    const activeRuns = runs.filter(isActiveRun);
+    for (const run of activeRuns) {
+      const phases = learnData.worker_jobs?.runs?.find((entry) =>
+        entry.run_id === run.id && entry.attempt === run.run_attempt && (entry.attempt != null || entry.error))
+        || learnData.worker_job;
+      const matchingPhases = phases?.run_id === run.id && phases.attempt === run.run_attempt
+        && (phases.attempt != null || phases.error) ? phases : null;
+      addRunRow(container, { ...run, display_title: "Active learner run" }, current || {}, "run", matchingPhases);
+    }
+    if (!activeRuns.length) {
+      container.append(element("p", "No active learner runs in loaded history.", "hint"));
+    }
     container.append(element("p", "Run status alone does not confirm collection.", "hint"));
   }
   const collection = learnData.collection;
   const collectedAt = Date.parse(collection?.completed_at);
   const collectionStale = !Number.isFinite(collectedAt) || Date.now() - collectedAt > 12 * 60 * 60 * 1000;
   const collectionText = collection?.state === "executed"
-    ? `Collection executed ${when(collection.completed_at)}${collectionStale ? " · stale or unknown" : ""}; source completeness unknown.`
+    ? `Collection executed ${when(collection.completed_at)}${collectionStale ? " · older than 12 hours" : ""}.`
     : collection?.state === "not_executed" ? "Collection did not execute."
       : collection?.state === "failed" ? "Collection failed."
         : collection?.state === "in_progress" ? "Collection is in progress."
-          : "Collection execution is unknown.";
+          : "Collection execution could not be determined.";
   container.append(element("p", collectionText, "hint"));
   renderPagedItems(container, "learn", "findings", Array.isArray(learnData.issues) ? learnData.issues : null, (issue) => {
     const labels = Array.isArray(issue.labels) ? issue.labels.join(", ") : "";
-    const evidence = issue.last_evidence_at ? when(issue.last_evidence_at) : "unknown";
-    addItem(container, `#${issue.number} ${issue.title}`, `${labels || "Disposition unknown"} · Last recorded evidence: ${evidence}${issue.evidence_complete ? "" : " (incomplete)"}`,
-      issue.state || "unknown", "", `https://github.com/jplane/aw-test/issues/${issue.number}`);
+    const evidence = issue.last_evidence_at ? when(issue.last_evidence_at) : "not recorded";
+    addItem(container, `#${issue.number} ${issue.title}`, `${labels || "No disposition label"} · Last recorded evidence: ${evidence}${issue.evidence_complete ? "" : " (evidence read limited)"}`,
+      issue.state || "State not provided", "", `https://github.com/jplane/aw-test/issues/${issue.number}`);
   }, "No Learn findings in the loaded history.", "Learn finding history unavailable.");
   restoreStageFocus(container, focusTarget);
 }
@@ -1248,8 +1329,8 @@ async function loadObserve() {
 }
 
 function renderRelay(relay) {
-  const states = { up: "Up", down: "Down", error: "Error", unknown: "Unknown" };
-  const label = relay?.enabled && states[relay.state] ? states[relay.state] : "Unknown";
+  const states = { up: "Up", down: "Down", error: "Error", stale: "Stale", unknown: "Read failed" };
+  const label = relay?.enabled && states[relay.state] ? states[relay.state] : "Not configured";
   const reason = relay?.reason || "Relay status is not configured.";
   $("relay-state").textContent = `Relay: ${label}`;
   $("relay-state").setAttribute("title", reason);
@@ -1280,7 +1361,7 @@ document.querySelectorAll(".stage").forEach((button) => button.addEventListener(
   else {
     const names = { find: "Find", triage: "Triage", build: "Build", verify: "Verify", review: "Review", deploy: "Deploy" };
     $("issue-flows-title").textContent = names[selectedStage] || "Factory activity";
-    $("issue-flows-count").textContent = snapshotFailure ? "Unknown" : "Loading";
+    $("issue-flows-count").textContent = snapshotFailure ? "Load failed" : "Loading";
     $("issue-flows-hint").textContent = "";
     $("issue-flows").replaceChildren(element("p", snapshotFailure ? "Factory activity is unavailable." : "Loading factory activity…", "empty"));
     document.querySelectorAll(".stage").forEach((stage) => {

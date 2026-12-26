@@ -165,7 +165,12 @@ class LearnProjectionTests(unittest.TestCase):
                 return {
                     "data": {
                         "workflow_runs": [
-                            {"id": 5, "head_branch": "main", "run_attempt": 2}
+                            {
+                                "id": 5,
+                                "head_branch": "main",
+                                "run_attempt": 2,
+                                "status": "in_progress",
+                            }
                         ]
                     }
                 }
@@ -183,6 +188,132 @@ class LearnProjectionTests(unittest.TestCase):
         self.assertEqual(result["worker_job"]["jobs"][0]["name"], "collect")
         self.assertNotIn("steps", result["worker_job"]["jobs"][0])
         self.assertNotIn("html_url", result["worker_job"]["jobs"][0])
+        self.assertEqual(result["worker_jobs"]["runs"], [result["worker_job"]])
+
+    def test_active_reruns_get_attempt_phases_without_changing_latest_collection(self):
+        class GitHub:
+            def __init__(self):
+                self.calls = []
+
+            def get(self, path, *, deadline=None):
+                self.calls.append((path, deadline))
+                if path.startswith("/issues?"):
+                    return {"data": []}
+                if "/workflows/" in path:
+                    return {
+                        "data": {
+                            "workflow_runs": [
+                                {
+                                    "id": 6,
+                                    "head_branch": "main",
+                                    "run_attempt": 1,
+                                    "status": "completed",
+                                },
+                                {
+                                    "id": 5,
+                                    "head_branch": "main",
+                                    "run_attempt": 2,
+                                    "status": "in_progress",
+                                },
+                                {
+                                    "id": 4,
+                                    "head_branch": "main",
+                                    "run_attempt": 3,
+                                    "status": "waiting",
+                                },
+                                {
+                                    "id": 3,
+                                    "head_branch": "main",
+                                    "run_attempt": None,
+                                    "status": "queued",
+                                },
+                            ]
+                        }
+                    }
+                if "/runs/6/" in path:
+                    return {
+                        "data": {
+                            "jobs": [
+                                {
+                                    "name": "collect",
+                                    "steps": [
+                                        {
+                                            "name": "Gather and admit evidence",
+                                            "status": "completed",
+                                            "conclusion": "success",
+                                            "completed_at": "2026-01-02T00:00:00Z",
+                                        }
+                                    ],
+                                }
+                            ]
+                        }
+                    }
+                if "/runs/5/" in path:
+                    return {
+                        "data": {
+                            "jobs": [
+                                {
+                                    "id": 50,
+                                    "name": "active",
+                                    "steps": [{"secret": "not projected"}],
+                                }
+                            ]
+                        }
+                    }
+                return {"data": None, "error": "private error"}
+
+        github = GitHub()
+        with patch.object(learn.time, "monotonic", return_value=0):
+            result = learn.read(github)
+        self.assertEqual(result["collection"]["state"], "executed")
+        self.assertEqual(result["collection"]["completed_at"], "2026-01-02T00:00:00Z")
+        projections = result["worker_jobs"]["runs"]
+        self.assertEqual(
+            [(item["run_id"], item["attempt"]) for item in projections],
+            [(5, 2), (4, 3), (3, None)],
+        )
+        self.assertEqual(projections[0]["jobs"][0]["name"], "active")
+        self.assertNotIn("steps", projections[0]["jobs"][0])
+        self.assertIn("could not be loaded", projections[1]["error"])
+        self.assertNotIn("private error", str(projections))
+        self.assertIn("attempt", projections[2]["error"])
+        self.assertEqual(len([path for path, _ in github.calls if "/jobs?" in path]), 3)
+        self.assertTrue(all(deadline == 12 for _, deadline in github.calls))
+
+    def test_active_rerun_reports_exhausted_shared_budget_without_extra_read(self):
+        clock = [0]
+
+        class GitHub:
+            def get(self, path, *, deadline=None):
+                if path.startswith("/issues?"):
+                    return {"data": []}
+                if "/workflows/" in path:
+                    return {
+                        "data": {
+                            "workflow_runs": [
+                                {
+                                    "id": 6,
+                                    "head_branch": "main",
+                                    "run_attempt": 1,
+                                    "status": "completed",
+                                },
+                                {
+                                    "id": 5,
+                                    "head_branch": "main",
+                                    "run_attempt": 2,
+                                    "status": "in_progress",
+                                },
+                            ]
+                        }
+                    }
+                if "/runs/6/" in path:
+                    clock[0] = 13
+                    return {"data": {"jobs": []}}
+                raise AssertionError("Unexpected job read after deadline")
+
+        with patch.object(learn.time, "monotonic", side_effect=lambda: clock[0]):
+            result = learn.read(GitHub())
+        self.assertIn("budget exhausted", result["worker_jobs"]["runs"][0]["error"])
 
     def test_collection_step_is_independent_of_run_conclusion(self):
         class GitHub:

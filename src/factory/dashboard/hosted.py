@@ -178,6 +178,8 @@ def create_app(preview_port=None):
                 remember_runs(value.get(key, {}).get("data"), workflows)
             value["relay"] = relay()
             value["deployments"] = deployments.read()
+            history = status.deployment_history() if status else None
+            value["deployment_history"] = history if isinstance(history, dict) else None
             return value
 
     @app.get("/api/snapshot")
@@ -199,12 +201,16 @@ def create_app(preview_port=None):
             ):
                 return Response(status_code=400)
             if "source" in query and (
-                query["source"] != "metrics" or "trace_id" in query
+                query["source"] not in ("metrics", "factory") or "trace_id" in query
             ):
                 return Response(status_code=400)
             try:
 
                 def evidence():
+                    if query.get("source") == "factory":
+                        if set(query) != {"source"}:
+                            raise ValueError("Factory metrics have a fixed window")
+                        return observe.read_factory()
                     result = observe.read(
                         window=query.get("window", "15m"),
                         trace_id=query.get("trace_id"),

@@ -85,7 +85,7 @@ test("factory stages show their matching delivery lists", async () => {
 
   stages[2].click();
   assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
-  assert.match(elements["issue-flows"].textContent, /Finished worker/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /Finished worker/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /Researcher/);
   assert.notEqual(elements["issue-flows"].children[0].className, "columns stage-columns");
 
@@ -93,7 +93,7 @@ test("factory stages show their matching delivery lists", async () => {
   assert.match(elements["issue-flows-title"].textContent, /awaiting verification/);
   assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
   assert.match(elements["issue-flows"].textContent, /PR #9 Needs checks.*Needs verification/);
-  assert.match(elements["issue-flows"].textContent, /PR #10 Unknown checks.*checks unknown/);
+  assert.match(elements["issue-flows"].textContent, /PR #10 Unknown checks.*checks could not be loaded/);
   assert.doesNotMatch(elements["issue-flows"].textContent, /PR #8 Review PR/);
   assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
 
@@ -113,8 +113,7 @@ test("stage detail columns show ten items per page and page independently", asyn
     id: i + 1,
     workflow_id: 1,
     name: `Research run ${i + 1}`,
-    status: "completed",
-    conclusion: "success",
+    status: "in_progress",
   }));
 
   const { elements, stages } = await setup(snapshot);
@@ -152,55 +151,26 @@ test("stage detail columns show ten items per page and page independently", asyn
   assert.match(triageItems.children.at(-1).textContent, /Showing 1-10 of 12/);
 });
 
-test("run columns load the next GitHub page on demand", async () => {
+test("run columns disclose the first page without a load-more action", async () => {
   const snapshot = fixture();
   snapshot.runs.truncated = true;
-  const { elements, stages, setFetch } = await setup(snapshot);
+  const { elements, stages } = await setup(snapshot);
   stages[0].click();
   assert.equal(elements.notice.hidden, true);
-  let resolvePage;
-  setFetch((url) => {
-    assert.equal(url, "/api/runs?page=2");
-    return new Promise((resolve) => { resolvePage = resolve; });
-  });
-  const loadMore = [...elements["issue-flows"].querySelectorAll("button")]
-    .find((button) => button.className === "load-more");
-  assert.ok(loadMore);
-  const request = loadMore.click();
-  assert.equal(loadMore.disabled, true);
-  assert.equal(loadMore.textContent, "Loading…");
-  resolvePage({
-    ok: true,
-    json: async () => ({
-      data: { workflow_runs: [{
-        id: 21, workflow_id: 1, name: "Older Research", status: "queued",
-      }] },
-      page: 2,
-      truncated: false,
-    }),
-  });
-  await request;
-  assert.match(elements["issue-flows"].textContent, /Older Research/);
-  assert.equal(elements["metric-active"].textContent, "2 runs");
-  assert.doesNotMatch(elements["metric-active-detail"].textContent, /incomplete/);
-  assert.match(elements.provenance.textContent, /2 loaded/);
+  assert.match(elements["issue-flows"].textContent, /Workflow runs: first page loaded/);
   assert.equal([...elements["issue-flows"].querySelectorAll("button")]
     .some((button) => button.className === "load-more"), false);
 });
 
-test("failed run-page requests keep the data and show a retry cue", async () => {
+test("failed refresh keeps loaded data and reports the error", async () => {
   const snapshot = fixture();
   snapshot.runs.truncated = true;
   const { elements, stages, setFetch } = await setup(snapshot);
   stages[2].click();
   setFetch(async () => ({ ok: false, status: 503 }));
-  const loadMore = [...elements["issue-flows"].querySelectorAll("button")]
-    .find((button) => button.className === "load-more");
-  await loadMore.click();
+  await elements.refresh.click();
   assert.equal(elements.notice.hidden, false);
-  assert.match(elements.notice.textContent, /GitHub fetch failed: runs/);
-  assert.match(elements["issue-flows"].textContent, /Could not load more runs \(HTTP 503\)/);
-  assert.match(elements["issue-flows"].textContent, /Load more runs/);
+  assert.match(elements.notice.textContent, /Refresh failed \(HTTP 503\)/);
   assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
 });
 
@@ -211,7 +181,7 @@ test("shows incomplete and stale results rather than healthy status", async () =
   stages[2].click();
   assert.equal(elements.notice.hidden, false);
   assert.match(elements.notice.textContent, /GitHub fetch failed: runs/);
-  assert.match(elements["issue-flows"].textContent, /Run list unknown/);
+  assert.match(elements["issue-flows"].textContent, /Run list could not be loaded/);
   setFetch(async () => { throw new Error("offline"); });
   await elements.refresh.click();
   assert.equal(elements.notice.hidden, false);

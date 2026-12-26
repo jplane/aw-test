@@ -8,6 +8,15 @@ FINGERPRINT = re.compile(r"Learn-Fingerprint-v1: [a-f0-9]{64}(?![a-f0-9])")
 EVIDENCE = re.compile(r'Learn-Evidence-v1: \{"run_ids":\[[0-9,]*\]\}')
 BOT = "github-actions[bot]"
 MAX_ISSUES = 20
+MAX_RUNS = 10
+ACTIVE_STATES = (
+    "queued",
+    "requested",
+    "pending",
+    "waiting",
+    "action_required",
+    "in_progress",
+)
 
 
 def _evidence_time(issue, comments):
@@ -26,6 +35,45 @@ def _evidence_time(issue, comments):
             except (AttributeError, TypeError, ValueError):
                 pass
     return max(observations)[1] if observations else None
+
+
+def _project_jobs(run, result):
+    payload = result.get("data")
+    if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+        return {
+            "run_id": run["id"],
+            "attempt": run["run_attempt"],
+            "error": "Job data could not be loaded.",
+        }
+    projection = {
+        "run_id": run["id"],
+        "attempt": run["run_attempt"],
+        "jobs": [
+            {
+                "id": (
+                    job["id"]
+                    if type(job.get("id")) is int and 0 < job["id"] <= 9007199254740991
+                    else None
+                ),
+                **{
+                    key: job[key][:256] if isinstance(job.get(key), str) else None
+                    for key in (
+                        "name",
+                        "status",
+                        "conclusion",
+                        "started_at",
+                        "completed_at",
+                    )
+                },
+            }
+            for job in payload["jobs"][:100]
+            if isinstance(job, dict)
+        ],
+        "truncated": bool(result.get("truncated") or len(payload["jobs"]) > 100),
+    }
+    if result.get("error"):
+        projection["error"] = "Job data could not be fully loaded."
+    return projection
 
 
 def read(github):
@@ -128,7 +176,7 @@ def read(github):
                     else None
                 ),
             }
-            for run in run_data["workflow_runs"]
+            for run in run_data["workflow_runs"][:MAX_RUNS]
             if isinstance(run, dict)
             and type(run.get("id")) is int
             and 0 < run["id"] <= 9007199254740991
@@ -136,6 +184,8 @@ def read(github):
         ]
     result["collection"] = {"state": "unknown", "completed_at": None}
     result["worker_job"] = None
+    result["worker_jobs"] = {"runs": []}
+    latest_jobs = None
     if result["runs"] and time.monotonic() < deadline:
         run = result["runs"][0]
         run_id, attempt = run["id"], run["run_attempt"]
@@ -145,45 +195,14 @@ def read(github):
             else f"/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page=1"
         )
         jobs = github.get(path, deadline=deadline)
+        latest_jobs = jobs
         payload = jobs.get("data")
         if (
             attempt is not None
             and isinstance(payload, dict)
             and isinstance(payload.get("jobs"), list)
         ):
-            result["worker_job"] = {
-                "run_id": run_id,
-                "attempt": attempt,
-                "jobs": [
-                    {
-                        "id": (
-                            job["id"]
-                            if type(job.get("id")) is int
-                            and 0 < job["id"] <= 9007199254740991
-                            else None
-                        ),
-                        **{
-                            key: job[key][:256]
-                            if isinstance(job.get(key), str)
-                            else None
-                            for key in (
-                                "name",
-                                "status",
-                                "conclusion",
-                                "started_at",
-                                "completed_at",
-                            )
-                        },
-                    }
-                    for job in payload["jobs"][:100]
-                    if isinstance(job, dict)
-                ],
-                "truncated": bool(
-                    jobs.get("error")
-                    or jobs.get("truncated")
-                    or len(payload["jobs"]) > 100
-                ),
-            }
+            result["worker_job"] = _project_jobs(run, jobs)
         if (
             isinstance(payload, dict)
             and isinstance(payload.get("jobs"), list)
@@ -223,4 +242,25 @@ def read(github):
                         if state == "executed"
                         else None,
                     }
+    for index, run in enumerate(result["runs"] or []):
+        if run["status"] not in ACTIVE_STATES:
+            continue
+        if run["run_attempt"] is None:
+            projection = {
+                "run_id": run["id"],
+                "attempt": None,
+                "error": "Run attempt was not provided.",
+            }
+        elif index == 0 and latest_jobs is not None:
+            projection = _project_jobs(run, latest_jobs)
+        elif time.monotonic() >= deadline:
+            projection = {
+                "run_id": run["id"],
+                "attempt": run["run_attempt"],
+                "error": "Job read budget exhausted.",
+            }
+        else:
+            path = f"/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100&page=1"
+            projection = _project_jobs(run, github.get(path, deadline=deadline))
+        result["worker_jobs"]["runs"].append(projection)
     return result

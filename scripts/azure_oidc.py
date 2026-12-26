@@ -213,6 +213,13 @@ def configure(config):
             + "/tableServices/default/tables/deployments"
             + component,
         )
+        assign(
+            config["identities"]["dashboard"]["principalId"],
+            "Storage Table Data Reader",
+            config["storageAccountId"]
+            + "/tableServices/default/tables/deployments"
+            + component,
+        )
         variables(config, environment, identity, "AZURE_DEPLOY_ENABLED")
     assign(
         validation["principalId"],

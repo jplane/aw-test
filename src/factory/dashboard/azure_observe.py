@@ -75,6 +75,30 @@ def metric_query(config, window):
     )
 
 
+def factory_metric_query(service, environment, window):
+    if service not in ("aw-test-factory-dashboard", "aw-test-factory-relay"):
+        raise ValueError("Invalid factory service")
+    selector = (
+        '{__name__="factory.operation.duration",'
+        f'"service.name"="{service}",'
+        f'"deployment.environment.name"="{environment}"'
+    )
+    histogram = f"sum_over_time({selector}}}[{window}])"
+    failures = f'sum_over_time({selector},"factory.outcome"="failure"}}[{window}])'
+    count = f"sum(histogram_count({histogram}))"
+    expressions = (
+        f"{count} / {WINDOWS[window]}",
+        f"(sum(histogram_count({failures})) or vector(0)) / {count}",
+        f"histogram_quantile(0.95, sum({histogram})) * 1000",
+    )
+    return " or ".join(
+        f'label_replace(({expression}), "observe_stat", "{name}", "", "")'
+        for name, expression in zip(
+            ("request_rate", "error_rate", "p95_ms"), expressions, strict=True
+        )
+    )
+
+
 def log_query(config, source, start, end, trace_id):
     table = "OTelSpans" if source == "traces" else "OTelLogs"
     query = (
@@ -319,6 +343,47 @@ class AzureObserve:
             return json.loads(read_body(response, deadline))
         finally:
             connection.close()
+
+    def read_factory(self):
+        with self.lock:
+            key = ("factory", "15m")
+            cached = self.cache.get(key)
+            if cached and time.monotonic() < cached[0]:
+                return copy.deepcopy(cached[1])
+            end = datetime.now(UTC)
+            result = {"checked_at": end.isoformat(), "window": "15m", "services": {}}
+            deadline = time.monotonic() + READ_BUDGET
+            for name in ("dashboard", "relay"):
+                source = {"available": False}
+                result["services"][name] = source
+                if not self.config.metrics_endpoint:
+                    source["error"] = "Metrics endpoint is not configured."
+                    continue
+                try:
+                    query = factory_metric_query(
+                        f"aw-test-factory-{name}", self.config.environment, "15m"
+                    )
+                    payload = self._query("metrics", query, deadline, end.timestamp())
+                    source.update(available=True, data=project_metrics(payload))
+                except (
+                    AzureError,
+                    HTTPException,
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    AttributeError,
+                    OverflowError,
+                    RecursionError,
+                ):
+                    source["error"] = "Factory metrics could not be read."
+            expiry = (
+                30 if all(s["available"] for s in result["services"].values()) else 5
+            )
+            self.cache[key] = (time.monotonic() + expiry, copy.deepcopy(result))
+            if len(self.cache) > 16:
+                self.cache.popitem(last=False)
+            return result
 
     def read(self, window="15m", trace_id=None, *, metrics_only=False):
         if window not in WINDOWS:

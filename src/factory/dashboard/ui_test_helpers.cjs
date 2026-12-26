@@ -91,7 +91,7 @@ function fixture() {
   };
 }
 
-async function setup(snapshot = fixture()) {
+async function setup(snapshot = fixture(), options = {}) {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const elements = Object.fromEntries(ids.map((id) => [id, new Element()]));
@@ -101,8 +101,15 @@ async function setup(snapshot = fixture()) {
     return node;
   });
   const intervals = [];
-  let fetchImpl = async (url) => ({ ok: true, json: async () => url.startsWith("/api/observe")
-    ? { enabled: false, window: "15m" } : snapshot });
+  let fetchImpl = options.initialFetch || (async (url) => ({ ok: true, json: async () => url.startsWith("/api/observe")
+    ? { enabled: false, window: "15m" } : snapshot }));
+  const observers = [];
+  class TestResizeObserver {
+    constructor(callback) { this.callback = callback; this.targets = new Set(); observers.push(this); }
+    observe(target) { this.targets.add(target); }
+    disconnect() { this.targets.clear(); }
+    resize(target, width) { if (this.targets.has(target)) this.callback([{ target, contentRect: { width } }]); }
+  }
   const document = {
     getElementById: (id) => elements[id],
     createElement: (tag) => { const node = new Element(tag); node.ownerDocument = document; return node; },
@@ -116,12 +123,13 @@ async function setup(snapshot = fixture()) {
     setInterval: (fn, delay) => { intervals.push({ fn, delay }); return intervals.length; },
     clearInterval: (id) => { if (id) intervals[id - 1].cleared = true; },
     AbortController,
+    ResizeObserver: TestResizeObserver,
     Date,
     console,
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "app.js"), "utf8"), context);
   await new Promise(setImmediate);
-  return { document, elements, stages, intervals, setFetch: (fn) => { fetchImpl = fn; } };
+  return { document, elements, stages, intervals, observers, setFetch: (fn) => { fetchImpl = fn; } };
 }
 
 module.exports = { fixture, setup };
