@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,8 +22,17 @@ class FakeGitHub:
     def __init__(self):
         self.paths = []
 
-    def get(self, path):
+    def get(self, path, *, deadline=None):
         self.paths.append(path)
+        if "/jobs?" in path:
+            return {
+                "data": {
+                    "jobs": [
+                        {"name": "build", "status": "completed", "steps": ["private"]}
+                    ]
+                },
+                "truncated": False,
+            }
         return {
             "data": {
                 "workflow_runs": [
@@ -99,6 +110,107 @@ class RunPaginationTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 400)
         self.assertEqual(self.github.paths, [])
+
+    def test_phase_batches_accept_only_observed_attempts_and_sanitize_jobs(self):
+        workflows = {
+            "workflows": [{"id": 1, "path": ".github/workflows/backend-ci.yml"}]
+        }
+        snapshot = {
+            "workflows": {"data": workflows},
+            "runs": {
+                "data": {
+                    "workflow_runs": [
+                        {
+                            "id": 10,
+                            "workflow_id": 1,
+                            "run_attempt": 2,
+                            "status": "completed",
+                        }
+                    ]
+                }
+            },
+            "publication_runs": {"data": None},
+        }
+        with patch.object(dashboard, "snapshot", return_value=snapshot):
+            self.assertEqual(self.request("/api/snapshot")[0], 200)
+        status, body = self.request("/api/run-phases?run=10:2")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["runs"][0]["jobs"][0]["name"], "build")
+        self.assertNotIn("private", body.decode())
+        self.assertEqual(
+            self.github.paths, ["/actions/runs/10/attempts/2/jobs?per_page=100"]
+        )
+        for path in (
+            "/api/run-phases?run=10:1",
+            "/api/run-phases?run=11:2",
+            "/api/run-phases?run=10:2&run=10:2",
+            "/api/run-phases?run=10:2&other=1",
+            "/api/run-phases?run=10:x",
+            "/api/run-phases?" + "&".join(f"run={n}:1" for n in range(1, 7)),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path)[0], 400)
+        self.assertEqual(len(self.github.paths), 1)
+
+    def test_older_page_registers_observed_run_for_phases(self):
+        snapshot = {
+            "workflows": {
+                "data": {
+                    "workflows": [{"id": 1, "path": ".github/workflows/backend-ci.yml"}]
+                }
+            },
+            "runs": {"data": {"workflow_runs": []}},
+            "publication_runs": {"data": None},
+        }
+        original_get = self.github.get
+
+        def get(path, *, deadline=None):
+            result = original_get(path, deadline=deadline)
+            if "workflow_runs" in result["data"]:
+                result["data"]["workflow_runs"][0]["run_attempt"] = 1
+            return result
+
+        self.github.get = get
+        with patch.object(dashboard, "snapshot", return_value=snapshot):
+            self.assertEqual(self.request("/api/snapshot")[0], 200)
+        self.assertEqual(self.request("/api/runs?page=2")[0], 200)
+        self.assertEqual(self.request("/api/run-phases?run=20:1")[0], 200)
+
+    def test_slow_phase_reads_do_not_block_cached_snapshots(self):
+        snapshot = {
+            "workflows": {
+                "data": {
+                    "workflows": [{"id": 1, "path": ".github/workflows/backend-ci.yml"}]
+                }
+            },
+            "runs": {
+                "data": {
+                    "workflow_runs": [{"id": 10, "workflow_id": 1, "run_attempt": 1}]
+                }
+            },
+        }
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_jobs(*_args):
+            started.set()
+            release.wait(5)
+            return {"runs": []}
+
+        with (
+            patch.object(dashboard, "snapshot", return_value=snapshot),
+            patch.object(dashboard, "worker_jobs", side_effect=slow_jobs),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            self.assertEqual(self.request("/api/snapshot")[0], 200)
+            phase = pool.submit(self.request, "/api/run-phases?run=10:1")
+            try:
+                self.assertTrue(started.wait(2))
+                snapshot_read = pool.submit(self.request, "/api/snapshot")
+                self.assertEqual(snapshot_read.result(timeout=2)[0], 200)
+            finally:
+                release.set()
+            self.assertEqual(phase.result(timeout=2)[0], 200)
 
 
 if __name__ == "__main__":

@@ -146,6 +146,7 @@ class LearnProjectionTests(unittest.TestCase):
                         "data": {
                             "jobs": [
                                 {
+                                    "id": 87,
                                     "name": "collect",
                                     "status": "completed",
                                     "conclusion": "success",
@@ -178,6 +179,7 @@ class LearnProjectionTests(unittest.TestCase):
         self.assertEqual([deadline for _, deadline in github.calls], [12, 12, 12])
         self.assertEqual(result["collection"]["state"], "executed")
         self.assertEqual(result["worker_job"]["attempt"], 2)
+        self.assertEqual(result["worker_job"]["jobs"][0]["id"], 87)
         self.assertEqual(result["worker_job"]["jobs"][0]["name"], "collect")
         self.assertNotIn("steps", result["worker_job"]["jobs"][0])
         self.assertNotIn("html_url", result["worker_job"]["jobs"][0])

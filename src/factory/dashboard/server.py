@@ -42,6 +42,15 @@ STATIC = {
 }
 USAGE_READ_SECONDS = 8
 WORKER_JOBS_READ_SECONDS = 8
+WORKER_JOB_PATHS = {
+    ".github/workflows/research-issue.lock.yml",
+    ".github/workflows/factory-coding-worker.lock.yml",
+    ".github/workflows/backend-ci.yml",
+    ".github/workflows/frontend-ci.yml",
+    ".github/workflows/dashboard-ci.yml",
+    ".github/workflows/factory-review-gate.yml",
+    ".github/workflows/publish-images.yml",
+}
 
 
 def now():
@@ -889,21 +898,12 @@ def gh_aw_usage(github, workflows, runs):
 
 def worker_jobs(github, workflows, runs):
     """Fetch a bounded, display-only view of mapped workflow job attempts."""
-    paths = {
-        ".github/workflows/research-issue.lock.yml",
-        ".github/workflows/factory-coding-worker.lock.yml",
-        ".github/workflows/backend-ci.yml",
-        ".github/workflows/frontend-ci.yml",
-        ".github/workflows/dashboard-ci.yml",
-        ".github/workflows/factory-review-gate.yml",
-        ".github/workflows/publish-images.yml",
-    }
     ids = {
         workflow["id"]
         for workflow in (workflows or {}).get("workflows", [])
         if isinstance(workflow, dict)
         and type(workflow.get("id")) is int
-        and workflow.get("path") in paths
+        and workflow.get("path") in WORKER_JOB_PATHS
     }
     if not ids or runs is None:
         return {"runs": [], "omitted": 0, "error": "Workflow activity is unknown."}
@@ -948,14 +948,24 @@ def worker_jobs(github, workflows, runs):
             else:
                 entry["jobs"] = [
                     {
-                        key: job[key][:256] if isinstance(job.get(key), str) else None
-                        for key in (
-                            "name",
-                            "status",
-                            "conclusion",
-                            "started_at",
-                            "completed_at",
-                        )
+                        "id": (
+                            job["id"]
+                            if type(job.get("id")) is int
+                            and 0 < job["id"] <= 9007199254740991
+                            else None
+                        ),
+                        **{
+                            key: job[key][:256]
+                            if isinstance(job.get(key), str)
+                            else None
+                            for key in (
+                                "name",
+                                "status",
+                                "conclusion",
+                                "started_at",
+                                "completed_at",
+                            )
+                        },
                     }
                     for job in payload["jobs"][:100]
                     if isinstance(job, dict)
@@ -1095,7 +1105,7 @@ def snapshot(github):
 
     workflows = results["workflows"].get("data")
     pulls = results["pulls"].get("data")
-    results["worker_jobs"] = worker_jobs(github, workflows, results["runs"].get("data"))
+    results["worker_jobs"] = {"runs": []}
     checks = {}
     if pulls is not None:
         for pull in pulls[:20]:

@@ -52,6 +52,7 @@ class FakeGitHub:
             "data": {
                 "jobs": [
                     {
+                        "id": 27,
                         "name": "agent",
                         "status": "in_progress",
                         "conclusion": None,
@@ -1154,6 +1155,7 @@ class WorkerJobsTests(unittest.TestCase):
             result["runs"][0]["jobs"],
             [
                 {
+                    "id": 27,
                     "name": "agent",
                     "status": "in_progress",
                     "conclusion": None,
@@ -1163,6 +1165,24 @@ class WorkerJobsTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result["runs"][2]["error"], "Unavailable")
+
+    def test_job_identifiers_are_bounded_safe_integers(self):
+        for value in (None, True, 0, -1, 9007199254740992, "27"):
+            github = FakeGitHub()
+            original_get = github.get
+
+            def get(path, *, deadline=None):
+                result = original_get(path, deadline=deadline)
+                result["data"]["jobs"][0]["id"] = value
+                return result
+
+            github.get = get
+            result = dashboard.worker_jobs(
+                github,
+                WORKFLOWS,
+                {"workflow_runs": [{"id": 1, "workflow_id": 2, "run_attempt": 1}]},
+            )
+            self.assertIsNone(result["runs"][0]["jobs"][0]["id"])
 
     def test_job_reads_share_deadline_and_mark_remaining_runs_unavailable(self):
         clock = [0]
@@ -1249,7 +1269,7 @@ class WorkerJobsTests(unittest.TestCase):
             self.assertIn("error", dashboard.worker_jobs(github, workflows, runs))
         self.assertEqual(github.paths, [])
 
-    def test_snapshot_includes_worker_job_projection(self):
+    def test_snapshot_defers_worker_job_projection(self):
         class SnapshotGitHub(FakeGitHub):
             token = None
 
@@ -1283,9 +1303,8 @@ class WorkerJobsTests(unittest.TestCase):
             result = dashboard.snapshot(github)
         self.assertIs(usage.call_args.args[1], result["workflows"])
         self.assertTrue(usage.call_args.args[1]["truncated"])
-        self.assertEqual(github.paths, ["/actions/runs/4/attempts/3/jobs?per_page=100"])
-        self.assertEqual(result["worker_jobs"]["runs"][0]["jobs"][0]["name"], "agent")
-        self.assertNotIn("steps", result["worker_jobs"]["runs"][0]["jobs"][0])
+        self.assertEqual(github.paths, [])
+        self.assertEqual(result["worker_jobs"]["runs"], [])
 
 
 if __name__ == "__main__":

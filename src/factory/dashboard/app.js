@@ -7,6 +7,13 @@ let selectedStage = "build";
 let timer = null;
 let busy = false;
 let loadingRunPage = false;
+let phaseGeneration = 0;
+let phaseScheduled = false;
+let phaseLoading = null;
+let visiblePhases = new Set();
+const phaseResults = new Map();
+const phaseQueue = new Map();
+const phaseRetries = new Map();
 const expandedJourneys = new Set();
 const stagePageSize = 10;
 const stagePages = new Map();
@@ -50,6 +57,13 @@ const workflowStages = Object.freeze({
   ".github/workflows/factory-review-gate.yml": "review",
   ".github/workflows/publish-images.yml": "deploy",
 });
+const conventionalWorkflows = new Set([
+  ".github/workflows/backend-ci.yml",
+  ".github/workflows/frontend-ci.yml",
+  ".github/workflows/dashboard-ci.yml",
+  ".github/workflows/factory-review-gate.yml",
+  ".github/workflows/publish-images.yml",
+]);
 const publicationImages = Object.freeze([
   "app-frontend", "app-backend", "factory-dashboard", "factory-relay",
 ]);
@@ -441,6 +455,93 @@ function appendIssueContext(parent, number, snapshot) {
   parent.append(details);
 }
 
+function queuePhases(run) {
+  if (!Number.isSafeInteger(run.id) || run.id <= 0 ||
+      !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) return null;
+  const key = `${run.id}:${run.run_attempt}`;
+  visiblePhases.add(key);
+  const previous = phaseResults.get(key);
+  if ((!previous || previous.revalidate) && !phaseQueue.has(key)) {
+    if (previous) phaseResults.set(key, { ...previous, revalidate: false, refreshing: true });
+    phaseQueue.set(key, run);
+    if (!phaseScheduled && !phaseLoading) {
+      phaseScheduled = true;
+      Promise.resolve().then(loadPhaseBatch);
+    }
+  }
+  return phaseResults.get(key) || { loading: true };
+}
+
+function prunePhaseQueue() {
+  for (const key of phaseQueue.keys()) {
+    if (visiblePhases.has(key)) continue;
+    phaseQueue.delete(key);
+    const previous = phaseResults.get(key);
+    if (previous?.refreshing) phaseResults.set(key, { ...previous, refreshing: false, revalidate: true });
+  }
+}
+
+async function loadPhaseBatch() {
+  phaseScheduled = false;
+  prunePhaseQueue();
+  if (phaseLoading || !phaseQueue.size) return;
+  const request = { generation: phaseGeneration, controller: new AbortController() };
+  phaseLoading = request;
+  const batch = [...phaseQueue.entries()].slice(0, 5);
+  for (const [key] of batch) {
+    phaseQueue.delete(key);
+    if (!phaseResults.has(key)) phaseResults.set(key, { loading: true });
+  }
+  try {
+    const query = batch.map(([key]) => `run=${encodeURIComponent(key)}`).join("&");
+    const response = await fetch(`/api/run-phases?${query}`, { cache: "no-store", signal: request.controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const result = await response.json();
+    if (!Array.isArray(result.runs)) throw new Error("Invalid phase data");
+    if (request.generation === phaseGeneration) {
+      for (const [key, run] of batch) {
+        const [id, attempt] = key.split(":").map(Number);
+        const entry = result.runs.find((item) => item.run_id === id && item.attempt === attempt);
+        if (entry?.error === "Job read budget exhausted." && (phaseRetries.get(key) || 0) < 2) {
+          phaseRetries.set(key, (phaseRetries.get(key) || 0) + 1);
+          const previous = phaseResults.get(key);
+          if (Array.isArray(previous?.jobs)) {
+            phaseResults.set(key, { ...previous, refreshing: visiblePhases.has(key), revalidate: !visiblePhases.has(key) });
+          } else {
+            phaseResults.delete(key);
+          }
+          if (visiblePhases.has(key)) phaseQueue.set(key, run);
+        } else {
+          const result = entry || { error: "Run phases unavailable." };
+          const previous = phaseResults.get(key);
+          phaseResults.set(key, result.error && Array.isArray(previous?.jobs)
+            ? { ...previous, refreshing: false, revalidate: false, error: result.error }
+            : result);
+        }
+      }
+    }
+  } catch (error) {
+    if (request.generation === phaseGeneration) {
+      for (const [key] of batch) {
+        const previous = phaseResults.get(key);
+        const detail = `Could not load phases (${error.message}).`;
+        phaseResults.set(key, Array.isArray(previous?.jobs)
+          ? { ...previous, refreshing: false, revalidate: false, error: detail }
+          : { error: detail });
+      }
+    }
+  } finally {
+    if (phaseLoading === request) {
+      phaseLoading = null;
+      if (request.generation === phaseGeneration && current && selectedStage !== "learn") renderStage(current);
+      if (phaseQueue.size && !phaseScheduled) {
+        phaseScheduled = true;
+        Promise.resolve().then(loadPhaseBatch);
+      }
+    }
+  }
+}
+
 function addRunRow(parent, run, snapshot, location = "run", phaseProjection = null) {
   const row = element("article", undefined, "item run-row");
   if (Number.isSafeInteger(run.id) && run.id > 0) {
@@ -458,24 +559,62 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   const phases = element("div", undefined, "timeline-phases");
   const projected = phaseProjection || snapshot.worker_jobs?.runs?.find((entry) =>
     entry.run_id === run.id && (entry.attempt ?? null) === (run.run_attempt ?? null));
-  for (const job of projected?.jobs || []) {
+  const phaseData = projected || (selectedStage !== "learn" ? queuePhases(run) : null);
+  const jobs = (phaseData?.jobs || []).map((job, index) => ({ job, index }));
+  const jobIdCounts = new Map();
+  for (const { job } of jobs) {
+    if (Number.isSafeInteger(job.id) && job.id > 0) jobIdCounts.set(job.id, (jobIdCounts.get(job.id) || 0) + 1);
+  }
+  jobs.sort((a, b) => {
+    const first = Date.parse(a.job.started_at);
+    const second = Date.parse(b.job.started_at);
+    return (Number.isFinite(first) ? first : Infinity) - (Number.isFinite(second) ? second : Infinity) || a.index - b.index;
+  });
+  const track = element("ol", undefined, "phase-track");
+  track.setAttribute("aria-label", "Workflow phases in start order; phases may overlap");
+  const phaseDetail = element("p", "Start order · phases may overlap", "phase-detail");
+  let focusedPhase = null;
+  let hoveredPhase = null;
+  const updatePhaseDetail = () => {
+    phaseDetail.textContent = focusedPhase?.label || hoveredPhase?.label || "Start order · phases may overlap";
+  };
+  for (const { job } of jobs) {
     const state = job.status === "completed" ? (job.conclusion || "unknown") : (job.status || "unknown");
     const kind = job.status === "in_progress" ? "running" : statusKind(job.conclusion || job.status);
-    const phase = element("span", `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`, `stage-phase ${kind}`);
-    phase.title = state.replaceAll("_", " ");
-    phase.setAttribute("aria-label", `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`);
-    phases.append(phase);
+    const label = `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`;
+    const phase = element("li", undefined, `stage-phase ${kind}`);
+    const text = element("span", label);
+    if (jobIdCounts.get(job.id) === 1) phase.dataset.phaseKey = String(job.id);
+    phase.setAttribute("tabindex", "0");
+    phase.setAttribute("aria-label", label);
+    text.setAttribute("aria-label", label);
+    phase.title = label;
+    phase.addEventListener("focus", () => { focusedPhase = { phase, label }; updatePhaseDetail(); });
+    phase.addEventListener("blur", () => { if (focusedPhase?.phase === phase) focusedPhase = null; updatePhaseDetail(); });
+    phase.addEventListener("mouseenter", () => { hoveredPhase = { phase, label }; updatePhaseDetail(); });
+    phase.addEventListener("mouseleave", () => { if (hoveredPhase?.phase === phase) hoveredPhase = null; updatePhaseDetail(); });
+    phase.append(text);
+    track.append(phase);
   }
-  if (projected?.error) phases.append(element("p", `Phase data unavailable: ${projected.error}`, "hint"));
-  else if (!projected?.jobs?.length && !projected?.truncated) phases.append(element("p", "Phase data unavailable or omitted by the run limit.", "hint"));
-  if (projected?.truncated) phases.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
+  if (jobs.length) phases.append(track, phaseDetail);
+  if (phaseData?.loading) phases.append(element("p", "Loading phases…", "hint"));
+  else if (phaseData?.refreshing || phaseData?.revalidate) phases.append(element("p", "Refreshing phases; previous data shown.", "hint"));
+  else if (phaseData?.error) phases.append(element("p", `Phase data unavailable: ${phaseData.error}${phaseData.stale ? " Previous data shown." : ""}`, "hint"));
+  else if (!phaseData?.jobs?.length && !phaseData?.truncated) phases.append(element("p", "Phase data unavailable.", "hint"));
+  if (phaseData?.truncated) phases.append(element("p", "Phase data incomplete; job list was truncated.", "hint"));
   const usage = snapshot.ai_usage?.runs?.find((entry) =>
     entry.run_id === run.id && entry.attempt != null && entry.attempt === run.run_attempt);
   const cost = element("div", undefined, "run-usage");
-  cost.append(element("strong", usage?.aic != null ? `${usage.incomplete ? "Partial " : ""}${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown"));
-  const tokens = usage?.input_tokens != null && usage?.output_tokens != null
-    ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens${usage.incomplete ? " · Partial" : ""}` : "Tokens unknown";
-  cost.append(element("p", tokens));
+  const workflow = data(snapshot.workflows, "workflows")?.find((item) => item.id === run.workflow_id);
+  if (workflow && conventionalWorkflows.has(workflow.path)) {
+    cost.append(element("strong", "Non-GH-AW workflow"));
+    cost.append(element("p", "AI usage not tracked"));
+  } else {
+    cost.append(element("strong", usage?.aic != null ? `${usage.incomplete ? "Partial " : ""}${Number(usage.aic).toFixed(1)} AIC` : "AIC unknown"));
+    const tokens = usage?.input_tokens != null && usage?.output_tokens != null
+      ? `${formatTokenCount(usage.input_tokens + usage.output_tokens)} reported input + output tokens${usage.incomplete ? " · Partial" : ""}` : "Tokens unknown";
+    cost.append(element("p", tokens));
+  }
   row.append(main, phases, cost);
   const number = issueNumber(run.display_title || run.name || "") || issueNumber(run.head_branch || "");
   if (number) appendIssueContext(row, number, snapshot);
@@ -516,6 +655,9 @@ function stageFocusTarget(container) {
   }
   if (active.tagName === "SELECT") return { type: "select", label: active.getAttribute("aria-label") };
   if (active.tagName === "SUMMARY") return { type: "summary", label: active.getAttribute("aria-label"), ...scope };
+  if (active.tagName === "LI" && active.dataset.phaseKey !== undefined) {
+    return { type: "phase", key: active.dataset.phaseKey, ...scope };
+  }
   return { type: "fallback" };
 }
 
@@ -542,13 +684,18 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
   } else if (target.type === "select" || target.type === "summary") {
     replacement = [...(scope?.querySelectorAll(target.type) || [])]
       .find((item) => item.getAttribute("aria-label") === target.label);
+  } else if (target.type === "phase") {
+    replacement = [...(scope?.querySelectorAll("li") || [])]
+      .find((item) => item.dataset.phaseKey === target.key);
   }
   (replacement || fallback).focus();
 }
 
 function renderStage(snapshot) {
   paginationControls = new Map();
+  visiblePhases = new Set();
   if (selectedStage === "learn") {
+    prunePhaseQueue();
     renderLearn();
     document.querySelectorAll(".stage").forEach((button) => {
       button.classList.toggle("selected", button.dataset.stage === selectedStage);
@@ -556,7 +703,10 @@ function renderStage(snapshot) {
     });
     return;
   }
-  if (!snapshot) return;
+  if (!snapshot) {
+    prunePhaseQueue();
+    return;
+  }
   $("factory-delivery").hidden = false;
   const workflows = data(snapshot.workflows, "workflows");
   const issues = data(snapshot.issues);
@@ -692,6 +842,7 @@ function renderStage(snapshot) {
     button.classList.toggle("selected", button.dataset.stage === selectedStage);
     button.setAttribute("aria-pressed", String(button.dataset.stage === selectedStage));
   });
+  prunePhaseQueue();
   restoreStageFocus(container, focusTarget);
 }
 
@@ -900,6 +1051,18 @@ async function refresh() {
     const response = await fetch("/api/snapshot", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const snapshot = await response.json();
+    phaseGeneration++;
+    if (phaseLoading) phaseLoading.controller.abort();
+    phaseLoading = null;
+    for (const [key, result] of phaseResults) {
+      if (Array.isArray(result.jobs)) {
+        phaseResults.set(key, { ...result, error: undefined, stale: true, revalidate: true, refreshing: false });
+      } else {
+        phaseResults.delete(key);
+      }
+    }
+    phaseQueue.clear();
+    phaseRetries.clear();
     snapshotFailure = null;
     render(snapshot);
   } catch (error) {

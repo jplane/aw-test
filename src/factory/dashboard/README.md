@@ -59,12 +59,18 @@ are not deleted by the code cleanup.
   Associations are inferred from observed titles, branches and PR references;
   missing or truncated sources mean related work may not be shown.
 - Each Actions or GH-AW run row shows the run title, elapsed state and inline
-  job phases when observed. Per-run AIC and reported input plus output tokens
+  job phases when observed. Phases fit in one row in start order, not elapsed
+  time; they may overlap. Focus or hover a phase to read its full label.
+  Per-run AIC and reported input plus output tokens
   appear when GH-AW usage artifacts are available. Token counts are not
   necessarily cache-inclusive totals. Missing or truncated phase and usage data
-  remains explicitly unknown or incomplete. Usage artifact listing and downloads
+  remains explicitly unknown or incomplete. Known conventional workflows are
+  labeled non-GH-AW; their AI usage is not tracked by this dashboard. Usage
+  artifact listing and downloads
   share an eight-second read budget per snapshot; unfinished usage is partial.
-  Run-phase reads also share an eight-second budget; phases not read are unknown.
+  Visible run phases load progressively in batches of up to five, each with an
+  eight-second read budget; failed or incomplete reads remain explicit. During
+  refresh, previously loaded phases remain visible and are marked until revalidated.
   Learn reads share a twelve-second budget and project sanitized jobs for the
   observed attempt. The health rail requests metrics only, not logs or traces.
   Ambiguous or over-budget usage archives are treated as unavailable; missing
@@ -80,13 +86,11 @@ are not deleted by the code cleanup.
   merge-readiness assessment. Truncated, missing or stale data is marked;
   run alerts cover mapped factory workflows only, and approval-required review
   gates are not treated as failed checks.
-- Inline phase data reads one page of up to 100 jobs for each of at most five
-  mapped workflow runs in the loaded snapshot, prioritizing active runs.
-  Failed reads, omitted runs, truncated job lists and runs without matching job
-  attempts remain explicit, including after loading older pages. This adds up
-  to five conditional GitHub reads per snapshot refresh and can increase
-  latency and rate-limit use. Job steps, logs and arbitrary job URLs are not
-  exposed.
+- Inline phase data reads one page of up to 100 jobs per visible mapped run,
+  including runs loaded from older pages. Batches are sequential and use
+  conditional GitHub reads. Failures, truncated job lists and runs without
+  matching attempts remain explicit. Job steps, logs and arbitrary job URLs
+  are not exposed.
 - GitHub sources load their first 100 results and at most 20 PR heads; incomplete
   pages and failures remain visible. Run pagination loads bounded older pages.
   Check counts are not a complete audit of status contexts or merge rules.

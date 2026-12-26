@@ -156,14 +156,24 @@ def read(github):
                 "attempt": attempt,
                 "jobs": [
                     {
-                        key: job[key][:256] if isinstance(job.get(key), str) else None
-                        for key in (
-                            "name",
-                            "status",
-                            "conclusion",
-                            "started_at",
-                            "completed_at",
-                        )
+                        "id": (
+                            job["id"]
+                            if type(job.get("id")) is int
+                            and 0 < job["id"] <= 9007199254740991
+                            else None
+                        ),
+                        **{
+                            key: job[key][:256]
+                            if isinstance(job.get(key), str)
+                            else None
+                            for key in (
+                                "name",
+                                "status",
+                                "conclusion",
+                                "started_at",
+                                "completed_at",
+                            )
+                        },
                     }
                     for job in payload["jobs"][:100]
                     if isinstance(job, dict)
