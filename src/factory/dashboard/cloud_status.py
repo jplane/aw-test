@@ -47,7 +47,7 @@ class CloudStatus:
             if not 0 <= age < 60:
                 return {
                     "enabled": True,
-                    "state": "unknown",
+                    "state": "stale",
                     "reason": "Relay heartbeat is stale.",
                 }
             healthy = (
@@ -82,6 +82,8 @@ class CloudStatus:
                     raise TimeoutError("Deployment history read budget exhausted")
                 table = self.service.get_table_client("deployments" + component)
                 state = json.loads(table.get_entity(component, "current")["payload"])
+                if not isinstance(state, dict):
+                    raise ValueError("Invalid deployment state")
                 began = state.get("deployment_history_started_at")
                 if (
                     isinstance(began, bool)
@@ -114,6 +116,8 @@ class CloudStatus:
                         break
                 count = 0
                 for event in events[:EVENT_LIMIT]:
+                    if not isinstance(event, dict):
+                        raise ValueError("Invalid deployment event")
                     timestamp = event.get("verified_at")
                     key = event.get("RowKey")
                     if (

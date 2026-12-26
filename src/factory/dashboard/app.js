@@ -1327,7 +1327,7 @@ async function loadObserve() {
 }
 
 function renderRelay(relay) {
-  const states = { up: "Up", down: "Down", error: "Error", unknown: "Read failed" };
+  const states = { up: "Up", down: "Down", error: "Error", stale: "Stale", unknown: "Read failed" };
   const label = relay?.enabled && states[relay.state] ? states[relay.state] : "Not configured";
   const reason = relay?.reason || "Relay status is not configured.";
   $("relay-state").textContent = `Relay: ${label}`;

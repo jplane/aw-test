@@ -87,6 +87,8 @@ class CloudStatusTests(unittest.TestCase):
                 patch("cloud_status.time.time", return_value=200000),
             ):
                 for bad in (
+                    None,
+                    [],
                     {"RowKey": "bad", "verified_at": 190000},
                     {**self.event(190000), "verified_at": 190001},
                     {**self.event(190000), "verified_at": float("inf")},
@@ -120,6 +122,28 @@ class CloudStatusTests(unittest.TestCase):
         finally:
             status.close()
 
+    def test_non_object_deployment_states_are_isolated(self):
+        with patch("cloud_status.ManagedIdentityCredential"):
+            status = CloudStatus("https://awtestvalidation.table.core.windows.net")
+        try:
+            table = Mock()
+            valid = {"payload": json.dumps({"deployment_history_started_at": 180000})}
+            table.query_entities.return_value = [self.event(190000)]
+            with (
+                patch.object(status.service, "get_table_client", return_value=table),
+                patch("cloud_status.time.time", return_value=200000),
+            ):
+                for payload in ("null", "[]", '"text"', "1"):
+                    table.get_entity.side_effect = [{"payload": payload}, valid, valid]
+                    result = status.deployment_history()
+                    self.assertIn(
+                        "could not be read", result["components"]["app"]["error"]
+                    )
+                    self.assertEqual(result["count"], 2)
+                    self.assertEqual(result["components"]["relay"]["count"], 1)
+        finally:
+            status.close()
+
     def test_only_fresh_valid_heartbeat_can_report_up(self):
         counts = dict.fromkeys(
             ("queued", "dispatching", "retrying", "failed", "accepted"), 0
@@ -138,7 +162,9 @@ class CloudStatusTests(unittest.TestCase):
                 }
                 self.assertEqual(status.relay()["state"], "up")
                 entity.return_value["checked_at"] = 40
-                self.assertEqual(status.relay()["state"], "unknown")
+                stale = status.relay()
+                self.assertEqual(stale["state"], "stale")
+                self.assertIn("stale", stale["reason"])
                 entity.return_value["checked_at"] = 95
                 entity.return_value["payload"] = json.dumps(
                     {

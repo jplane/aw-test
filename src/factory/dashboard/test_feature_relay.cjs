@@ -5,7 +5,7 @@ const test = require("node:test");
 const { fixture, setup } = require("./ui_test_helpers.cjs");
 
 test("compact indicator reflects relay states and explains them", async () => {
-  for (const [state, label] of [["up", "Up"], ["down", "Down"], ["error", "Error"], ["unknown", "Read failed"]]) {
+  for (const [state, label] of [["up", "Up"], ["down", "Down"], ["error", "Error"], ["stale", "Stale"], ["unknown", "Read failed"]]) {
     const snapshot = fixture();
     snapshot.relay = { enabled: true, state, reason: "Test explanation" };
     const { elements } = await setup(snapshot);
