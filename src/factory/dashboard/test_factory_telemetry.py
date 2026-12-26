@@ -60,6 +60,8 @@ class FactoryTelemetryTests(unittest.TestCase):
         exporter = InMemoryLogRecordExporter()
         logs.add_log_record_processor(SimpleLogRecordProcessor(exporter))
         traces = TracerProvider(shutdown_on_exit=False)
+        spans = InMemorySpanExporter()
+        traces.add_span_processor(SimpleSpanProcessor(spans))
         telemetry = factory_telemetry.FactoryTelemetry.__new__(
             factory_telemetry.FactoryTelemetry
         )
@@ -76,6 +78,10 @@ class FactoryTelemetryTests(unittest.TestCase):
         records = exporter.get_finished_logs()
         self.assertEqual(len(records), 1)
         self.assertEqual(dict(records[0].log_record.attributes), attributes)
+        span = spans.get_finished_spans()[0]
+        self.assertNotEqual(span.context.trace_id, 0)
+        self.assertEqual(records[0].log_record.trace_id, span.context.trace_id)
+        self.assertEqual(records[0].log_record.span_id, span.context.span_id)
         data = reader.get_metrics_data().resource_metrics[0].scope_metrics[0].metrics
         self.assertEqual(len(data), 2)
         for metric in data:

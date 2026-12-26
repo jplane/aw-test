@@ -109,9 +109,9 @@ class FactoryTelemetry:
             span.set_attributes(attributes)
             if outcome == "failure":
                 span.set_status(Status(StatusCode.ERROR))
-        self.count.add(1, attributes)
-        self.duration.record(max(0.0, duration), attributes)
-        self.logger.emit(body="Factory operation completed", attributes=attributes)
+            self.count.add(1, attributes)
+            self.duration.record(max(0.0, duration), attributes)
+            self.logger.emit(body="Factory operation completed", attributes=attributes)
 
     def close(self):
         for provider in (self.traces, self.metrics, self.logs):
