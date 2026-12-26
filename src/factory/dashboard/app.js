@@ -17,6 +17,11 @@ const expandedJourneys = new Set();
 const stagePageSize = 10;
 const stagePages = new Map();
 let paginationControls = new Map();
+const phaseLayouts = new WeakMap();
+const phaseResizeObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver((entries) => {
+    for (const entry of entries) phaseLayouts.get(entry.target)?.(entry.contentRect.width);
+  }) : null;
 let observeData = null;
 let observeWindow = "15m";
 let observeLoading = false;
@@ -552,6 +557,8 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   const title = run.display_title || run.name || "Workflow run";
   heading.append(Number.isSafeInteger(run.id) && run.id > 0
     ? githubLink(title, `actions/runs/${run.id}`) : element("span", title));
+  const status = stateText(run).replaceAll("_", " ");
+  heading.append(badge(status, statusKind(stateText(run))));
   main.append(heading);
   const phases = element("div", undefined, "timeline-phases");
   const projected = phaseProjection || snapshot.worker_jobs?.runs?.find((entry) =>
@@ -584,7 +591,7 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   const timed = intervals.filter(Boolean);
   const startTime = timed.length ? Math.min(...timed.map((item) => item.start)) : 0;
   const endTime = timed.length ? Math.max(...timed.map((item) => item.end)) : 1;
-  const lanes = [];
+  const timedPhases = [];
   let hasUntimed = false;
   let phaseIndex = 0;
   for (const { job } of jobs) {
@@ -604,13 +611,10 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     phase.addEventListener("mouseleave", () => { if (hoveredPhase?.phase === phase) hoveredPhase = null; updatePhaseDetail(); });
     const interval = intervals[phaseIndex++];
     if (interval) {
-      let lane = lanes.findIndex((end) => end <= interval.start);
-      if (lane < 0) lane = lanes.length;
-      lanes[lane] = interval.end;
       const duration = endTime - startTime;
       phase.style.left = `${100 * (interval.start - startTime) / duration}%`;
       phase.style.width = `calc(${100 * (interval.end - interval.start) / duration}% - 3px)`;
-      phase.style.top = `${lane * 28}px`;
+      timedPhases.push({ phase, interval });
     } else {
       hasUntimed = true;
       phase.className += " untimed";
@@ -621,7 +625,26 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     else untimedTrack.append(phase);
   }
   if (timed.length) {
-    track.style.height = `${lanes.length * 28}px`;
+    const layout = (width) => {
+      const lanes = [];
+      const duration = endTime - startTime;
+      for (const { phase, interval } of timedPhases) {
+        const start = 100 * (interval.start - startTime) / duration;
+        const span = 100 * (interval.end - interval.start) / duration;
+        const minimum = Math.min(10, width);
+        const size = Math.max(minimum, width * span / 100 - 3);
+        const left = width > 0 ? Math.min(width * start / 100, Math.max(0, width - size)) : 0;
+        let lane = width > 0 ? lanes.findIndex((end) => end <= left) : -1;
+        if (lane < 0) lane = lanes.length;
+        lanes[lane] = left + size;
+        phase.style.left = `${width > 0 ? 100 * left / width : start}%`;
+        phase.style.top = `${lane * 28}px`;
+      }
+      track.style.height = `${lanes.length * 28}px`;
+    };
+    layout(0);
+    phaseLayouts.set(track, layout);
+    phaseResizeObserver?.observe(track);
     phases.append(track);
   }
   if (hasUntimed) phases.append(untimedTrack, element("p", "Duration not provided for some phases.", "hint"));
@@ -721,6 +744,7 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
 }
 
 function renderStage(snapshot) {
+  phaseResizeObserver?.disconnect();
   paginationControls = new Map();
   visiblePhases = new Set();
   if (selectedStage === "learn") {
@@ -1109,6 +1133,15 @@ async function refresh() {
     $("notice").classList.add("warning");
     snapshotFailure = `Refresh failed (${error.message}). ${current ? `Displayed data is stale; last loaded ${when(current.generated_at)}.` : "No data is available."}`;
     $("notice").textContent = snapshotFailure;
+    if (!current) {
+      for (const id of ["ai", "deploys", "cycle", "ready", "active"]) {
+        $(`metric-${id}`).textContent = "Load failed";
+        $(`metric-${id}-detail`).textContent = "Dashboard snapshot could not be loaded.";
+      }
+      for (const stage of ["find", "triage", "build", "verify", "review", "deploy"]) {
+        $(`map-${stage}`).textContent = "Load failed";
+      }
+    }
     if (!current && selectedStage !== "learn") {
       $("issue-flows-count").textContent = "Load failed";
       $("issue-flows").replaceChildren(element("p", "Factory activity is unavailable.", "empty"));
@@ -1126,6 +1159,7 @@ async function refresh() {
 }
 
 function renderLearn() {
+  phaseResizeObserver?.disconnect();
   $("factory-delivery").hidden = false;
   $("factory-delivery-heading").classList.remove("visually-hidden");
   $("issue-flows-hint").textContent = "";
@@ -1152,12 +1186,13 @@ function renderLearn() {
   if (!Array.isArray(runs)) container.append(element("p", "Learner run history unavailable.", "hint"));
   else if (!runs.length) container.append(element("p", "No learner run observed.", "hint"));
   else {
-    const run = runs[0];
-    if (isActiveRun(run)) {
+    const activeRuns = runs.filter(isActiveRun);
+    for (const run of activeRuns) {
       const phases = learnData.worker_job;
       const matchingPhases = phases?.run_id === run.id && phases.attempt != null && phases.attempt === run.run_attempt ? phases : null;
       addRunRow(container, { ...run, display_title: "Active learner run" }, current || {}, "run", matchingPhases);
-    } else {
+    }
+    if (!activeRuns.length) {
       container.append(element("p", "No active learner runs in loaded history.", "hint"));
     }
     container.append(element("p", "Run status alone does not confirm collection.", "hint"));

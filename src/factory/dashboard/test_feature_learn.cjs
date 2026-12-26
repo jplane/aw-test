@@ -37,6 +37,27 @@ test("Learn distinguishes executed, stale, and failed collection from source com
   assert.match(elements["issue-flows"].textContent, /Collection failed/);
 });
 
+test("Learn shows active reruns beyond the newest completed run", async () => {
+  const { elements, stages, setFetch } = await setup(fixture());
+  setFetch(async () => ({ ok: true, json: async () => ({
+    checked_at: new Date().toISOString(), issues: [], incomplete: false,
+    runs: [
+      { id: 26, status: "completed", conclusion: "success" },
+      { id: 25, run_attempt: 2, status: "in_progress" },
+      { id: 24, run_attempt: 1, status: "waiting" },
+    ],
+    worker_job: { run_id: 25, attempt: 2, jobs: [{ name: "collect", status: "in_progress" }] },
+    collection: { state: "executed", completed_at: new Date().toISOString() },
+  }) }));
+  await stages[6].click();
+  const links = [...elements["issue-flows"].querySelectorAll("a")].map((node) => node.href);
+  assert.ok(links.some((href) => href.endsWith("/actions/runs/25")));
+  assert.ok(links.some((href) => href.endsWith("/actions/runs/24")));
+  assert.match(elements["issue-flows"].textContent, /collect: in progress/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /No active learner runs/);
+  assert.match(elements["issue-flows"].textContent, /Collection executed/);
+});
+
 test("switching from Learn to Build cancels pending data and permits a fresh request", async () => {
   const { elements, stages, setFetch } = await setup(fixture());
   let finish;
