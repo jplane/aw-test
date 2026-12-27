@@ -25,6 +25,18 @@ test("Flow opens Focus on the selected issue, stage tabs move and Age preserves 
   assert.equal(ui.control("issue-433").getAttribute("aria-pressed"), "true");
 });
 
+test("Flow cards and Age chips expose the complete issue title as plain text", async () => {
+  const data = fixture();
+  const longTitle = 'Resolve "quoted" and <markup-like> text in a deliberately long issue title';
+  data.flow.items.find((issue) => issue.number === 433).title = longTitle;
+
+  const ui = await setup(data);
+  assert.equal(ui.control("issue-433").getAttribute("title"), longTitle);
+
+  ui.elements.age.click();
+  assert.equal(ui.control("issue-433").getAttribute("title"), longTitle);
+});
+
 test("direct issue bookmark, check names and GitHub job links are head scoped and literal", async () => {
   const data = fixture();
   data.checks["445"].data.check_runs[0].name = "<em>untrusted</em>";
