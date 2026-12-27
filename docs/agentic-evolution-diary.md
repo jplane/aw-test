@@ -33,11 +33,21 @@ Reopening does not trigger the label-only workflow; maintainers must review
 the updated acceptance criteria and remove then reapply the label to requeue.
 This policy is documented in the [worker scope guide](factory/worker-scope.md).
 
-The worker's emitted relationship text and merge-time behavior still require a
-live trial. A supervised run for disposable [issue #123](https://github.com/jplane/aw-test/issues/123)
-is in progress at [run 52141309952](https://github.com/jplane/aw-test/actions/runs/52141309952).
-Keep #68 open until a worker-generated PR demonstrates the expected relationship
-and the issue state changes only after merge into the default branch.
+The supervised trial confirmed the emitted relationship and merge-time behavior.
+Worker [run 52141309952](https://github.com/jplane/aw-test/actions/runs/52141309952)
+created [PR #125](https://github.com/jplane/aw-test/pull/125) for disposable
+[issue #123](https://github.com/jplane/aw-test/issues/123), with `Closes #123`
+in its dedicated issue-relationships section; GitHub reported #123 as a closing
+reference. Merging PR #125 into `main` closed #123, and the issue retains
+`factory:ready` as historical approval metadata.
+
+Reapplying `factory:ready` to closed #123 triggered
+[run 52142554951](https://github.com/jplane/aw-test/actions/runs/52142554951).
+The admission check did not record or publish an admission receipt, and the
+agent, detection, recheck, and safe-output jobs were skipped. No additional PR
+was created. This verifies rejection at event-time admission for a closed issue;
+the regression tests also cover an issue closed after the event snapshot. The
+remaining #68 follow-up is recorded in [PR #124](https://github.com/jplane/aw-test/pull/124).
 
 ## 2026-12-27: Treat a merged PR as a UX publication no-op
 
