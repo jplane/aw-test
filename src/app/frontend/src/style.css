@@ -1,7 +1,27 @@
-body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; color: #17212b; background: #f5f7fa; }
-main { max-width: 46rem; margin: auto; padding: 1.5rem; }
-header { display: flex; align-items: center; justify-content: space-between; }
-label { display: block; margin-bottom: .75rem; }
+:root {
+  font: 1rem/1.5 system-ui, sans-serif;
+  color: #172b3f;
+  background: #f2f5f9;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 52rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+h1 { margin: 0; color: #102c48; font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
+p { overflow-wrap: anywhere; }
+label { display: block; margin-bottom: 1rem; font-weight: 600; }
 button, input, textarea, select { font: inherit; }
-button { padding: .3rem .6rem; }
-[role="alert"] { color: #a12020; }
+button, input, textarea, select { border: 1px solid #76899a; border-radius: .45rem; }
+input, textarea, select { max-width: 100%; padding: .6rem .7rem; color: #172b3f; background: #fff; }
+textarea { min-height: 6rem; resize: vertical; }
+button { padding: .55rem .9rem; color: #fff; background: #17528a; border-color: #17528a; font-weight: 600; cursor: pointer; }
+button:hover:not(:disabled) { background: #103b65; border-color: #103b65; }
+button:disabled, fieldset:disabled button { cursor: not-allowed; color: #45596b; background: #dce4eb; border-color: #bac8d4; }
+input:disabled, textarea:disabled, select:disabled { background: #edf1f5; color: #45596b; }
+:is(button, input, textarea, select):focus-visible { outline: 3px solid #b65b00; outline-offset: 3px; }
+[role="alert"] { padding: .85rem 1rem; border: 1px solid #dfaaa5; border-radius: .5rem; color: #77251e; background: #fff2f0; }
+[role="status"] { color: #40576b; }
+.account-identity { color: #40576b; margin: 0 0 1.25rem; }
+.account-identity strong { color: #172b3f; }
