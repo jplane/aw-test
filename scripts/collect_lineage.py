@@ -476,7 +476,15 @@ class Collector:
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
             check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
-            decisions = server.review_decisions(pr, reviews)
+            dismissal_events = ()
+            if (
+                previous.get("at_gate")
+                and previous["head"] == head
+                and any(r.get("state") == "CHANGES_REQUESTED" for r in reviews)
+                and any(r.get("state") == "DISMISSED" for r in reviews)
+            ):
+                dismissal_events = self.pages(f"/issues/{number}/events")
+            decisions = server.review_decisions(pr, reviews, dismissal_events)
             stage, status, _ = pr_state({**pr, **decisions}, check_state)
             item["at_gate"] = stage in ("approve", "delivery")
             if not item["at_gate"]:

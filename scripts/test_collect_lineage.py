@@ -671,6 +671,31 @@ class CollectorTests(unittest.TestCase):
         self.assertFalse(saved["at_gate"])
         self.assertEqual(saved["validation_at"], collector.now - 30)
 
+        # A dismissed request overlapped the one still blocking this PR.
+        dismissed = {
+            **review,
+            "id": 30,
+            "user": {"type": "User", "id": 3},
+            "state": "DISMISSED",
+            "submitted_at": collect.iso(collector.now - 50),
+        }
+        event = {
+            "event": "review_dismissed",
+            "dismissed_review": {"review_id": 30, "state": "changes_requested"},
+            "created_at": collect.iso(collector.now - 10),
+        }
+        collector.save("pulls", 72, {"at_gate": True, "head": head})
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(
+                collector, "pages", side_effect=[checks, [review, dismissed], [event]]
+            ),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["validation_at"], collector.now - 50)
+
     def test_retargeted_pr_releases_verified_cycle_only_after_confirmed_base_change(
         self,
     ):

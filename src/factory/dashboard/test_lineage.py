@@ -327,13 +327,14 @@ class FlowTests(unittest.TestCase):
         change = {
             "user": {"type": "User", "id": 1},
             "state": "CHANGES_REQUESTED",
-            "submitted_at": "2024-12-31T23:59:10Z",
+            "submitted_at": "2024-12-31T23:59:20Z",
         }
         dismissed = {
             **change,
             "id": 42,
             "user": {"type": "User", "id": 2},
             "state": "DISMISSED",
+            "submitted_at": "2024-12-31T23:59:10Z",
         }
         reviews = [dismissed, change]
         event = {
@@ -345,7 +346,12 @@ class FlowTests(unittest.TestCase):
         github.get.side_effect = lambda path: {
             "data": [event] if path.startswith("/issues/") else reviews
         }
-        self.assertTrue(review_status(github, pr)["changes_requested"])
+        for second, expected in ((15, NOW - 40), (40, NOW - 50)):
+            event["created_at"] = f"2024-12-31T23:59:{second}Z"
+            status = review_status(github, pr)
+            self.assertTrue(status["changes_requested"])
+            self.assertEqual(status["changes_requested_at"], expected)
+        event["created_at"] = "2024-12-31T23:59:40Z"
         for second, expected in ((30, NOW - 20), (50, NOW - 10)):
             reviews[2:] = [
                 {
@@ -357,6 +363,55 @@ class FlowTests(unittest.TestCase):
             status = review_status(github, pr)
             self.assertFalse(status["changes_requested"])
             self.assertEqual(status["review_resumed_at"], expected)
+
+    def test_dismissing_a_superseded_request_does_not_restart_approval_wait(self):
+        snap = fixture()
+        snap["checks"]["9"] = evidence()
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "head": {"sha": "a" * 40, "ref": "topic"},
+            "draft": False,
+        }
+
+        def review(number, user, state, second):
+            return {
+                "id": number,
+                "user": {"type": "User", "id": user},
+                "state": state,
+                "submitted_at": f"2024-12-31T23:59:{second}Z",
+            }
+
+        dismissed = review(1, 1, "DISMISSED", 10)
+        approved = review(2, 1, "APPROVED", 30)
+        dismissal = {
+            "event": "review_dismissed",
+            "dismissed_review": {"review_id": 1, "state": "changes_requested"},
+            "created_at": "2024-12-31T23:59:50Z",
+        }
+        for reviews, expected in (
+            ([dismissed, approved], NOW - 30),
+            ([dismissed, review(3, 1, "CHANGES_REQUESTED", 20), approved], NOW - 30),
+            (
+                [
+                    dismissed,
+                    review(3, 2, "CHANGES_REQUESTED", 20),
+                    approved,
+                    review(4, 2, "APPROVED", 40),
+                ],
+                NOW - 20,
+            ),
+        ):
+            with self.subTest(reviews=reviews):
+                github = Mock()
+                github.get.side_effect = [
+                    {"data": list(reversed(reviews))},
+                    {"data": [dismissal]},
+                ]
+                snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+                item = project(snap, {"cutover": NOW - DAY})["items"][0]
+                self.assertEqual(item["stage"], "approve")
+                self.assertEqual(item["since"], expected)
 
     def test_worker_finished_between_passes_uses_its_own_admission(self):
         snap = fixture()

@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Keep overlapping review waits continuous
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521486755)
+led to two reproducible timing errors. A dismissed request could hide the
+start of an overlapping block, or restart the wait after a newer approval.
+The HUD and collector now use the earlier of dismissal and the reviewer's
+next decision, then combine overlapping requests. [HUD](../src/factory/dashboard/test_lineage.py)
+and [collector](../scripts/test_collect_lineage.py) regressions cover both
+clocks. Approval policy is unchanged. Live verification remains pending.
+
 ## 2026-12-27: Retire stale links when a PR leaves main
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521446513)

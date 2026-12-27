@@ -1118,13 +1118,8 @@ def review_request_time(events, requested, reviews):
     return min(request_times.values())
 
 
-def review_decisions(pr, reviews, events=()):
-    """Apply the same human review decisions to live and collected PRs."""
-    head = _validated_head_sha(pr)
-    latest = {}
-    blockers = set()
-    timing = {}
-    resumptions = []
+def review_timing(reviews, events):
+    """Find the last continuous block across all reviewers, in submission order."""
     # GitHub rewrites the original review in place. Only the event identifies
     # its former state and when the dismissal actually happened.
     dismissals = {}
@@ -1138,6 +1133,53 @@ def review_decisions(pr, reviews, events=()):
                 detail.get("state"),
                 timestamp(event.get("created_at")),
             )
+    # A later decision by the same reviewer supersedes the request even if
+    # GitHub records its dismissal much later.
+    next_decision = {}
+    intervals = []
+    unknown = {"changes_requested_at": None, "review_resumed_at": None}
+    for review in reversed(reviews):
+        user = review["user"]["id"]
+        submitted = timestamp(review.get("submitted_at"))
+        if submitted is None:
+            return unknown
+        state = review["state"].lower()
+        end = next_decision.get(user)
+        if state == "dismissed":
+            state, at = dismissals.get(str(review.get("id")), (None, None))
+            if state == "commented":
+                continue
+            if (
+                state not in ("changes_requested", "approved")
+                or at is None
+                or at < submitted
+            ):
+                return unknown
+            end = min(end, at) if end is not None else at
+        next_decision[user] = submitted
+        if state == "changes_requested":
+            intervals.append((submitted, end))
+
+    if not intervals:
+        return {}
+    # Merge in chronological order. Only a gap starts a new validation wait.
+    start, end = intervals.pop()
+    for since, until in reversed(intervals):
+        if end is None:
+            break
+        if since > end:
+            start = since
+        end = max(end, until) if until is not None else None
+    if end is None:
+        return {"changes_requested_at": start}
+    return {"review_resumed_at": end}
+
+
+def review_decisions(pr, reviews, events=()):
+    """Apply the same human review decisions to live and collected PRs."""
+    head = _validated_head_sha(pr)
+    latest = {}
+    decisions = []
     author = (pr.get("user") or {}).get("id")
     worker = bool(
         re.fullmatch(r"factory/issue-[1-9][0-9]*", pr["head"].get("ref") or "")
@@ -1154,36 +1196,17 @@ def review_decisions(pr, reviews, events=()):
             and review.get("state") in ("CHANGES_REQUESTED", "APPROVED", "DISMISSED")
         ):
             latest[user["id"]] = review
-            if review["state"] == "CHANGES_REQUESTED":
-                if not blockers:
-                    timing["changes_requested_at"] = timestamp(
-                        review.get("submitted_at")
-                    )
-                blockers.add(user["id"])
-            elif review["state"] == "DISMISSED":
-                prior, at = dismissals.get(str(review.get("id")), (None, None))
-                submitted = timestamp(review.get("submitted_at"))
-                if prior == "changes_requested":
-                    resumptions.append(
-                        at if submitted and at and at >= submitted else None
-                    )
-                elif prior not in ("approved", "commented") or user["id"] in blockers:
-                    resumptions.append(None)
-                blockers.discard(user["id"])
-            elif user["id"] in blockers:
-                blockers.remove(user["id"])
-                if not blockers:
-                    resumptions.append(timestamp(review.get("submitted_at")))
-    if resumptions:
-        timing["review_resumed_at"] = max(resumptions) if all(resumptions) else None
+            decisions.append(review)
     # A push does not clear a change request or restore a superseded approval.
     approved = head is not None and any(
         review["state"] == "APPROVED" and review.get("commit_id") == head
         for review in latest.values()
     )
     return {
-        **timing,
-        "changes_requested": bool(blockers),
+        **review_timing(decisions, events),
+        "changes_requested": any(
+            r["state"] == "CHANGES_REQUESTED" for r in latest.values()
+        ),
         "review_required": worker and not approved,
     }
 
