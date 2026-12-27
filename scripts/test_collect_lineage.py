@@ -737,6 +737,51 @@ class CollectorTests(unittest.TestCase):
         self.assertFalse(collect.confirm(merge, [deployed], lambda *_: "ahead"))
         self.assertEqual(merge["parts"]["app"], unchanged)
 
+    def test_later_unchanged_pr_preserves_the_original_delivery_cycle(self):
+        now = 1735689600
+        first = {
+            "issues": [7],
+            "pr": 8,
+            "sha": "a" * 40,
+            "merged": now - 600,
+            "complete": True,
+            "parts": {"app": None},
+        }
+        later = {
+            **first,
+            "pr": 9,
+            "sha": "b" * 40,
+            "merged": now - 200,
+            "parts": {"app": None},
+        }
+        history = {
+            "cutover": now - 8 * collect.DAY,
+            "issues": {"7": {"first": now - 900}},
+            "merges": [first, later],
+        }
+        snapshot = {"generated_at": collect.iso(now)}
+        deployed = {"component": "app", "sha": first["sha"], "at": now - 300}
+        unchanged = {
+            "component": "app",
+            "sha": later["sha"],
+            "at": now - 100,
+            "unchanged": True,
+        }
+        unrelated = {"component": "app", "sha": "c" * 40, "at": now - 50}
+        collect.confirm(first, [deployed], lambda *_: "ahead")
+        self.assertIsNone(project(snapshot, history)["median"])
+        for merge in history["merges"]:
+            collect.confirm(merge, [unrelated, unchanged, deployed], lambda *_: "ahead")
+            collect.confirm(merge, [unrelated], lambda *_: "ahead")
+        result = project(snapshot, history)
+        self.assertEqual(result["pending"], [])
+        self.assertEqual(result["median"], 600)
+        self.assertEqual(len(result["cycles"]), 1)
+        self.assertEqual(result["cycles"][0]["releases"], [deployed])
+        self.assertEqual(result["cycles"][0]["at"], deployed["at"])
+        snapshot["generated_at"] = collect.iso(deployed["at"] + 7 * collect.DAY)
+        self.assertFalse(project(snapshot, history)["cycles"])
+
     def test_reconciliation_replays_verified_rollout_once_with_no_configuration_leak(
         self,
     ):

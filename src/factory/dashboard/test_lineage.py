@@ -476,6 +476,13 @@ class FlowTests(unittest.TestCase):
         result = project(fixture(), history)
         self.assertEqual(result["median"], 600)
         self.assertEqual(result["cycles"][0]["releases"], [parts["dashboard"]])
+        # A valid deployment cannot cover an invalid receipt for another component.
+        for invalid in (None, NOW - 601, NOW + 1):
+            with self.subTest(receipt_at=invalid):
+                parts["app"]["at"] = invalid
+                result = project(fixture(), history)
+                self.assertEqual(result["pending"], [{"issue": 7, "prs": [8]}])
+                self.assertIsNone(result["median"])
 
     def test_startup_failure_is_a_worker_handoff(self):
         history = {

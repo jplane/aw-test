@@ -117,10 +117,17 @@ def deliveries(history, open_links, workers, now):
             grouped[number].append(item)
     pending, completed, merged = {}, [], set()
     for number, merges in grouped.items():
+        # A later no-op must settle its own merge, not move the delivery clock.
         waiting = [
             m["pr"]
             for m in merges
-            if not m.get("complete") or not all(m["parts"].values())
+            if not m.get("complete")
+            or any(
+                not part
+                or type(part.get("at")) not in (int, float)
+                or not m["merged"] <= part["at"] <= now
+                for part in m["parts"].values()
+            )
         ]
         if waiting:
             pending[number] = waiting
@@ -152,7 +159,6 @@ def deliveries(history, open_links, workers, now):
             number in merged
             and start
             and history["cutover"] <= start <= min(m["merged"] for m in merges)
-            and end >= max(m["merged"] for m in merges)
             and now - 7 * DAY < end <= now
         ):
             completed.append(
