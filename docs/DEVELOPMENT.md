@@ -91,6 +91,13 @@ sign in as that user to confirm the first user's projects aren't visible. The
 API docs are at `http://localhost:8000/docs`; `/health/live` and `/health/ready` are public,
 while `/api/v1/me` and `/api/v1/projects` require an API access token in Entra
 mode and are unauthenticated in local mode.
+
+`GET /api/v1/projects` returns pagination links in the RFC 8288 `Link` header
+when the corresponding page exists. `prev` appears when `offset` is greater
+than zero; `next` appears only when another project owned by the caller follows
+the current page. Links are relative to the request path and keep the requested
+`limit`, so clients should follow them against the same API base URL and must not
+calculate offsets themselves. The JSON body shape is unchanged.
 The Compose credentials are for local development only. `docker compose down`
 stops the database and keeps its data.
 
