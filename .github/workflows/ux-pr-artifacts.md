@@ -57,7 +57,9 @@ steps:
     with:
       ref: main
       persist-credentials: false
-      sparse-checkout: .github/aw/ux_artifact_validation.cjs
+      sparse-checkout: |
+        .github/aw/ux_artifact_validation.cjs
+        .github/aw/ux_screenshot_scope.cjs
       sparse-checkout-cone-mode: false
   - name: Download the capture run's evidence
     uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

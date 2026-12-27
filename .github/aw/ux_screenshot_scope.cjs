@@ -34,4 +34,10 @@ function hasCompleteFileList(reportedCount, files) {
     && files.length === reportedCount;
 }
 
-module.exports = { classifyUxScope, hasCompleteFileList };
+function isEligiblePullRequest(pr, repository) {
+  return pr?.state === "open"
+    && pr.base?.ref === "main"
+    && pr.head.repo?.full_name === repository;
+}
+
+module.exports = { classifyUxScope, hasCompleteFileList, isEligiblePullRequest };

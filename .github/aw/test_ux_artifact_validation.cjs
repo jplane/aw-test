@@ -112,6 +112,17 @@ it("does not publish screenshots captured from a superseded PR revision", () => 
   assert.equal(staleHead.context.reason, "capture_revision_is_stale");
 });
 
+it("returns a no-op when the PR closes before screenshot publication", () => {
+  const { root } = makeCapture();
+  const pr = currentPullRequest();
+  pr.state = "closed";
+  const result = validate(root, pr);
+  assert.equal(result.context.status, "noop");
+  assert.equal(result.context.reason, "pull_request_no_longer_eligible");
+  assert.deepEqual(result.context.attachments, []);
+  assert.match(result.report, /pull request is no longer eligible/i);
+});
+
 it("rejects tampered screenshot bytes and mismatched run provenance", () => {
   const tampered = makeCapture();
   fs.appendFileSync(path.join(tampered.root, "projects-preview.png"), Buffer.from([0]));

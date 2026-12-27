@@ -6,7 +6,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { it } = require("node:test");
-const { classifyUxScope, hasCompleteFileList } = require("./ux_screenshot_scope.cjs");
+const {
+  classifyUxScope,
+  hasCompleteFileList,
+  isEligiblePullRequest,
+} = require("./ux_screenshot_scope.cjs");
 
 it("selects frontend, dashboard, and project API changes", () => {
   for (const filename of [
@@ -56,6 +60,21 @@ it("rejects incomplete or oversized changed-file inventories", () => {
   assert.equal(hasCompleteFileList(2, [{ filename: "a" }]), false);
   assert.equal(hasCompleteFileList(3000, []), false);
   assert.equal(hasCompleteFileList(Number.NaN, []), false);
+});
+
+it("only publishes for open same-repository PRs targeting main", () => {
+  const pr = {
+    state: "open",
+    base: { ref: "main" },
+    head: { repo: { full_name: "jplane/aw-test" } },
+  };
+  assert.equal(isEligiblePullRequest(pr, "jplane/aw-test"), true);
+  assert.equal(isEligiblePullRequest({ ...pr, state: "closed" }, "jplane/aw-test"), false);
+  assert.equal(isEligiblePullRequest({ ...pr, base: { ref: "develop" } }, "jplane/aw-test"), false);
+  assert.equal(isEligiblePullRequest({
+    ...pr,
+    head: { repo: { full_name: "someone/fork" } },
+  }, "jplane/aw-test"), false);
 });
 
 it("accepts both paths for every rename in the largest complete inventory", () => {
