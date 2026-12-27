@@ -337,3 +337,20 @@ it('does not announce an old count while loading or after a list failure', async
   expect(await screen.findByRole('alert')).toHaveTextContent('The request failed.');
   expect(screen.queryByText(/projects shown/)).not.toBeInTheDocument();
 });
+
+it('places the new-project form and project list in side-by-side panes', async () => {
+  const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
+  const api = { list: vi.fn().mockResolvedValue([project]), save: vi.fn(), remove: vi.fn() };
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  const list = await screen.findByRole('list', { name: 'Your projects' });
+  const form = screen.getByRole('form', { name: 'New project' });
+  const layout = form.parentElement;
+  expect(layout).toHaveClass(styles.layout);
+  expect(form).toHaveClass(styles.form);
+  expect(list.parentElement).toHaveClass(styles.listPane);
+  expect(list.parentElement?.parentElement).toBe(layout);
+});

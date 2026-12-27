@@ -1,3 +1,8 @@
+.layout { display: grid; gap: 1.5rem; align-items: start; }
+.form, .listPane { min-width: 0; }
+@media (min-width: 48rem) {
+  .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
 .form fieldset, .list li { background: #fff; border: 1px solid #cbd6e0; border-radius: .7rem; padding: 1.25rem; box-shadow: 0 2px 8px #18344f0a; }
 .form fieldset { min-width: 0; margin: 0; }
 .form legend { padding: 0 .4rem; color: #102c48; font-size: 1.15rem; font-weight: 700; }

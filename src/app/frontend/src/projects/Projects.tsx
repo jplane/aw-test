@@ -107,6 +107,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           {!expired && !currentWriteError && <button onClick={() => setRevision((value) => value + 1)}>Retry</button>}
         </p>
       )}
+      <div className={styles.layout}>
       <form className={styles.form} aria-label={editId ? 'Edit project' : 'New project'} onSubmit={save}>
         <fieldset disabled={saving || authBusy || expired}>
           <legend>{editId ? 'Edit project' : 'New project'}</legend>
@@ -125,6 +126,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           }}>Clear form</button>}
         </fieldset>
       </form>
+      <div className={styles.listPane}>
       {loading ? <p role="status">Loading projects...</p> : !loadError && (
         <>
           {loadedFor?.api === api && loadedFor.page === page && loadedFor.revision === revision
@@ -155,6 +157,8 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           )}
         </>
       )}
+      </div>
+      </div>
     </>
   );
 }
