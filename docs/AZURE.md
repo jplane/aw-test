@@ -220,9 +220,12 @@ GitHub filters by original creation time, so collection also scans the
 30-day rerun horizon in bounded slices and refreshes unfinished attempts by
 ID. Only post-cutover attempts enter storage. An unreadable attempt leaves
 the checkpoint unchanged. The join requires the merge commit to be the deployed
-source or its ancestor. Event partitions retain readiness anchors and unresolved
-work; cleanup prunes aged terminal run, audit, closed PR and completed merge records
-in bounded batches after 30 days. Component history is pruned separately
+source or its ancestor. Cleanup retains readiness anchors and prunes up to
+100 old records per partition per pass. Issue-linked runs, closed PRs and
+delivered merges are eligible only after **every** linked issue has been
+closed for 30 days, with no active worker, open PR, incomplete rollout or
+delivery in that window. Unknown issue state preserves the evidence. Audit
+records and unlinked terminal runs age out after 30 days. Component history is pruned separately
 after seven days. A failed pass retains its checkpoint: fix access or input
 errors and rerun. A gap beyond available deployment history requires operator
 review. Do not convert missing evidence into a completion.

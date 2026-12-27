@@ -276,6 +276,8 @@ def project(snapshot, history=None):
                         for c in result["data"]["check_runs"]
                         if c["name"] in REQUIRED
                     ]
+                    if status == "Review requested":
+                        completed.append(pr.get("review_requested_at"))
                     since = max(completed) if all(completed) else None
                 elif stage == "validate":
                     previous = history.get("pulls", {}).get(str(pr["number"]), {})

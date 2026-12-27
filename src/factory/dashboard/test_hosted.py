@@ -156,6 +156,22 @@ class HostedTests(unittest.TestCase):
                 self.assertFalse(response.json()["enabled"])
                 self.assertNotIn("logs", response.json()["sources"])
 
+    def test_snapshot_deadline_is_local_to_its_reader(self):
+        github = hosted.server.GitHub()
+
+        def snapshot(reader):
+            self.assertIsNotNone(reader.deadline)
+            self.assertIsNone(github.deadline)
+            self.assertIs(reader.cache, github.cache)
+            return {}
+
+        with (
+            patch.object(hosted.server, "GitHub", return_value=github),
+            patch.object(hosted.server, "snapshot", side_effect=snapshot),
+            TestClient(self.app(), base_url="http://127.0.0.1:8765") as client,
+        ):
+            self.assertEqual(client.get("/api/snapshot").status_code, 200)
+
     def test_metrics_only_request_passes_fixed_selection_to_observe(self):
         with patch.object(
             hosted.AzureObserve,

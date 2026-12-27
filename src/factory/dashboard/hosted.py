@@ -170,15 +170,14 @@ def create_app(preview_port=None):
         nonlocal cached, expires
         with lock:
             if cached is None or time.monotonic() >= expires:
-                github.deadline = time.monotonic() + 15
-                try:
-                    cached = (
-                        server.snapshot(github, status.lineage())
-                        if status
-                        else server.snapshot(github)
-                    )
-                finally:
-                    github.deadline = None
+                # Share caches, not the snapshot budget, with concurrent Learn reads.
+                reader = copy.copy(github)
+                reader.deadline = time.monotonic() + 15
+                cached = (
+                    server.snapshot(reader, status.lineage())
+                    if status
+                    else server.snapshot(reader)
+                )
                 expires = time.monotonic() + 60
             value = copy.deepcopy(cached)
             workflows = value.get("workflows", {}).get("data")

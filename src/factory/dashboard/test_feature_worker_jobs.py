@@ -931,10 +931,32 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertTrue(result["incomplete"])
         self.assertEqual(len(result["runs"]), 1)
 
+    def test_snapshot_deadline_bounds_metadata_and_artifact_reads(self):
+        github = dashboard.GitHub()
+        github.deadline = 15
+        for deadline, timeout in ((None, 3), (20, 3), (13, 1)):
+            with (
+                self.subTest(deadline=deadline),
+                patch.object(dashboard.time, "monotonic", return_value=12),
+                patch.object(dashboard, "build_opener") as build,
+            ):
+                opener = build.return_value
+                github.opener = opener
+                opener.open.side_effect = TimeoutError()
+                github.get("/actions/runs/1/artifacts", deadline=deadline)
+                github.download_artifact(
+                    "https://api.github.com/artifact", deadline=deadline
+                )
+                self.assertEqual(
+                    [call.kwargs["timeout"] for call in opener.open.call_args_list],
+                    [timeout, timeout],
+                )
+
     def test_artifact_redirect_uses_remaining_budget_without_forwarding_credentials(
         self,
     ):
         github = dashboard.GitHub("not-a-real-token")
+        github.deadline = 8
         clock = [0]
         first = MagicMock()
         second = MagicMock()
@@ -957,7 +979,7 @@ class WorkerJobsTests(unittest.TestCase):
             patch.object(dashboard, "build_opener", side_effect=[first, second]),
         ):
             result = github.download_artifact(
-                "https://api.github.com/artifact", deadline=8
+                "https://api.github.com/artifact", deadline=20
             )
         self.assertEqual(result["data"], b"archive")
         self.assertEqual(first.open.call_args.kwargs["timeout"], 8)

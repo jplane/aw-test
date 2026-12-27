@@ -31,9 +31,13 @@ class Table:
         assert kwargs["etag"] == "test"
         self.rows[entity["PartitionKey"], entity["RowKey"]] = entity
 
+    def delete_entity(self, partition, key, **kwargs):
+        assert kwargs["etag"] == "test"
+        del self.rows[partition, key]
+
     def query_entities(self, *, parameters, **kwargs):
         return [
-            r
+            Entity(r)
             for (p, _), r in self.rows.items()
             if p == parameters["part"]
             and r.get("ingested", 0) < parameters.get("before", float("inf"))
@@ -56,6 +60,111 @@ def runs_in_range(path, runs):
 
 
 class CollectorTests(unittest.TestCase):
+    def test_retention_preserves_unresolved_issue_evidence_only(self):
+        now = 1735689600
+        old = now - 45 * collect.DAY
+        tables = {
+            name: Table()
+            for name in (
+                "factorylineage",
+                "deploymentsapp",
+                "deploymentsdashboard",
+                "deploymentsrelay",
+            )
+        }
+        table = tables["factorylineage"]
+        service = Mock()
+        service.get_table_client.side_effect = tables.__getitem__
+        github = Mock()
+        github.get.side_effect = lambda path, **kwargs: {
+            "data": {"workflow_runs": []} if path.startswith("/actions/runs?") else [],
+            "truncated": False,
+        }
+        with patch.object(collect.time, "time", return_value=old):
+            seed = collect.Collector(service, github)
+        for number in (1, 2, 3, 4, 5):
+            seed.save(
+                "issues",
+                number,
+                {
+                    "first": old,
+                    "ready": old,
+                    "closed": old + 100 if number in (3, 4, 5) else None,
+                },
+            )
+        for number in (1, 2, 3):
+            seed.save(
+                "runs",
+                f"{number}:1",
+                {
+                    "id": number,
+                    "attempt": 1,
+                    "issue": number,
+                    "at": old,
+                    "state": "blocked" if number == 1 else "unresolved",
+                    "end": old + 50,
+                },
+            )
+            seed.save(
+                "pulls",
+                number,
+                {
+                    "pr": number,
+                    "issues": [number],
+                    "open": False,
+                    "closed": old + 75,
+                },
+            )
+        for number in (3, 4, 5):
+            seed.save(
+                "merges",
+                number,
+                {
+                    "pr": number,
+                    "issues": [number],
+                    "merged": old + 100,
+                    "complete": True,
+                    "parts": {"app": {"at": old + 200}},
+                },
+            )
+        seed.save(
+            "merges",
+            6,
+            {
+                "pr": 6,
+                "issues": [4],
+                "merged": old + 300,
+                "complete": True,
+                "parts": {"dashboard": None},
+            },
+        )
+        seed.save("pulls", 7, {"pr": 7, "issues": [5], "open": True})
+        table.rows["control", "current"]["checked"] = now - 60
+        with patch.object(collect.time, "time", return_value=now):
+            collect.Collector(service, github).reconcile()
+        history = collect.read_lineage(table)
+        self.assertEqual({m["pr"] for m in history["merges"]}, {4, 5, 6})
+        self.assertEqual(set(history["pulls"]), {"1", "2", "7"})
+        self.assertEqual({r["id"] for r in history["runs"]}, {1, 2})
+        snap = {
+            "generated_at": collect.iso(now),
+            "issues": {
+                "data": [
+                    {
+                        "number": n,
+                        "title": "Worker",
+                        "labels": [{"name": "factory:ready"}],
+                    }
+                    for n in (1, 2)
+                ]
+            },
+        }
+        items = project(snap, history)["items"]
+        self.assertEqual(
+            [(i["status"], i["since"]) for i in items],
+            [("Needs input", old + 75), ("Check worker result", old + 75)],
+        )
+
     def test_replay_catches_outage_retries_and_unfinished_attempts(self):
         now = 1735689600
         day = collect.DAY

@@ -73,8 +73,13 @@ class GitHub:
         self.usage_cache = {}
         self.deadline = None
 
+    def _read_deadline(self, deadline):
+        if deadline is None:
+            return self.deadline
+        return deadline if self.deadline is None else min(deadline, self.deadline)
+
     def get(self, path, *, deadline=None):
-        deadline = deadline or self.deadline
+        deadline = self._read_deadline(deadline)
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "factory-dashboard",
@@ -127,6 +132,7 @@ class GitHub:
             }
 
     def download_artifact(self, archive_url, *, deadline=None):
+        deadline = self._read_deadline(deadline)
         if not isinstance(archive_url, str):
             return {"data": None, "error": "Artifact URL unavailable."}
         try:
@@ -1052,6 +1058,34 @@ def pages(github, path, key=None):
     return result
 
 
+def review_request_time(github, number, requested):
+    """Find the earliest still-outstanding request, not an earlier review round."""
+    if not requested or any(not positive(target) for _, target in requested):
+        return None
+    events = pages(github, f"/issues/{number}/events?per_page=100")
+    if events.get("error") or events.get("truncated") or not events.get("data"):
+        return None
+    latest = {}
+    for event in events["data"]:
+        if event.get("event") not in ("review_requested", "review_request_removed"):
+            continue
+        for field in ("requested_reviewer", "requested_team"):
+            target = (field, (event.get(field) or {}).get("id"))
+            if target not in requested:
+                continue
+            at = timestamp(event.get("created_at"))
+            if at is None:
+                return None
+            order = (at, event.get("id") or 0)
+            if target not in latest or order > latest[target][0]:
+                latest[target] = (order, event["event"])
+    if latest.keys() != requested or any(
+        kind != "review_requested" for _, kind in latest.values()
+    ):
+        return None
+    return min(order[0] for order, _ in latest.values())
+
+
 def review_status(github, pr):
     number = pr["number"]
     data = pages(github, f"/pulls/{number}/reviews?per_page=100")
@@ -1074,17 +1108,20 @@ def review_status(github, pr):
             and review.get("state") in ("CHANGES_REQUESTED", "APPROVED", "DISMISSED")
         ):
             latest[user["id"]] = review["state"]
+    requested = {
+        ("requested_reviewer", user.get("id"))
+        for user in pr.get("requested_reviewers") or []
+        if user.get("type") == "User"
+    }
+    requested.update(
+        ("requested_team", team.get("id")) for team in pr.get("requested_teams") or []
+    )
     return {
         "review_unknown": data.get("data") is None or bool(data.get("truncated")),
         "changes_requested": "CHANGES_REQUESTED" in latest.values(),
-        "review_required": bool(
-            (worker and "APPROVED" not in latest.values())
-            or pr.get("requested_teams")
-            or any(
-                user.get("type") == "User"
-                for user in pr.get("requested_reviewers") or []
-            )
-        ),
+        "review_required": bool(requested)
+        or (worker and "APPROVED" not in latest.values()),
+        "review_requested_at": review_request_time(github, number, requested),
     }
 
 

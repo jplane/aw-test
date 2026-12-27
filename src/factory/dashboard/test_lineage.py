@@ -72,6 +72,62 @@ class FlowTests(unittest.TestCase):
         reviews.append({**current, "state": "CHANGES_REQUESTED"})
         self.assertTrue(review_status(github, pr)["changes_requested"])
 
+    def test_late_review_request_starts_approval_wait_after_checks(self):
+        snap = fixture()
+        checks = evidence()
+        gate = next(
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+        )
+        gate.update(review_outcome="accepted", conclusion="success")
+        snap["checks"]["9"] = checks
+        history = {"cutover": NOW - DAY}
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "draft": False,
+            "head": {"sha": "a" * 40, "ref": "topic"},
+        }
+        snap["pulls"]["data"] = [pr]
+        self.assertEqual(project(snap, history)["pending"], [{"issue": 7, "prs": [9]}])
+        for key, target in (
+            ("requested_reviewer", {"id": 3, "type": "User"}),
+            ("requested_team", {"id": 3}),
+        ):
+            with self.subTest(key=key):
+                requested = {**pr, key + "s": [target]}
+                events = [
+                    {
+                        "event": "review_requested",
+                        key: target,
+                        "created_at": "2024-12-31T23:58:00Z",
+                    },
+                    {
+                        "event": "review_requested",
+                        key: target,
+                        "created_at": "2024-12-31T23:59:50Z",
+                    },
+                    {
+                        "event": "review_requested",
+                        key: {"id": 4},
+                        "created_at": "2024-12-31T23:59:59Z",
+                    },
+                ]
+                for source, expected in (
+                    ({"data": events}, NOW - 10),
+                    ({"data": events[:1]}, NOW - 60),
+                    ({"data": events, "truncated": True}, None),
+                    ({"data": None, "error": "unavailable"}, None),
+                    ({"data": []}, None),
+                ):
+                    github = Mock()
+                    github.get.side_effect = lambda path: (
+                        source if path.startswith("/issues/9/events?") else {"data": []}
+                    )
+                    snap["pulls"]["data"] = [{**pr, **review_status(github, requested)}]
+                    item = project(snap, history)["items"][0]
+                    self.assertEqual(item["stage"], "approve")
+                    self.assertEqual(item["since"], expected)
+
     def test_completed_attempt_cannot_keep_issue_in_build_after_refresh(self):
         snap = fixture()
         snap["runs"] = {

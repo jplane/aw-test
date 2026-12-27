@@ -29,8 +29,10 @@ publication links. **Activity** opens relay, worker and workflow status.
 
 **Age** groups the same issues by elapsed time in their current stage:
 under 30 minutes, 30 minutes to 2 hours, 2 to 24 hours, or at least one day.
-Select a tile to return to Focus. Issues with no reliable start are listed
-separately. A blank duration is not a zero-duration stage.
+Select a tile to return to Focus. For requested human or team reviews,
+the wait starts when both the required checks have cleared and a current
+request is outstanding. Missing or incomplete request history leaves the
+age unknown. Issues with no reliable start are listed separately.
 
 ![Age matrix](../../../docs/images/factory-dashboard-age.png)
 

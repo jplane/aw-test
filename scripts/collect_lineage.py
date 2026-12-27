@@ -508,9 +508,11 @@ class Collector:
                 raise ValueError("Missing release comparison")
             return result["data"]["status"]
 
-        for merge in read_lineage(self.table, collecting=True)["merges"]:
+        history = read_lineage(self.table, collecting=True)
+        for merge in history["merges"]:
             confirm(merge, releases, compare)
             self.save("merges", merge["pr"], merge)
+        self.prune(history)
         self.state.update(
             checked=self.now,
             writing=False,
@@ -522,24 +524,49 @@ class Collector:
             etag=self.state.metadata["etag"],
             match_condition=MatchConditions.IfNotModified,
         )
-        for part in ("runs", "audit", "pulls", "merges"):
-            for index, row in enumerate(
-                self.table.query_entities(
-                    query_filter="PartitionKey eq @part and ingested lt @before",
-                    parameters={"part": part, "before": self.now - 30 * DAY},
-                    results_per_page=50,
-                )
+
+    def prune(self, history):
+        before = self.now - 30 * DAY
+        # A closed issue can still have another PR, worker or component in flight.
+        # Only release its dependencies once the entire issue has aged out.
+        resolved = {
+            int(number)
+            for number, issue in history["issues"].items()
+            if issue.get("closed") and issue["closed"] < before
+        }
+        for run in history["runs"]:
+            if run["state"] in ACTIVE:
+                resolved.discard(run.get("issue"))
+        for pull in history["pulls"].values():
+            if pull["open"]:
+                resolved.difference_update(pull["issues"])
+        for merge in history["merges"]:
+            if not merge["complete"] or any(
+                not part or part["at"] >= before for part in merge["parts"].values()
             ):
-                if index >= 100:
-                    break
+                resolved.difference_update(merge["issues"])
+
+        for part in ("runs", "audit", "pulls", "merges"):
+            deleted = 0
+            for row in self.table.query_entities(
+                query_filter="PartitionKey eq @part and ingested lt @before",
+                parameters={"part": part, "before": before},
+                results_per_page=50,
+            ):
                 item = json.loads(row["payload"])
-                if (
-                    part == "runs"
-                    and item["state"] in ACTIVE
-                    or part == "merges"
-                    and (not item["complete"] or not all(item["parts"].values()))
-                    or part == "pulls"
-                    and item["open"]
+                if part == "runs" and (
+                    item["state"] in ACTIVE
+                    or (item.get("issue") and item["issue"] not in resolved)
+                ):
+                    continue
+                if part in ("pulls", "merges") and not resolved.issuperset(
+                    item["issues"]
+                ):
+                    continue
+                if part == "pulls" and item["open"]:
+                    continue
+                if part == "merges" and (
+                    not item["complete"] or not all(item["parts"].values())
                 ):
                     continue
                 self.table.delete_entity(
@@ -548,6 +575,9 @@ class Collector:
                     etag=row.metadata["etag"],
                     match_condition=MatchConditions.IfNotModified,
                 )
+                deleted += 1
+                if deleted == 100:
+                    break
 
 
 if __name__ == "__main__":

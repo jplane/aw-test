@@ -7,6 +7,18 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Keep issue evidence through resolution
+
+[Retention review](https://github.com/jplane/aw-test/pull/117#discussion_r5064141780)
+showed that pruning individual records could erase handoffs and earlier
+deliveries while an issue was still open. The collector now checks all
+linked issues before deleting those records. [Approval timing](https://github.com/jplane/aw-test/pull/117#discussion_r5064141800)
+uses current review requests rather than counting time spent waiting to merge.
+[Nested GitHub reads](https://github.com/jplane/aw-test/pull/117#discussion_r5064141813)
+share the snapshot deadline without shortening independent Learn reads.
+The [retention test](../scripts/test_collect_lineage.py) uses an isolated
+Table double. Live cleanup remains unverified pending rollout approval.
+
 ## 2026-12-26: Keep rework and retries in the delivery record
 
 [Review of #117](https://github.com/jplane/aw-test/pull/117#discussion_r5064082025)
