@@ -13,7 +13,7 @@ h1 { margin: 0; color: #102c48; font-size: clamp(1.75rem, 5vw, 2.5rem); line-hei
 p { overflow-wrap: anywhere; }
 label { display: block; margin-bottom: 1rem; font-weight: 600; }
 button, input, textarea, select { font: inherit; }
-button, input, textarea, select { border: 1px solid #8799aa; border-radius: .45rem; }
+button, input, textarea, select { border: 1px solid #76899a; border-radius: .45rem; }
 input, textarea, select { max-width: 100%; padding: .6rem .7rem; color: #172b3f; background: #fff; }
 textarea { min-height: 6rem; resize: vertical; }
 button { padding: .55rem .9rem; color: #fff; background: #17528a; border-color: #17528a; font-weight: 600; cursor: pointer; }
