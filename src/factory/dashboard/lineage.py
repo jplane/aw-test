@@ -109,16 +109,25 @@ def pr_state(pr, result):
     return "delivery", "Awaiting merge", None
 
 
-def deliveries(history, open_links, now):
+def deliveries(history, open_links, workers, now):
     """One completion per issue, after the last required PR and component."""
     grouped = defaultdict(list)
     for item in history.get("merges", []):
         for number in item["issues"]:
             grouped[number].append(item)
-    pending, completed = {}, []
+    pending, completed, merged = {}, [], set()
     for number, merges in grouped.items():
         if number in open_links:
             continue
+        info = history.get("issues", {}).get(str(number), {})
+        # An earlier rollout may still be pending when a new work interval starts.
+        reentry = max(
+            info.get("reopened") or 0,
+            info.get("ready") or 0,
+            workers.get(number, {}).get("at", 0),
+        )
+        if reentry <= max(m["merged"] for m in merges):
+            merged.add(number)
         parts = [part for merge in merges for part in merge["parts"].values()]
         if not parts and all(m.get("complete") for m in merges):
             continue
@@ -126,9 +135,10 @@ def deliveries(history, open_links, now):
             pending[number] = [m["pr"] for m in merges]
             continue
         end = max(p["at"] for p in parts)
-        start = history.get("issues", {}).get(str(number), {}).get("first")
+        start = info.get("first")
         if (
-            start
+            number in merged
+            and start
             and history["cutover"] <= start <= min(m["merged"] for m in merges)
             and now - 7 * DAY < end <= now
         ):
@@ -142,7 +152,7 @@ def deliveries(history, open_links, now):
                     "releases": parts,
                 }
             )
-    return pending, sorted(completed, key=lambda row: row["at"], reverse=True)
+    return pending, sorted(completed, key=lambda row: row["at"], reverse=True), merged
 
 
 def usage_window(history, now):
@@ -194,20 +204,17 @@ def project(snapshot, history=None):
     checks = snapshot.get("checks", {})
     links = defaultdict(list)
     alerts = []
-    for pr in data("pulls"):
-        for number in pr["issue_numbers"]:
-            links[number].append(pr)
-        if not pr["issue_numbers"]:
-            alerts.append({"pr": pr["number"], "action": "Link issue"})
     partial = any(
         (snapshot.get(key) or {}).get(flag)
         for key in ("issues", "pulls")
         for flag in ("error", "truncated")
     )
-    pending, cycles = deliveries(history, links, now)
-    if partial or history.get("partial"):
-        cycles = []
-    partial |= any(not pr["issue_numbers"] for pr in data("pulls"))
+    for pr in data("pulls"):
+        for number in pr["issue_numbers"]:
+            links[number].append(pr)
+        if not pr["issue_numbers"]:
+            partial = True
+            alerts.append({"pr": pr["number"], "action": "Link issue"})
     workers = {}
     live = {r["id"]: r for r in (data("runs") or {}).get("workflow_runs", [])}
     for run in sorted(
@@ -225,6 +232,9 @@ def project(snapshot, history=None):
             continue
         if run.get("issue"):
             workers[run["issue"]] = run
+    pending, cycles, merged = deliveries(history, links, workers, now)
+    if partial or history.get("partial"):
+        cycles = []
     rows = []
     for issue in data("issues"):
         if issue.get("pull_request"):
@@ -285,11 +295,7 @@ def project(snapshot, history=None):
             if stage == "delivery":
                 pending[number] = details["prs"]
                 continue
-        elif number in pending or any(
-            number in m["issues"]
-            and m["merged"] >= max(info.get("reopened") or 0, info.get("ready") or 0)
-            for m in history.get("merges", [])
-        ):
+        elif number in merged:
             continue
         elif (
             worker

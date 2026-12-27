@@ -43,7 +43,8 @@ let snapshot,
   interval;
 let windowSize = "15m",
   healthData = {},
-  healthVersion = 0;
+  healthVersion = 0,
+  learnVersion = 0;
 let view, stage, selected, page, filter;
 const phases = new Map();
 
@@ -917,22 +918,20 @@ async function loadHealth() {
     }),
   );
 }
+async function loadLearn() {
+  const version = ++learnVersion;
+  const result = await read("/api/learn").catch(() => ({ incomplete: true }));
+  if (version !== learnVersion) return;
+  findings = result;
+  render();
+}
 async function refresh() {
   if (busy) return;
   busy = true;
   $("refresh").disabled = true;
   $("refresh").textContent = "Refreshing…";
   loadHealth();
-  read("/api/learn")
-    .then(
-      (value) => {
-        findings = value;
-      },
-      () => {
-        findings = { incomplete: true };
-      },
-    )
-    .then(render);
+  loadLearn();
   try {
     const data = await read("/api/snapshot");
     if (data.flow?.schema !== 1) throw new Error("No flow");

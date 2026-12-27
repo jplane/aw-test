@@ -195,6 +195,37 @@ test("Learn decisions and workflow alerts are actionable without duplicating a w
   assert.equal(ui.elements.dialog.textContent.split("Run 11").length, 2);
 });
 
+test("an earlier Learn success or failure cannot replace newer findings and attention", async () => {
+  for (const fail of [false, true]) {
+    const data = fixture();
+    const findings = (title) => ({
+      ok: true,
+      json: async () => ({ issues: [{ number: 41, title, state: "open", labels: [] }] }),
+    });
+    const pending = Promise.withResolvers();
+    const ui = await setup(data, {
+      initialFetch: async (url) =>
+        url === "/api/learn"
+          ? pending.promise
+          : { ok: true, json: async () => (url === "/api/snapshot" ? data : evidence(url)) },
+    });
+    ui.setFetch(async (url) =>
+      url === "/api/learn"
+        ? findings("Current finding")
+        : { ok: true, json: async () => (url === "/api/snapshot" ? data : evidence(url)) },
+    );
+    await ui.elements.refresh.click();
+    await tick();
+    assert.match(text(ui), /Current finding/);
+    if (fail) pending.reject(new Error("Late failure"));
+    else pending.resolve(findings("Old finding"));
+    await tick();
+    assert.match(text(ui), /Current finding/);
+    ui.control("attention").click();
+    assert.match(ui.elements.dialog.textContent, /Current finding/);
+  }
+});
+
 test("zero, missing and independently failed health samples stay distinct", async () => {
   const data = fixture();
   const ui = await setup(data, {

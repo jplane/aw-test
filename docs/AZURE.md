@@ -214,9 +214,14 @@ gate. Do not activate the collector as a side effect of a foundation update.
 **Data and recovery.** The collector uses repository read permissions and
 Azure OIDC, not the worker's credentials. It reconciles changed issue events
 with an overlap, GitHub closing links, worker receipts, attempts and immutable
-deployment history. The join requires the merge commit to be the deployed
+deployment history. Run collection replays from the previous checkpoint with
+overlap, covering at least the current 24-hour reporting window since cutover.
+GitHub filters by original creation time, so collection also scans the
+30-day rerun horizon in bounded slices and refreshes unfinished attempts by
+ID. Only post-cutover attempts enter storage. An unreadable attempt leaves
+the checkpoint unchanged. The join requires the merge commit to be the deployed
 source or its ancestor. Event partitions retain readiness anchors and unresolved
-work; cleanup prunes aged run, audit, closed PR and completed merge records
+work; cleanup prunes aged terminal run, audit, closed PR and completed merge records
 in bounded batches after 30 days. Component history is pruned separately
 after seven days. A failed pass retains its checkpoint: fix access or input
 errors and rerun. A gap beyond available deployment history requires operator

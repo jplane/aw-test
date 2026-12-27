@@ -49,7 +49,10 @@ one minute; automatic refresh starts off.
   at the first `factory:ready` event, including delays, retries and relabels.
   It ends when all required changes have reached their first verified
   component deployments. The seven-day window is by completion. No backfill:
-  pre-cutover starts, unknown links and non-deployable work are excluded.
+  pre-cutover starts and non-deployable work are excluded. Reopened or
+  requeued work returns to the board even if an earlier release is pending.
+  Its cycle stays open through rework. An unlinked open PR hides the median
+  until issue links are known.
 - **Deployments:** verified changed components in 24 hours. Counts exclude
   publication alone, no-ops, rollbacks, skipped and failed deployments.
 - **Service health:** select 15m, 1h or 24h. Application shows requests/s,

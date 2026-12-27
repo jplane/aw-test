@@ -225,6 +225,75 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["by_workflow"][0]["input_tokens"], 50)
         self.assertTrue(result["incomplete"])
 
+    def test_reopened_work_stays_active_until_the_new_merge_is_delivered(self):
+        snap = fixture()
+        first = {
+            "issues": [7],
+            "pr": 8,
+            "merged": NOW - 600,
+            "complete": True,
+            "parts": {"app": None},
+        }
+        info = {"first": NOW - 900, "ready": NOW - 900, "reopened": NOW - 400}
+        history = {"cutover": NOW - 8 * DAY, "issues": {"7": info}, "merges": [first]}
+        waiting = project(snap, history)
+        self.assertEqual(waiting["pending"], [{"issue": 7, "prs": [8]}])
+        self.assertEqual(waiting["items"][0]["stage"], "triage")
+        self.assertEqual(waiting["items"][0]["since"], NOW - 400)
+
+        snap["admitted"] = [
+            {
+                "issue": 7,
+                "id": 42,
+                "attempt": 1,
+                "at": NOW - 350,
+                "state": "in_progress",
+            }
+        ]
+        self.assertEqual(project(snap, history)["items"][0]["stage"], "build")
+        first["parts"]["app"] = {"at": NOW - 300}
+        for reentry in ({"reopened": NOW - 400}, {"ready": NOW - 400}, {}):
+            with self.subTest(reentry=reentry):
+                history["issues"]["7"] = {"first": NOW - 900, **reentry}
+                active = project(snap, history)
+                self.assertEqual(active["items"][0]["stage"], "build")
+                self.assertFalse(active["cycles"])
+                self.assertIsNone(active["median"])
+
+        snap["admitted"] = []
+        history["issues"]["7"] = info
+        self.assertFalse(project(snap, history)["cycles"])
+        history["merges"].append(
+            {**first, "pr": 9, "merged": NOW - 200, "parts": {"app": {"at": NOW - 50}}}
+        )
+        delivered = project(snap, history)
+        self.assertFalse(delivered["items"])
+        self.assertEqual(delivered["median"], 850)
+        self.assertEqual(delivered["cycles"][0]["prs"], [8, 9])
+
+    def test_unlinked_open_pr_suppresses_cycles_until_linkage_is_known(self):
+        snap = fixture()
+        snap["pulls"]["data"] = [{"number": 9, "issue_numbers": []}]
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"7": {"first": NOW - 900}},
+            "merges": [
+                {
+                    "issues": [7],
+                    "pr": 8,
+                    "merged": NOW - 600,
+                    "complete": True,
+                    "parts": {"app": {"at": NOW - 300}},
+                }
+            ],
+        }
+        result = project(snap, history)
+        self.assertTrue(result["cycle_partial"])
+        self.assertFalse(result["cycles"])
+        self.assertIsNone(result["median"])
+        snap["pulls"]["data"][0]["issue_numbers"] = [10]
+        self.assertEqual(project(snap, history)["median"], 600)
+
     def test_admission_is_attempt_bound_and_unambiguous(self):
         github = Mock()
         buf = io.BytesIO()

@@ -1,6 +1,7 @@
 import json
 import unittest
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qs
 
 import collect_lineage as collect
 from azure.core.exceptions import ResourceNotFoundError
@@ -48,7 +49,156 @@ def labeled(at, kind="labeled"):
     }
 
 
+def runs_in_range(path, runs):
+    bounds = parse_qs(path.split("?")[1])["created"][0].split("..")
+    start, end = map(collect.timestamp, bounds)
+    return [r for r in runs if start <= collect.timestamp(r["created_at"]) <= end]
+
+
 class CollectorTests(unittest.TestCase):
+    def test_replay_catches_outage_retries_and_unfinished_attempts(self):
+        now = 1735689600
+        day = collect.DAY
+        table = Table()
+        table.create_entity(
+            {
+                "PartitionKey": "control",
+                "RowKey": "current",
+                "checked": now - 3 * day,
+                "cutover": now - 45 * day,
+                "partial": False,
+            }
+        )
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        with patch.object(collect.time, "time", return_value=now):
+            collector = collect.Collector(service, github)
+
+        def run(number, created, started, attempt=1):
+            return {
+                "id": number,
+                "run_attempt": attempt,
+                "workflow_id": 11,
+                "path": ".github/workflows/factory-learn.lock.yml",
+                "repository": {"full_name": collect.REPO},
+                "head_repository": {"full_name": collect.REPO},
+                "head_branch": "main",
+                "created_at": collect.iso(created),
+                "run_started_at": collect.iso(started),
+                "status": "completed",
+                "conclusion": "success",
+                "updated_at": collect.iso(started + 60),
+            }
+
+        original = now - 8 * day
+        old = now - 40 * day
+        for number, at, state in [
+            (1, original, "in_progress"),
+            (2, original, "failure"),
+            (3, old, "waiting"),
+        ]:
+            collector.save(
+                "runs",
+                f"{number}:1",
+                {"id": number, "attempt": 1, "at": at, "state": state},
+            )
+        latest = [
+            run(1, original, now - 90, 2),
+            run(2, original, now - 80, 3),
+            run(4, now - 2 * day, now - 2 * day),
+        ]
+        attempts = {
+            "/actions/runs/1/attempts/1": run(1, original, original),
+            "/actions/runs/2/attempts/2": run(2, original, now - day, 2),
+            "/actions/runs/3/attempts/1": run(3, old, old),
+        }
+
+        def get(path, **kwargs):
+            if path.startswith("/actions/runs?"):
+                data = {"workflow_runs": runs_in_range(path, latest)}
+            elif path.startswith("/actions/runs/"):
+                data = attempts[path]
+            else:
+                data = []
+            return {"data": data, "truncated": False}
+
+        github.get.side_effect = get
+        with patch.object(
+            collect.server, "gh_aw_usage", return_value={"runs": []}
+        ) as usage:
+            collector.reconcile()
+        rows = collect.read_lineage(table)["runs"]
+        self.assertEqual(
+            {(r["id"], r["attempt"]) for r in rows},
+            {(1, 1), (1, 2), (2, 1), (2, 2), (2, 3), (3, 1), (4, 1)},
+        )
+        self.assertFalse(any(r["state"] in ("in_progress", "waiting") for r in rows))
+        self.assertEqual(
+            [call.args[2]["workflow_runs"][0]["id"] for call in usage.call_args_list],
+            [4],
+        )
+        self.assertEqual(usage.call_args.kwargs["cutoff"], collector.start)
+
+    def test_failed_attempt_refresh_does_not_advance_checkpoint(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        github.get.side_effect = lambda path, **kwargs: {
+            "data": {"workflow_runs": []}
+            if path.startswith("/actions/runs?")
+            else None,
+            "truncated": False,
+        }
+        collector = collect.Collector(service, github)
+        collector.save(
+            "runs",
+            "12:1",
+            {"id": 12, "attempt": 1, "at": collector.start, "state": "in_progress"},
+        )
+        with self.assertRaisesRegex(ValueError, "retain checkpoint"):
+            collector.reconcile()
+        self.assertEqual(table.get_entity("control", "current")["checked"], 0)
+        self.assertTrue(collect.read_lineage(table)["partial"])
+
+    def test_retry_after_cutover_never_imports_the_original_run_or_its_usage(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        original = {
+            "id": 7,
+            "run_attempt": 1,
+            "workflow_id": 12,
+            "path": ".github/workflows/factory-learn.lock.yml",
+            "repository": {"full_name": collect.REPO},
+            "head_repository": {"full_name": collect.REPO},
+            "head_branch": "main",
+            "created_at": collect.iso(collector.start - 2 * collect.DAY),
+            "status": "completed",
+            "conclusion": "success",
+        }
+        retry = {
+            **original,
+            "run_attempt": 2,
+            "run_started_at": collect.iso(collector.start),
+        }
+        github.get.return_value = {"data": original}
+        with (
+            patch.object(
+                collector,
+                "pages",
+                side_effect=lambda path, key: runs_in_range(path, [retry]),
+            ),
+            patch.object(collect.server, "gh_aw_usage") as usage,
+        ):
+            rows = list(collector.runs([]))
+        self.assertEqual([(r["id"], r["attempt"]) for r in rows], [(7, 2)])
+        self.assertNotIn("usage", rows[0])
+        usage.assert_not_called()
+
     def test_interrupted_collection_never_returns_a_half_written_cycle(self):
         table = Table()
         service = Mock()

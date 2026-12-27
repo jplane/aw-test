@@ -605,11 +605,11 @@ def _parse_usage_archive(archive):
     return totals
 
 
-def gh_aw_usage(github, workflows, runs):
+def gh_aw_usage(github, workflows, runs, *, cutoff=None):
     result = {
         "available": False,
         "incomplete": True,
-        "window": "24h",
+        "window": "24h" if cutoff is None else "since_cutover",
         "aic": None,
         "input_tokens": None,
         "output_tokens": None,
@@ -659,7 +659,8 @@ def gh_aw_usage(github, workflows, runs):
         runs_data.get("workflow_runs", []) if isinstance(runs_data, dict) else []
     )
     now_time = datetime.now(UTC)
-    cutoff = now_time.timestamp() - 24 * 60 * 60
+    if cutoff is None:
+        cutoff = now_time.timestamp() - 24 * 60 * 60
     eligible = []
     ambiguous_runs = False
 
@@ -890,7 +891,7 @@ def gh_aw_usage(github, workflows, runs):
     elif eligible_count == 0 and workflow_incomplete:
         result["error"] = "GH-AW workflow mapping is incomplete."
     elif eligible_count == 0:
-        result["error"] = "No GH-AW runs were observed in the 24-hour window."
+        result["error"] = "No GH-AW runs were observed in the selected window."
     elif found_count == 0:
         result["error"] = "Usage artifacts were unavailable for observed GH-AW runs."
     return result

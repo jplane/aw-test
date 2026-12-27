@@ -19,6 +19,7 @@ import server
 from build_release import COMMON_INPUTS, INPUTS
 from cloud_status import COMPONENTS, read_lineage, receipt
 from lineage import (
+    ACTIVE,
     DAY,
     REPO,
     WORKER,
@@ -193,7 +194,7 @@ class Collector:
                 return
         raise ValueError("GitHub pagination budget exceeded")
 
-    def run_record(self, run):
+    def run_record(self, run, *, latest=True):
         number = run["id"]
         attempt = run["run_attempt"]
         record = {
@@ -207,9 +208,15 @@ class Collector:
             "path": run["path"],
             "name": Path(run["path"]).name.removesuffix(".lock.yml"),
         }
-        if attempt == 1:
+        # These two artifacts are scoped to a run, not an attempt. After a
+        # retry only the explicitly numbered admission can still be attributed.
+        unambiguous = latest and attempt == 1
+        if unambiguous:
             usage = server.gh_aw_usage(
-                self.github, {"workflows": [workflow]}, {"workflow_runs": [run]}
+                self.github,
+                {"workflows": [workflow]},
+                {"workflow_runs": [run]},
+                cutoff=self.start,
             )
             if usage["runs"]:
                 record["usage"] = usage["runs"][0]
@@ -230,7 +237,7 @@ class Collector:
                     "safe-output-executions.jsonl",
                     self.deadline,
                 )
-                if attempt == 1
+                if unambiguous
                 else []
             )
             if record["state"] == "success":
@@ -255,26 +262,46 @@ class Collector:
                     record["state"] = "noop" if row["type"] == "noop" else "blocked"
         return record
 
-    def runs(self):
-        # Replay recent attempts for late artifacts, preserving observed attribution.
-        since = max(self.start, self.now - DAY)
-        for run in self.pages(
-            f"/actions/runs?created=%3E%3D{iso(since)}", "workflow_runs"
+    @staticmethod
+    def trusted_run(run):
+        return (
+            (run.get("path") or "").endswith(".lock.yml")
+            and run.get("head_branch") == "main"
+            and (run.get("head_repository") or {}).get("full_name") == REPO
+            and (run.get("repository") or {}).get("full_name") == REPO
+            and positive(run.get("id"))
+            and positive(run.get("run_attempt"))
+        )
+
+    def attempt(self, number, attempt):
+        run = self.github.get(
+            f"/actions/runs/{number}/attempts/{attempt}", deadline=self.deadline
+        ).get("data")
+        if (
+            not run
+            or not self.trusted_run(run)
+            or run["id"] != number
+            or run["run_attempt"] != attempt
         ):
-            if (
-                not run["path"].endswith(".lock.yml")
-                or run["head_branch"] != "main"
-                or (run.get("head_repository") or {}).get("full_name") != REPO
-                or (run.get("repository") or {}).get("full_name") != REPO
-            ):
-                continue
-            if not positive(run["id"]) or not positive(run["run_attempt"]):
-                continue
-            key = f"{run['id']}:{run['run_attempt']}"
-            try:
-                old = json.loads(self.table.get_entity("runs", key)["payload"])
-            except ResourceNotFoundError:
-                old = {}
+            raise ValueError("Missing or mismatched run attempt; retain checkpoint")
+        return run
+
+    def runs(self, stored):
+        records = {(r["id"], r["attempt"]): r for r in stored}
+        unfinished = {key for key, r in records.items() if r["state"] in ACTIVE}
+        # Keep looking for late artifacts during the reporting window, but
+        # never move the recovery boundary forward past an older checkpoint.
+        since = max(self.start, min(self.since, self.now - DAY))
+
+        def observe(run, *, latest):
+            key = (run["id"], run["run_attempt"])
+            old = records.get(key, {})
+            at = timestamp(run.get("run_started_at") or run.get("created_at"))
+            if not at:
+                raise ValueError("Missing run time; retain checkpoint")
+            if at < self.start or (at < since and key not in unfinished):
+                return False
+            unfinished.discard(key)
             if old.get("usage") and old.get("state") in (
                 "created",
                 "success",
@@ -282,10 +309,34 @@ class Collector:
                 "blocked",
                 "failure",
             ):
-                continue
-            record = self.run_record(run)
-            if record["at"] and record["at"] >= self.start:
-                self.save("runs", key, {**old, **record})
+                return True
+            record = self.run_record(run, latest=latest)
+            records[key] = {**old, **record}
+            self.save("runs", f"{key[0]}:{key[1]}", records[key])
+            return True
+
+        # GitHub filters on the original creation date, including for reruns.
+        # Cover the 30-day retry horizon in bounded, nonoverlapping slices.
+        end = self.now
+        while end >= since - 30 * DAY:
+            start = max(since - 30 * DAY, end - 7 * DAY + 1)
+            path = f"/actions/runs?branch=main&created={iso(start)}..{iso(end)}"
+            for run in self.pages(path, "workflow_runs"):
+                if not self.trusted_run(run) or not observe(run, latest=True):
+                    continue
+                number = run["id"]
+                for attempt in range(run["run_attempt"] - 1, 0, -1):
+                    if (number, attempt) in records:
+                        break
+                    if not observe(self.attempt(number, attempt), latest=False):
+                        break
+            end = start - 1
+
+        # The listing only returns the newest attempt. Refresh superseded and
+        # long-running attempts even when they no longer appear in that listing.
+        for number, attempt in sorted(unfinished):
+            observe(self.attempt(number, attempt), latest=False)
+        return records.values()
 
     def pull(self, number, worker_links):
         pr = self.github.get(f"/pulls/{number}", deadline=self.deadline)["data"]
@@ -417,9 +468,9 @@ class Collector:
             match_condition=MatchConditions.IfNotModified,
         )
         self.state = self.table.get_entity("control", "current")
-        self.runs()
         history = read_lineage(self.table, collecting=True)
-        worker_links = {r["pr"]: r["issue"] for r in history["runs"] if r.get("pr")}
+        runs = self.runs(history["runs"])
+        worker_links = {r["pr"]: r["issue"] for r in runs if r.get("pr")}
         pulls = {pr for pr in worker_links if str(pr) not in history["pulls"]}
         for item in self.pages(f"/issues?state=all&since={iso(self.since)}"):
             if "pull_request" in item:
@@ -483,7 +534,9 @@ class Collector:
                     break
                 item = json.loads(row["payload"])
                 if (
-                    part == "merges"
+                    part == "runs"
+                    and item["state"] in ACTIVE
+                    or part == "merges"
                     and (not item["complete"] or not all(item["parts"].values()))
                     or part == "pulls"
                     and item["open"]

@@ -7,6 +7,19 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Keep rework and retries in the delivery record
+
+[Review of #117](https://github.com/jplane/aw-test/pull/117#discussion_r5064082025)
+found that the reporting window could hide missed runs and retries. Replay
+from the checkpoint, refresh unfinished attempts, and keep ambiguous rerun
+usage out of totals. [Reopened work](https://github.com/jplane/aw-test/pull/117#discussion_r5064082069)
+now remains active until a later merge and verified delivery. Unknown PR
+links suppress cycle samples, and stale Learn responses cannot replace newer
+findings. See the [collector](../scripts/test_collect_lineage.py),
+[projection](../src/factory/dashboard/test_lineage.py) and
+[refresh](../src/factory/dashboard/test_ui.cjs) regressions.
+Live reconciliation remains gated by the original cutover approval.
+
 ## 2026-12-26: Track an issue through deployment
 
 The former HUD mixed runs, issues and PRs; drafts could appear twice and
