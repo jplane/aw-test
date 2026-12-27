@@ -118,19 +118,21 @@ class WorkerScopeTest(unittest.TestCase):
         self.assertIn("vars.FACTORY_CODING_WORKER_ENABLED == 'true'", LOCK)
         self.assertEqual(LOCK.count('process.env.FACTORY_WORKER_ENABLED !== "true"'), 2)
 
-    def test_eligibility_needs_only_worker_switch_and_current_issue(self):
+    def test_eligibility_requires_open_issue_and_current_ready_label(self):
         steps = LOCK.split("      - name: Check issue eligibility\n")[1:]
         self.assertEqual(len(steps), 2)
         harness = """
           const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-          const issue = {number: 1, state: "open", title: "title", body: "body",
+          const issue = {number: 1, state: process.argv[4] || "open",
+                         title: "title", body: "body",
                          labels: [{name: "factory:ready"}]};
           const context = {eventName: "issues", repo: {owner: "o", repo: "r"},
                            payload: {action: "labeled", issue,
                                      label: {name: "factory:ready"}}};
           const github = {rest: {
-            issues: {get: async () => ({data: {...issue, labels:
-              process.argv[3] === "revoked" ? [] : issue.labels}})},
+            issues: {get: async () => ({data: {...issue,
+              state: process.argv[5] || issue.state,
+              labels: process.argv[3] === "revoked" ? [] : issue.labels}})},
             pulls: {list: async () => ({data: []})},
           }};
           const core = {info: () => {}, setOutput: (key, value) => {
@@ -145,14 +147,30 @@ class WorkerScopeTest(unittest.TestCase):
             script = textwrap.dedent(
                 step.split("          script: |\n", 1)[1].split("\n\n", 1)[0].split("\n      - name:", 1)[0]
             )
-            for worker, issue_state, expected in (
-                ("true", "ready", True),
-                ("false", "ready", False),
-                ("true", "revoked", False),
+            for worker, label_state, event_state, live_state, expected in (
+                ("true", "ready", "open", "open", True),
+                ("false", "ready", "open", "open", False),
+                ("true", "revoked", "open", "open", False),
+                ("true", "ready", "closed", "closed", False),
+                ("true", "ready", "open", "closed", False),
             ):
-                with self.subTest(worker=worker, issue=issue_state):
+                with self.subTest(
+                    worker=worker,
+                    label=label_state,
+                    event_state=event_state,
+                    live_state=live_state,
+                ):
                     result = subprocess.run(
-                        ["node", "-e", harness, script, worker, issue_state],
+                        [
+                            "node",
+                            "-e",
+                            harness,
+                            script,
+                            worker,
+                            label_state,
+                            event_state,
+                            live_state,
+                        ],
                         check=True,
                         capture_output=True,
                         text=True,

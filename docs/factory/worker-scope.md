@@ -91,6 +91,17 @@ remain subject to the same checks.
   and registry access remain maintainer-only. Their presence does not expand the
   compiled worker allowlist or permit changes to validation and release gates.
 
+## Closed issues and `factory:ready`
+
+Retain `factory:ready` on closed issues as historical maintainer-approval
+metadata. The label alone does not admit work: the worker requires the issue to
+be open in both the triggering event and a fresh GitHub API recheck. Regression
+tests cover a closed issue that still has the label, including an issue closed
+after the event snapshot. Reopening an issue does not dispatch the worker,
+because only label events trigger it. Before requeueing reopened work, a
+maintainer must review its acceptance criteria and remove then reapply
+`factory:ready` while the issue is open.
+
 Elevated-scope regressions must cover the affected risk: data exposure and unavailable
 sources for server reads, authorization/isolation for new routes, schema
 behavior and disposable-database upgrade/Alembic checks for migrations, and
