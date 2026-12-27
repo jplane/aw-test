@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, makeProjectsApi, type Project } from './api';
+import { ApiError, makeProjectsApi, type Project, type ProjectSort } from './api';
 import styles from './Projects.module.css';
 
 const pageSize = 25;
@@ -23,9 +23,11 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
   allowReconnect?: boolean;
 }) {
   const [page, setPage] = useState(0);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<ProjectSort>('created');
   const [revision, setRevision] = useState(0);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [loadedFor, setLoadedFor] = useState<{ api: typeof api; page: number; revision: number; sessionRevision: number }>();
+  const [loadedFor, setLoadedFor] = useState<{ api: typeof api; page: number; revision: number; sessionRevision: number; search: string; sort: ProjectSort }>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ cause: unknown }>();
   const [writeError, setWriteError] = useState<{ cause: unknown; sessionRevision: number }>();
@@ -39,10 +41,10 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
     const controller = new AbortController();
     setLoading(true);
     setLoadError(undefined);
-    api.list(page * pageSize, pageSize + 1, controller.signal).then((entries) => {
+    api.list(page * pageSize, pageSize + 1, controller.signal, search, sort).then((entries) => {
       if (!controller.signal.aborted) {
         setProjects(entries);
-        setLoadedFor({ api, page, revision, sessionRevision });
+        setLoadedFor({ api, page, revision, sessionRevision, search, sort });
       }
     }).catch((cause: unknown) => {
       if (!controller.signal.aborted) setLoadError({ cause });
@@ -50,7 +52,7 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [api, page, revision, sessionRevision]);
+  }, [api, page, revision, sessionRevision, search, sort]);
 
   function resetForm() {
     setName('');
@@ -125,18 +127,34 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           }}>Clear form</button>}
         </fieldset>
       </form>
+      <div className={styles.filters}>
+        <label>Search projects <input type="search" maxLength={120} value={search} onChange={(event) => {
+          setSearch(event.target.value);
+          setPage(0);
+        }} /></label>
+        {search && <button type="button" onClick={() => { setSearch(''); setPage(0); }}>Clear search</button>}
+        <label>Sort projects <select value={sort} onChange={(event) => {
+          setSort(event.target.value as ProjectSort);
+          setPage(0);
+        }}>
+          <option value="created">Recently created</option>
+          <option value="updated">Recently updated</option>
+          <option value="name">Name</option>
+        </select></label>
+      </div>
       {loading ? <p role="status">Loading projects...</p> : !loadError && (
         <>
           {loadedFor?.api === api && loadedFor.page === page && loadedFor.revision === revision
-            && loadedFor.sessionRevision === sessionRevision && (
+            && loadedFor.sessionRevision === sessionRevision && loadedFor.search === search && loadedFor.sort === sort && (
             <p role="status">Page {page + 1}: {visibleCount} {visibleCount === 1 ? 'project' : 'projects'} shown.</p>
           )}
-          {projects.length === 0 && <p>{page === 0 ? 'No projects yet. Create one above.' : 'No projects on this page.'}</p>}
+          {projects.length === 0 && <p>{page !== 0 ? 'No projects on this page.' : search ? 'No projects match your search.' : 'No projects yet. Create one above.'}</p>}
           <ul className={styles.list} aria-label="Your projects">
             {projects.slice(0, pageSize).map((project) => (
               <li key={project.id}>
                 <h2>{project.name}</h2>
                 {project.description && <p className={styles.description}>{project.description}</p>}
+                <p>Updated: <time dateTime={project.updated_at}>{project.updated_at.slice(0, 10)}</time></p>
                 <button disabled={saving || authBusy || expired} onClick={() => {
                   setWriteError(undefined);
                   setEditId(project.id);

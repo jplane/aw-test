@@ -98,7 +98,11 @@ appears when the preceding page contains a project; `next` appears only when
 another project follows the current page. Links are relative to the request path
 and keep the requested `limit`, so clients should follow them against the same
 API base URL and must not calculate offsets themselves. The JSON body shape is
-unchanged.
+unchanged. Optional `search` (up to 120 characters) matches project names or
+descriptions case-insensitively as literal text. `sort` accepts `created`
+(default, newest first), `updated` (newest first), or `name` (ascending), with
+project IDs breaking ties. Search and sort are applied before pagination and
+are retained in pagination links. The list shows updated dates as YYYY-MM-DD.
 The Compose credentials are for local development only. `docker compose down`
 stops the database and keeps its data.
 

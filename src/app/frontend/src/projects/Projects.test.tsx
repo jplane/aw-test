@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { Projects } from './Projects';
+import { makeProjectsApi } from './api';
 import styles from './Projects.module.css';
 
 afterEach(() => {
@@ -285,7 +286,7 @@ it('counts only visible projects and updates the indicator when navigating', asy
   expect(await screen.findByText('Page 2: 1 project shown.')).toHaveRole('status');
   await user.click(screen.getByRole('button', { name: 'Previous' }));
   expect(await screen.findByText('Page 1: 25 projects shown.')).toHaveRole('status');
-  expect(api.list).toHaveBeenCalledWith(25, 26, expect.any(AbortSignal));
+  expect(api.list).toHaveBeenCalledWith(25, 26, expect.any(AbortSignal), '', 'created');
 });
 
 it('keeps the later-page empty state on an empty page', async () => {
@@ -336,4 +337,39 @@ it('does not announce an old count while loading or after a list failure', async
   rejectPage(new Error('List failed'));
   expect(await screen.findByRole('alert')).toHaveTextContent('The request failed.');
   expect(screen.queryByText(/projects shown/)).not.toBeInTheDocument();
+});
+
+it('searches and sorts from the first page, clears search, and shows updated dates', async () => {
+  const projects = Array.from({ length: 26 }, (_, index) => ({
+    id: `${index}`, name: `Project ${index}`, description: null,
+    created_at: '2024-01-01T00:00:00Z', updated_at: '2024-02-03T12:00:00Z',
+  }));
+  const api = {
+    list: vi.fn((offset: number, _limit: number, _signal: AbortSignal, search: string) =>
+      Promise.resolve(search ? [] : offset ? projects.slice(25) : projects)),
+    save: vi.fn(), remove: vi.fn(),
+  };
+  const user = userEvent.setup();
+  render(<Projects api={api} reconnect={vi.fn()} authBusy={false} interactionRequired={() => false} sessionRevision={0} />);
+
+  expect(await screen.findAllByText('2024-02-03')).toHaveLength(25);
+  expect(screen.getAllByText('2024-02-03')[0].closest('p')).toHaveTextContent('Updated: 2024-02-03');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByText('Page 2: 1 project shown.');
+  await user.selectOptions(screen.getByLabelText('Sort projects'), 'updated');
+  await screen.findByText('Page 1: 25 projects shown.');
+  expect(api.list).toHaveBeenLastCalledWith(0, 26, expect.any(AbortSignal), '', 'updated');
+  await user.type(screen.getByLabelText('Search projects'), 'missing');
+  expect(await screen.findByText('No projects match your search.')).toBeVisible();
+  expect(api.list).toHaveBeenLastCalledWith(0, 26, expect.any(AbortSignal), 'missing', 'updated');
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+  await screen.findByText('Page 1: 25 projects shown.');
+  expect(screen.getByLabelText('Search projects')).toHaveValue('');
+});
+
+it('encodes search and sort in list requests', async () => {
+  const send = vi.fn().mockResolvedValue({ json: async () => [] });
+  const signal = new AbortController().signal;
+  await makeProjectsApi(send).list(25, 26, signal, 'a & b%', 'name');
+  expect(send).toHaveBeenCalledWith('?offset=25&limit=26&search=a+%26+b%25&sort=name', 'GET', undefined, signal);
 });

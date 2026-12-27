@@ -128,3 +128,78 @@ def test_project_listing_link_headers(client, issue_token, settings):
         with client.app.state.session_factory() as session:
             session.execute(delete(Project).where(Project.owner_object_id == owner_id))
             session.commit()
+
+
+def test_search_sort_and_pagination_are_scoped_to_owner(client, issue_token, settings):
+    owner_id, other_id = uuid4(), uuid4()
+    owner = {"Authorization": f"Bearer {issue_token(oid=str(owner_id))}"}
+    low, high = sorted([uuid4(), uuid4()])
+    timestamp = datetime(2024, 1, 1, tzinfo=UTC)
+    with client.app.state.session_factory() as session:
+        for project_id, project_owner, name, description, updated in [
+            (low, owner_id, "Alpha", "Find 100%", timestamp),
+            (high, owner_id, "Alpha", "Find 100%", timestamp),
+            (uuid4(), owner_id, "Zebra", "Find it", timestamp + timedelta(days=1)),
+            (uuid4(), other_id, "Hidden", "Find 100%", timestamp),
+            (uuid4(), owner_id, "Other", "Find 100x", timestamp + timedelta(hours=1)),
+        ]:
+            session.add(
+                Project(
+                    id=project_id,
+                    owner_tenant_id=settings.entra_tenant_id,
+                    owner_object_id=project_owner,
+                    name=name,
+                    description=description,
+                    created_at=timestamp,
+                    updated_at=updated,
+                )
+            )
+        session.commit()
+    try:
+        first = client.get(
+            PROJECTS,
+            headers=owner,
+            params={"search": "find 100%", "sort": "name", "limit": 1},
+        )
+        assert first.status_code == 200
+        assert [p["id"] for p in first.json()] == [str(low)]
+        assert 'search=find+100%25&sort=name>; rel="next"' in first.headers["link"]
+        second = client.get(
+            PROJECTS,
+            headers=owner,
+            params={"search": "find 100%", "sort": "name", "limit": 1, "offset": 1},
+        )
+        assert [p["id"] for p in second.json()] == [str(high)]
+        assert 'search=find+100%25&sort=name>; rel="prev"' in second.headers["link"]
+        updated = client.get(
+            PROJECTS, headers=owner, params={"search": "find", "sort": "updated"}
+        )
+        assert [p["name"] for p in updated.json()] == [
+            "Zebra",
+            "Other",
+            "Alpha",
+            "Alpha",
+        ]
+        assert [p["id"] for p in updated.json()][-2:] == [str(high), str(low)]
+        assert (
+            client.get(PROJECTS, headers=owner, params={"search": "zEbRa"}).json()[0][
+                "name"
+            ]
+            == "Zebra"
+        )
+        assert (
+            client.get(PROJECTS, headers=owner, params={"sort": "invalid"}).status_code
+            == 422
+        )
+        assert (
+            client.get(
+                PROJECTS, headers=owner, params={"search": "x" * 121}
+            ).status_code
+            == 422
+        )
+    finally:
+        with client.app.state.session_factory() as session:
+            session.execute(
+                delete(Project).where(Project.owner_object_id.in_([owner_id, other_id]))
+            )
+            session.commit()

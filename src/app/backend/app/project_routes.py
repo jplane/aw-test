@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -13,6 +14,8 @@ from .projects import (
     ProjectListOptions,
     ProjectOffset,
     ProjectOutput,
+    ProjectSearch,
+    ProjectSort,
     project_list_filters,
     project_order,
 )
@@ -40,9 +43,16 @@ def require_project(project: Project | None) -> Project:
 MAX_OFFSET = 2_147_483_647
 
 
-def page_link(path: str, limit: int, offset: int, rel: str) -> str:
+def page_link(
+    path: str, limit: int, offset: int, rel: str, search: str, sort: ProjectSort
+) -> str:
     # Relative to the request path only; the Host header is never reflected.
-    return f'<{path}?limit={limit}&offset={offset}>; rel="{rel}"'
+    params: dict[str, str | int] = {"limit": limit, "offset": offset}
+    if search:
+        params["search"] = search
+    if sort != "created":
+        params["sort"] = sort
+    return f'<{path}?{urlencode(params)}>; rel="{rel}"'
 
 
 @router.get("", response_model=list[ProjectOutput])
@@ -53,8 +63,10 @@ def list_projects(
     session: DbSession,
     limit: ProjectLimit = 25,
     offset: ProjectOffset = 0,
+    search: ProjectSearch = "",
+    sort: ProjectSort = "created",
 ) -> list[Project]:
-    options = ProjectListOptions(limit=limit, offset=offset)
+    options = ProjectListOptions(limit=limit, offset=offset, search=search, sort=sort)
     query = (
         select(Project)
         .where(*project_list_filters(options))
@@ -69,10 +81,14 @@ def list_projects(
     if offset > 0:
         prev_offset = max(offset - limit, 0)
         if projects or session.scalar(query.offset(prev_offset).limit(1)) is not None:
-            links.append(page_link(request.url.path, limit, prev_offset, "prev"))
+            links.append(
+                page_link(request.url.path, limit, prev_offset, "prev", search, sort)
+            )
     next_offset = offset + limit
     if len(rows) > limit and next_offset <= MAX_OFFSET:
-        links.append(page_link(request.url.path, limit, next_offset, "next"))
+        links.append(
+            page_link(request.url.path, limit, next_offset, "next", search, sort)
+        )
     if links:
         response.headers["Link"] = ", ".join(links)
     return projects

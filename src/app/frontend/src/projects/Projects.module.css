@@ -7,3 +7,5 @@
 .list li { margin-block: .75rem; overflow-wrap: anywhere; }
 .list h2 { color: #102c48; font-size: 1.15rem; margin: 0 0 .5rem; }
 .description { white-space: pre-wrap; }
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: 1rem; }
+.filters input, .filters select { display: block; margin-top: .35rem; }
