@@ -293,8 +293,35 @@ or preflight cannot pass, use `report_incomplete` with the exact paths and
 reason, then stop. Never weaken a test, move protected code into scope, or
 submit a partial change to get past the check.
 
+## Issue relationships in the pull request
+
+Keep `auto-close-issue: false`; automatic closure of the triggering issue is
+not appropriate for every worker PR. In the PR body, add an `Issue
+relationships` section and classify each issue independently:
+
+- Use `Closes #N` only when this PR fully satisfies that issue's requirements.
+- Use `Related to #N` when the issue is relevant but remains unresolved,
+  including partial implementation or research-only work.
+- Omit incidental issue mentions from this section. Mentioning an issue in
+  narrative text does not make it resolved or related.
+
+Use only those relationship forms. Put `Closes #N` only in the relationship
+section, never in the title or narrative, and do not use negated or alternate
+closing-keyword phrases. A passing narrative mention of an issue must not close
+it. For multiple issues, list one relationship per issue and close only those
+explicitly resolved by this PR. GitHub closes those issues only after the PR is
+merged into the default branch.
+
+Examples:
+
+- Fully resolved issue #101: `Closes #101`.
+- Partial or research-only work for issue #102: `Related to #102`.
+- An incidental narrative mention of issue #103: no relationship entry for #103.
+- If #104 is resolved, #105 remains related, and #106 is incidental, list
+  `Closes #104` and `Related to #105`; omit #106.
+
 Only after preflight passes, use `create_pull_request` once with that branch,
-targeting `main`. In the body, include `Refs #${{ github.event.issue.number }}`, the implementation
-plan, the changes and their risks, and each check's command and actual
-result (including failures or checks not run). Leave review, approval,
+targeting `main`. In the body, include the issue relationships above, the
+implementation plan, the changes and their risks, and each check's command and
+actual result (including failures or checks not run). Leave review, approval,
 and merge to people.
