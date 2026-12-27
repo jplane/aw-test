@@ -22,7 +22,7 @@ test("the seven stages follow the factory flow", () => {
 test("renders actual statuses", async () => {
   const { elements, stages } = await setup();
   assert.equal(elements["factory-delivery"].hidden, false);
-  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
+  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
   assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), false);
   assert.equal(elements["issue-flows-hint"].classes.has("visually-hidden"), false);
   assert.equal(elements.notice.hidden, true);
@@ -100,7 +100,8 @@ test("factory stages show their matching delivery lists", async () => {
   stages[4].click();
   assert.match(elements["issue-flows-title"].textContent, /ready for human approval/);
   assert.match(elements["issue-flows"].textContent, /PR #8 Review PR.*Ready for approval/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #7 Test PR|PR #9 Needs checks|PR #10 Unknown checks/);
+  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR.*Draft/);
+  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #9 Needs checks|PR #10 Unknown checks/);
   assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
 });
 

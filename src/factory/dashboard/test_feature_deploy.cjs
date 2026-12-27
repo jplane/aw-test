@@ -64,10 +64,16 @@ test("active Azure revisions remain separate from a newer failed publication", a
   const snapshot = publicationSnapshot();
   snapshot.deployments = {
     enabled: true, checked_at: "2026-01-03T10:00:00Z",
-    components: { relay: { state: "ready", revisions: [{
-      application: "aw-test-dev-relay", revision: "aw-test-dev-relay--previous",
-      source_sha: sha, image: `ghcr.io/jplane/aw-test-factory-relay@sha256:${digest}`,
-    }] } },
+    components: {
+      app: { state: "ready", revisions: ["backend", "frontend"].map((name) => ({
+        application: `aw-test-dev-${name}`, revision: `aw-test-dev-${name}--previous`,
+        source_sha: sha, image: `ghcr.io/jplane/aw-test-app-${name}@sha256:${digest}`,
+      })) },
+      relay: { state: "ready", revisions: [{
+        application: "aw-test-dev-relay", revision: "aw-test-dev-relay--previous",
+        source_sha: sha, image: `ghcr.io/jplane/aw-test-factory-relay@sha256:${digest}`,
+      }] },
+    },
   };
   const { elements, stages } = await setup(snapshot);
   stages[5].click();
@@ -75,7 +81,13 @@ test("active Azure revisions remain separate from a newer failed publication", a
   assert.match(runs.textContent, /Azure relayReady revisions/);
   assert.match(runs.textContent, /aw-test-dev-relay--previous/);
   assert.match(runs.textContent, /Latest observed publicationfailure/);
-  assert.match(runs.textContent, /Azure appRevision read failed/);
+  const cards = [...runs.querySelectorAll("article")];
+  const app = cards.find((card) => card.textContent.startsWith("Azure app"));
+  const relay = cards.find((card) => card.textContent.startsWith("Azure relay"));
+  assert.match(app.textContent, /aw-test-dev-backend--previous/);
+  assert.match(app.textContent, /aw-test-dev-frontend--previous/);
+  assert.doesNotMatch(app.textContent, /aw-test-dev-relay--previous/);
+  assert.match(relay.textContent, /aw-test-dev-relay--previous/);
 });
 
 test("publication order uses the latest attempt start for reruns", async () => {

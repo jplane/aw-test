@@ -17,11 +17,6 @@ const expandedJourneys = new Set();
 const stagePageSize = 10;
 const stagePages = new Map();
 let paginationControls = new Map();
-const phaseLayouts = new WeakMap();
-const phaseResizeObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver((entries) => {
-    for (const entry of entries) phaseLayouts.get(entry.target)?.(entry.contentRect.width);
-  }) : null;
 let observeData = null;
 let observeWindow = "15m";
 let observeLoading = false;
@@ -153,6 +148,19 @@ function when(value) {
   return Number.isNaN(date.getTime()) ? "time not provided" : date.toLocaleString();
 }
 
+function formatDuration(milliseconds) {
+  let seconds = Math.floor(milliseconds / 1000);
+  const parts = [];
+  for (const [unit, size] of [["d", 86400], ["h", 3600], ["m", 60]]) {
+    if (seconds >= size) {
+      parts.push(`${Math.floor(seconds / size)}${unit}`);
+      seconds %= size;
+    }
+  }
+  if (seconds || !parts.length) parts.push(`${seconds}s`);
+  return parts.join(" ");
+}
+
 function formatTokenCount(value) {
   if (!Number.isFinite(value) || value <= 0) return "0";
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`;
@@ -239,12 +247,12 @@ function renderAzureDeployments(container, snapshot) {
         && /^[a-f0-9]{40}$/.test(item.source_sha || "")
         && /^ghcr\.io\/jplane\/aw-test-(app-backend|app-frontend|factory-dashboard|factory-relay)@sha256:[a-f0-9]{64}$/.test(item.image || ""));
     const state = valid && ["ready", "not_ready"].includes(value?.state) ? value.state : "unknown";
-    addItem(container, `Azure ${component}`, `Checked ${when(observed.checked_at)}`,
+    const item = addItem(container, `Azure ${component}`, `Checked ${when(observed.checked_at)}`,
       state === "ready" ? "Ready revisions" : state === "not_ready" ? "Not ready" : "Revision read failed",
       state === "ready" ? "good" : "warn");
     if (valid) {
-      for (const item of revisions) {
-        container.append(element("p", `${item.application} · ${item.revision}`, "hint"));
+      for (const revision of revisions) {
+        item.append(element("p", `${revision.application} · ${revision.revision}`, "hint"));
       }
     }
   }
@@ -575,80 +583,33 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
     return (Number.isFinite(first) ? first : Infinity) - (Number.isFinite(second) ? second : Infinity) || a.index - b.index;
   });
   const track = element("ol", undefined, "phase-track");
-  const untimedTrack = element("ul", undefined, "phase-untimed");
-  track.setAttribute("aria-label", "Workflow phases by time; overlapping phases appear on separate rows");
-  const phaseDetail = element("p", "", "phase-detail");
-  let focusedPhase = null;
-  let hoveredPhase = null;
-  const updatePhaseDetail = () => {
-    phaseDetail.textContent = focusedPhase?.label || hoveredPhase?.label || "";
-  };
-  const intervals = jobs.map(({ job }) => {
-    const start = Date.parse(job.started_at);
-    const end = job.status === "in_progress" ? Date.now() : Date.parse(job.completed_at);
-    return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null;
-  });
-  const timed = intervals.filter(Boolean);
-  const startTime = timed.length ? Math.min(...timed.map((item) => item.start)) : 0;
-  const endTime = timed.length ? Math.max(...timed.map((item) => item.end)) : 1;
-  const timedPhases = [];
-  let hasUntimed = false;
-  let phaseIndex = 0;
+  track.setAttribute("aria-label", "Workflow phases in start order");
   for (const { job } of jobs) {
     const state = job.status === "completed" ? (job.conclusion || "result not provided") : (job.status || "status not provided");
     const kind = job.status === "in_progress" ? "running" : statusKind(job.conclusion || job.status);
     const label = `${job.name || "Unnamed phase"}: ${state.replaceAll("_", " ")}`;
     const phase = element("li", undefined, `stage-phase ${kind}`);
     const text = element("span", label);
+    const start = Date.parse(job.started_at);
+    const end = job.status === "in_progress" ? Date.now() : Date.parse(job.completed_at);
+    const timing = [];
+    if (Number.isFinite(start)) timing.push(`Started ${when(job.started_at)}`);
+    else timing.push("Start time not provided");
+    if (job.status !== "in_progress") {
+      timing.push(Number.isFinite(end) ? `Finished ${when(job.completed_at)}` : "End time not provided");
+    }
+    timing.push(Number.isFinite(start) && Number.isFinite(end) && end >= start
+      ? `${job.status === "in_progress" ? "Elapsed" : "Duration"} ${formatDuration(end - start)}`
+      : "Duration not available");
+    const detail = timing.join(" · ");
     if (jobIdCounts.get(job.id) === 1) phase.dataset.phaseKey = String(job.id);
     phase.setAttribute("tabindex", "0");
-    phase.setAttribute("aria-label", label);
-    text.setAttribute("aria-label", label);
-    phase.title = label;
-    phase.addEventListener("focus", () => { focusedPhase = { phase, label }; updatePhaseDetail(); });
-    phase.addEventListener("blur", () => { if (focusedPhase?.phase === phase) focusedPhase = null; updatePhaseDetail(); });
-    phase.addEventListener("mouseenter", () => { hoveredPhase = { phase, label }; updatePhaseDetail(); });
-    phase.addEventListener("mouseleave", () => { if (hoveredPhase?.phase === phase) hoveredPhase = null; updatePhaseDetail(); });
-    const interval = intervals[phaseIndex++];
-    if (interval) {
-      const duration = endTime - startTime;
-      phase.style.left = `${100 * (interval.start - startTime) / duration}%`;
-      phase.style.width = `calc(${100 * (interval.end - interval.start) / duration}% - 3px)`;
-      timedPhases.push({ phase, interval });
-    } else {
-      hasUntimed = true;
-      phase.className += " untimed";
-      phase.title = `${label} · duration not provided`;
-    }
-    phase.append(text);
-    if (interval) track.append(phase);
-    else untimedTrack.append(phase);
+    phase.setAttribute("aria-label", `${label} · ${detail}`);
+    phase.title = `${label} · ${detail}`;
+    phase.append(text, element("span", detail, "phase-timing"));
+    track.append(phase);
   }
-  if (timed.length) {
-    const layout = (width) => {
-      const lanes = [];
-      const duration = endTime - startTime;
-      for (const { phase, interval } of timedPhases) {
-        const start = 100 * (interval.start - startTime) / duration;
-        const span = 100 * (interval.end - interval.start) / duration;
-        const minimum = Math.min(10, width);
-        const size = Math.max(minimum, width * span / 100 - 3);
-        const left = width > 0 ? Math.min(width * start / 100, Math.max(0, width - size)) : 0;
-        let lane = width > 0 ? lanes.findIndex((end) => end <= left) : -1;
-        if (lane < 0) lane = lanes.length;
-        lanes[lane] = left + size;
-        phase.style.left = `${width > 0 ? 100 * left / width : start}%`;
-        phase.style.top = `${lane * 28}px`;
-      }
-      track.style.height = `${lanes.length * 28}px`;
-    };
-    layout(0);
-    phaseLayouts.set(track, layout);
-    phaseResizeObserver?.observe(track);
-    phases.append(track);
-  }
-  if (hasUntimed) phases.append(untimedTrack, element("p", "Duration not provided for some phases.", "hint"));
-  if (jobs.length) phases.append(phaseDetail);
+  if (jobs.length) phases.append(track);
   if (phaseData?.loading) phases.append(element("p", "Loading phases…", "hint"));
   else if (phaseData?.refreshing || phaseData?.revalidate) phases.append(element("p", "Refreshing phases; previous data shown.", "hint"));
   else if (phaseData?.error) phases.append(element("p", `Phase data unavailable: ${phaseData.error}${phaseData.stale ? " Previous data shown." : ""}`, "hint"));
@@ -669,7 +630,7 @@ function addRunRow(parent, run, snapshot, location = "run", phaseProjection = nu
   }
   row.append(main, cost, phases);
   const number = issueNumber(run.display_title || run.name || "") || issueNumber(run.head_branch || "");
-  if (number) appendIssueContext(row, number, snapshot);
+  if (number && selectedStage !== "build") appendIssueContext(row, number, snapshot);
   parent.append(row);
 }
 
@@ -687,6 +648,10 @@ function readyForHumanReview(pr, snapshot) {
   return checks.every((check) =>
     check.status === "completed"
     && (check.conclusion === "success" || isApprovalRequiredGate(check)));
+}
+
+function shownInReview(pr, snapshot) {
+  return pr.draft === true || readyForHumanReview(pr, snapshot);
 }
 
 function stageFocusTarget(container) {
@@ -744,7 +709,6 @@ function restoreStageFocus(container, target, fallback = $("issue-flows-title"))
 }
 
 function renderStage(snapshot) {
-  phaseResizeObserver?.disconnect();
   paginationControls = new Map();
   visiblePhases = new Set();
   if (selectedStage === "learn") {
@@ -775,7 +739,7 @@ function renderStage(snapshot) {
     : null;
   const publishRuns = publicationRuns(snapshot);
   const verifyPulls = pulls === null ? null : pulls.filter((pr) => !readyForHumanReview(pr, snapshot));
-  const reviewPulls = pulls === null ? null : pulls.filter((pr) => readyForHumanReview(pr, snapshot));
+  const reviewPulls = pulls === null ? null : pulls.filter((pr) => shownInReview(pr, snapshot));
   $("factory-delivery-heading").classList.remove("visually-hidden");
   $("issue-flows-title").classList.remove("visually-hidden");
   $("issue-flows-hint").classList.remove("visually-hidden");
@@ -784,7 +748,7 @@ function renderStage(snapshot) {
     triage: "Factory:ready issues",
     build: "Active Factory Coding Worker runs",
     verify: "Pull requests awaiting verification",
-    review: "Open PRs ready for human approval",
+    review: "Draft PRs and PRs ready for human approval",
     deploy: "Release and deployment",
   };
   const stageHints = {
@@ -792,7 +756,7 @@ function renderStage(snapshot) {
     triage: "Open issues labeled factory:ready in the fetched page.",
     build: "Currently active or waiting Factory Coding Worker runs.",
     verify: "Draft PRs and open PRs with failed, pending, missing, or incomplete check-run evidence, alongside mapped verification runs.",
-    review: "Non-draft open PRs with available check-run evidence and no reported failures or pending checks, alongside factory review-gate runs. These still need human approval; this does not imply merge readiness.",
+    review: "Draft PRs and non-draft PRs with complete check-run evidence and no failures other than an approval-required gate. Drafts are not ready for approval; this does not imply merge readiness.",
     deploy: "Traffic-selected Azure revisions and independent publication history. A successful image publication does not prove deployment.",
   };
   const container = $("issue-flows");
@@ -818,7 +782,7 @@ function renderStage(snapshot) {
     const columnTitles = {
       find: ["Open issues", "Discovery workflow runs"],
       verify: ["PRs awaiting verification", "Verification workflow runs"],
-      review: ["PRs ready for approval", "Review gate runs"],
+      review: ["Drafts and PRs ready for approval", "Review gate runs"],
       deploy: ["Publication runs", "Images from the latest observed successful publication"],
     }[selectedStage];
     if (columnTitles) {
@@ -842,7 +806,7 @@ function renderStage(snapshot) {
           selectedStage === "triage" ? "Ready" : "Open issue", "",
           `https://github.com/jplane/aw-test/issues/${issue.number}`);
         if (Number.isSafeInteger(issue.number) && issue.number > 0) row.dataset.focusKey = `issue:${issue.number}`;
-        appendIssueContext(row, issue.number, snapshot);
+        if (selectedStage === "find") appendIssueContext(row, issue.number, snapshot);
       }, "No matching open issues found in the fetched page.", errorMessage);
     } else if (selectedStage === "build") {
       if (activeRuns === null) {
@@ -879,8 +843,8 @@ function renderStage(snapshot) {
       }
       renderPagedItems(resourceList, selectedStage, "pull requests", selectedPulls, (pr) => {
         addPull(resourceList, pr, snapshot,
-          selectedStage === "review" ? "Ready for approval" : pr.draft ? "Draft" : "Needs verification",
-          selectedStage === "review" ? "good" : "warn");
+          pr.draft ? "Draft" : selectedStage === "review" ? "Ready for approval" : "Needs verification",
+          selectedStage === "review" && !pr.draft ? "good" : "warn");
       }, "No matching open pull requests found in the fetched page.", errorMessage);
     }
     if (workflowList && selectedStage !== "deploy" && selectedStage !== "build") {
@@ -1018,8 +982,9 @@ function render(snapshot) {
   $("map-build").textContent = activeWorkerRuns ? `${activeWorkerRuns.length} active shown` : "Run load failed";
   $("map-verify").textContent = pulls
     ? `${pulls.filter((pr) => !readyForHumanReview(pr, snapshot)).length} need verification` : "PR load failed";
-  $("map-review").textContent = pulls
-    ? `${pulls.filter((pr) => readyForHumanReview(pr, snapshot)).length} ready for review` : "PR load failed";
+  const reviewCount = pulls?.filter((pr) => shownInReview(pr, snapshot)).length;
+  $("map-review").textContent = reviewCount == null ? "PR load failed"
+    : `${reviewCount} ${reviewCount === 1 ? "PR" : "PRs"} shown`;
   const publishRuns = publicationRuns(snapshot);
   $("map-deploy").textContent = publishRuns === null ? "Run load failed"
     : publishRuns.length ? publicationStatus(publishRuns[0])
@@ -1069,7 +1034,7 @@ function render(snapshot) {
   document.querySelectorAll(".stage").forEach((button) => {
     const values = { find: openIssues?.length, triage: readyIssues?.length,
       build: activeWorkerRuns?.length, verify: pulls?.filter((pr) => !readyForHumanReview(pr, snapshot)).length,
-      review: pulls?.filter((pr) => readyForHumanReview(pr, snapshot)).length };
+      review: pulls?.filter((pr) => shownInReview(pr, snapshot)).length };
     if (button.dataset.stage in values) {
       const value = values[button.dataset.stage];
       button.setAttribute("data-activity", value == null ? "unknown" : value ? "active" : "idle");
@@ -1166,7 +1131,6 @@ async function refresh() {
 }
 
 function renderLearn() {
-  phaseResizeObserver?.disconnect();
   $("factory-delivery").hidden = false;
   $("factory-delivery-heading").classList.remove("visually-hidden");
   $("issue-flows-hint").textContent = "";
