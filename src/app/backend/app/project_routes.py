@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import delete, select, update
 from sqlalchemy.sql import ColumnElement, Select
 
@@ -37,8 +37,18 @@ def require_project(project: Project | None) -> Project:
     return project
 
 
+MAX_OFFSET = 2_147_483_647
+
+
+def page_link(path: str, limit: int, offset: int, rel: str) -> str:
+    # Relative to the request path only; the Host header is never reflected.
+    return f'<{path}?limit={limit}&offset={offset}>; rel="{rel}"'
+
+
 @router.get("", response_model=list[ProjectOutput])
 def list_projects(
+    request: Request,
+    response: Response,
     owner: CurrentIdentity,
     session: DbSession,
     limit: ProjectLimit = 25,
@@ -51,7 +61,21 @@ def list_projects(
         .order_by(*project_order(options))
         .where(*owner_filters(owner))
     )
-    return list(session.scalars(query.offset(offset).limit(limit)))
+    # One extra row reveals whether another owned project follows this page.
+    rows = list(session.scalars(query.offset(offset).limit(limit + 1)))
+    projects = rows[:limit]
+
+    links = []
+    if offset > 0:
+        prev_offset = max(offset - limit, 0)
+        if projects or session.scalar(query.offset(prev_offset).limit(1)) is not None:
+            links.append(page_link(request.url.path, limit, prev_offset, "prev"))
+    next_offset = offset + limit
+    if len(rows) > limit and next_offset <= MAX_OFFSET:
+        links.append(page_link(request.url.path, limit, next_offset, "next"))
+    if links:
+        response.headers["Link"] = ", ".join(links)
+    return projects
 
 
 @router.post("", response_model=ProjectOutput, status_code=201)

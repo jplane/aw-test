@@ -78,3 +78,53 @@ def test_project_listing_pages_newest_first(client, issue_token, settings):
         with client.app.state.session_factory() as session:
             session.execute(delete(Project).where(Project.owner_object_id == owner_id))
             session.commit()
+
+
+def test_project_listing_link_headers(client, issue_token, settings):
+    owner_id = uuid4()
+    owner = {"Authorization": f"Bearer {issue_token(oid=str(owner_id))}"}
+    other = {"Authorization": f"Bearer {issue_token()}"}
+    with client.app.state.session_factory() as session:
+        for index in range(5):
+            session.add(
+                Project(
+                    owner_tenant_id=settings.entra_tenant_id,
+                    owner_object_id=owner_id,
+                    name=f"Page {index}",
+                    created_at=datetime(2024, 1, 1, tzinfo=UTC) + timedelta(days=index),
+                )
+            )
+        session.commit()
+
+    def links(query, headers=owner):
+        response = client.get(f"{PROJECTS}{query}", headers=headers)
+        assert response.status_code == 200
+        return response.headers.get("link", "")
+
+    try:
+        first = links("?limit=2")
+        assert first == f'<{PROJECTS}?limit=2&offset=2>; rel="next"'
+        middle = links("?limit=2&offset=2")
+        assert middle == (
+            f'<{PROJECTS}?limit=2&offset=0>; rel="prev", '
+            f'<{PROJECTS}?limit=2&offset=4>; rel="next"'
+        )
+        last = links("?limit=2&offset=4")
+        assert last == f'<{PROJECTS}?limit=2&offset=2>; rel="prev"'
+        assert (
+            links("?limit=2&offset=6") == f'<{PROJECTS}?limit=2&offset=4>; rel="prev"'
+        )
+        assert links("?limit=2&offset=7") == ""
+        assert links("?limit=2&offset=2147483647") == ""
+        assert links("?limit=2&offset=1") == (
+            f'<{PROJECTS}?limit=2&offset=0>; rel="prev", '
+            f'<{PROJECTS}?limit=2&offset=3>; rel="next"'
+        )
+        assert links("?limit=5") == ""
+        # Another account's projects never make a page look non-empty.
+        assert links("?limit=2&offset=0", headers=other) == ""
+        assert links("?limit=2&offset=1", headers=other) == ""
+    finally:
+        with client.app.state.session_factory() as session:
+            session.execute(delete(Project).where(Project.owner_object_id == owner_id))
+            session.commit()
