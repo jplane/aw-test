@@ -7,6 +7,19 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Distinguish unchanged releases from pending work
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6519005993)
+identified missing startup alerts and ambiguous delivery waits. A new PR
+could hide an earlier pending release, and an unchanged component left no
+durable outcome for the collector. Keep pending PRs independent of rework.
+Record verified no-ops separately from changed deployments, without updating
+the serving receipt or counting a cycle for no-op-only work. Surface failed
+workflow starts even before admission. [Deployment](../scripts/test_azure_deploy.py),
+[lineage](../src/factory/dashboard/test_lineage.py) and
+[UI](../src/factory/dashboard/test_ui.cjs) fixtures exercise these paths.
+Live receipt verification still requires the separate rollout.
+
 ## 2026-12-26: Recover worker links and qualify attention counts
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6518955267)

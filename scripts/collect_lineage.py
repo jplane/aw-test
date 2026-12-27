@@ -62,7 +62,7 @@ def components(files):
 
 def confirm(merge, releases, compare):
     changed = False
-    for release in sorted(releases, key=lambda r: r["at"]):
+    for release in sorted(releases, key=lambda r: (r["at"], r.get("unchanged", False))):
         component = release["component"]
         if component not in merge["parts"] or release["at"] < merge["merged"]:
             continue
@@ -355,7 +355,14 @@ class Collector:
                 (not worker or old.get("issue"))
                 and (old.get("usage") or not latest or key[1] > 1)
                 and old.get("state")
-                in ("created", "success", "noop", "blocked", "failure")
+                in (
+                    "created",
+                    "success",
+                    "noop",
+                    "blocked",
+                    "failure",
+                    "startup_failure",
+                )
             ):
                 return True
             record = self.run_record(run, latest=latest, known_issue=old.get("issue"))
@@ -547,13 +554,18 @@ class Collector:
         for number in sorted(pulls):
             self.pull(number, worker_links)
         releases = []
+        start_ms = max(self.start, self.now - 7 * DAY) * 1000
         for component in COMPONENTS:
             table = self.service.get_table_client("deployments" + component)
             rows = table.query_entities(
-                query_filter="PartitionKey eq @part and RowKey ge @start and RowKey lt 'event;'",
+                query_filter=(
+                    "PartitionKey eq @part and ((RowKey ge @start and RowKey lt 'event;') "
+                    "or (RowKey ge @unchanged and RowKey lt 'unchanged;'))"
+                ),
                 parameters={
                     "part": component,
-                    "start": f"event:{max(self.start, self.now - 7 * DAY) * 1000:016d}:",
+                    "start": f"event:{start_ms:016d}:",
+                    "unchanged": f"unchanged:{start_ms:016d}:",
                 },
                 results_per_page=100,
             )

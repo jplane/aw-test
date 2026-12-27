@@ -29,6 +29,8 @@ publication links. **Activity** opens relay, worker and workflow status.
 If an alert source is incomplete, **Needs attention** shows a lower bound
 such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
 coverage. Only a complete, current read shows **Nothing waiting**.
+**Failed to start** links directly to the workflow run, even when startup
+failed before a worker could be associated with an issue.
 
 ![Focus on a failed check](../../../docs/images/factory-dashboard-focus.png)
 
@@ -62,6 +64,9 @@ one minute; automatic refresh starts off.
   until issue links are known.
 - **Deployments:** verified changed components in 24 hours. Counts exclude
   publication alone, no-ops, rollbacks, skipped and failed deployments.
+  A verified unchanged component clears its wait without adding a delivery
+  time. **Waiting to ship** keeps earlier pending PRs visible while a new
+  rework PR moves through validation and approval.
 - **Service health:** select 15m, 1h or 24h. Application shows requests/s,
   5xx fraction and p95 latency. Dashboard and relay show operations/s,
   failure fraction and p95 duration. Use **Monitor**, **App Insights** or

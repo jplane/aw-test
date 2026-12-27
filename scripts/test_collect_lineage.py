@@ -709,6 +709,34 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(merge["parts"]["app"]["at"], 30)
             self.assertIsNone(merge["parts"]["dashboard"])
 
+    def test_unchanged_disposition_is_ancestry_bound_and_survives_later_rollouts(self):
+        merge = {"merged": 10, "sha": "a" * 40, "parts": {"app": None}}
+        marker = {
+            "RowKey": "unchanged:0000000000020000:12345678-1234-1234-1234-123456789abc",
+            "verified_at": 20,
+            "schema": 2,
+            "receipt": json.dumps(
+                {
+                    "source_sha": "b" * 40,
+                    "serving_sha": "c" * 40,
+                    "manifest_digest": "sha256:" + "d" * 64,
+                    "publication_run_id": 77,
+                    "publication_run_attempt": 1,
+                }
+            ),
+        }
+        unchanged = collect.receipt(marker, "app")
+        self.assertTrue(unchanged["unchanged"])
+        self.assertFalse(collect.confirm(merge, [unchanged], lambda *_: "diverged"))
+        self.assertIsNone(merge["parts"]["app"])
+        deployed = {"at": 30, "sha": "e" * 40, "component": "app"}
+        self.assertTrue(
+            collect.confirm(merge, [deployed, unchanged], lambda *_: "ahead")
+        )
+        self.assertEqual(merge["parts"]["app"], unchanged)
+        self.assertFalse(collect.confirm(merge, [deployed], lambda *_: "ahead"))
+        self.assertEqual(merge["parts"]["app"], unchanged)
+
     def test_reconciliation_replays_verified_rollout_once_with_no_configuration_leak(
         self,
     ):
@@ -757,6 +785,17 @@ class CollectorTests(unittest.TestCase):
                 "receipt": json.dumps(release),
             }
         )
+        unchanged = {key: value for key, value in release.items() if key != "revisions"}
+        unchanged["serving_sha"] = "c" * 40
+        tables["deploymentsrelay"].create_entity(
+            {
+                "PartitionKey": "relay",
+                "RowKey": f"unchanged:{(now - 5) * 1000:016d}:12345678-1234-1234-1234-123456789abc",
+                "schema": 2,
+                "verified_at": now - 5,
+                "receipt": json.dumps(unchanged),
+            }
+        )
 
         def get(path, **kwargs):
             responses = {
@@ -772,7 +811,7 @@ class CollectorTests(unittest.TestCase):
                     "changed_files": 1,
                     "merge_commit_sha": sha,
                 },
-                "/pulls/2/files": [{"filename": "src/factory/dashboard/app.js"}],
+                "/pulls/2/files": [{"filename": "src/factory/factory_telemetry.py"}],
                 "/pulls/2/reviews": [],
                 "/commits/" + "b" * 40 + "/check-runs": {"check_runs": []},
                 "/issues/1": {
@@ -795,5 +834,9 @@ class CollectorTests(unittest.TestCase):
         result = project({"generated_at": collect.iso(now)}, history)
         self.assertEqual(result["median"], 290)
         self.assertEqual(len(result["cycles"]), 1)
+        self.assertFalse(result["pending"])
+        self.assertEqual(
+            [r["component"] for r in result["cycles"][0]["releases"]], ["dashboard"]
+        )
         self.assertEqual(result["cycles"][0]["releases"][0]["publication"], 77)
         self.assertNotIn("image", json.dumps(result))

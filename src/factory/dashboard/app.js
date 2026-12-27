@@ -340,9 +340,18 @@ function alerts() {
   );
   const seen = new Set(result.map((a) => a.run));
   for (const run of runs()) {
-    if (!workflows.has(run.workflow_id) || seen.has(run.id)) continue;
-    if (["failure", "timed_out", "action_required"].includes(run.conclusion) || run.status === "waiting") {
-      result.push({ action: run.name, run: run.id, reason: run.conclusion || run.status });
+    const startupFailed = run.conclusion === "startup_failure";
+    if (!valid(run.id) || seen.has(run.id) || (!startupFailed && !workflows.has(run.workflow_id))) continue;
+    if (
+      startupFailed ||
+      ["failure", "timed_out", "action_required"].includes(run.conclusion) ||
+      run.status === "waiting"
+    ) {
+      result.push({
+        action: startupFailed ? "Failed to start" : run.name || "Workflow",
+        run: run.id,
+        reason: startupFailed ? run.name : run.conclusion || run.status,
+      });
       seen.add(run.id);
     }
   }
@@ -371,7 +380,7 @@ function alertButton(a) {
   };
   const type = a.action.includes("review")
     ? "review"
-    : a.action.includes("failed") || a.reason === "failure"
+    : a.action.toLowerCase().includes("failed") || a.reason === "failure"
       ? "bad"
       : "ask";
   const summary = [a.issue && `#${a.issue}`, a.pr && `PR ${a.pr}`, a.reason || (a.run && `Run ${a.run}`)]
@@ -718,7 +727,7 @@ function jobs(items, base) {
       const style =
         status === "success"
           ? "good"
-          : status === "failure"
+          : status === "failure" || status === "startup_failure"
             ? "bad"
             : status === "Owner review"
               ? "ask"

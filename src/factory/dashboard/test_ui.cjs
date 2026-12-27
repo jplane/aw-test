@@ -175,6 +175,23 @@ test("phase details and spend use the exact observed attempt, not another retry"
   assert.doesNotMatch(text(ui), /wrong|attempt 2.*30 AIC/);
 });
 
+test("a workflow startup failure links to the failed run even before worker admission", async () => {
+  const data = fixture();
+  data.flow.attention = [];
+  Object.assign(data.runs.data.workflow_runs[0], { status: "completed", conclusion: "startup_failure" });
+  data.workflows = { data: null, error: "Unavailable" };
+  const ui = await setup(data);
+  const alert = ui.control("attention-11-0");
+  assert.match(alert.textContent, /Failed to start/);
+  alert.click();
+  const links = Array.from(ui.elements.dialog.querySelectorAll("a"));
+  assert.ok(links.some((l) => l.href.endsWith("/actions/runs/11")));
+  data.flow.attention = [{ issue: 436, run: 11, action: "Worker failed to start" }];
+  const linked = await setup(data);
+  assert.equal(linked.control("attention-11-0"), undefined);
+  assert.ok(linked.control("attention-436-0"));
+});
+
 test("Learn decisions and workflow alerts are actionable without duplicating a worker failure", async () => {
   const data = fixture();
   data.runs.data.workflow_runs[0].status = "completed";

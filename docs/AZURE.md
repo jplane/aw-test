@@ -196,6 +196,8 @@ gate. Do not activate the collector as a side effect of a foundation update.
    and attempt, manifest digest, revision names/images and verification time,
    never the full controller state. Legacy rows still contribute to observed
    component counts only. Rollbacks and no-ops generate no delivery events.
+   After an unchanged component passes revision and public smoke checks,
+   verify its separate `unchanged:` receipt and unchanged serving SHA.
 4. With operator authorization, set `FACTORY_LINEAGE_ENABLED=true` and run
    [Factory lineage](../.github/workflows/factory-lineage.yml) from `main`.
    Its first successful initialization creates the `control/current` UTC
@@ -221,7 +223,10 @@ GitHub filters by original creation time, so collection also scans the
 ID. Only post-cutover attempts enter storage. An unreadable attempt leaves
 the checkpoint unchanged. Replay skips saved attempts but continues looking
 for missing earlier attempts within the recovery window. The merge commit
-must be the deployed source or its ancestor.
+must be the release source or its ancestor. The collector reads both
+`event:` (changed) and `unchanged:` (no-op) rows. The first verified outcome
+for each required component settles its wait. Only changed components
+contribute a deployment timestamp or increment the deployment count.
 
 Usage and admission are independent. The collector retries unreadable
 attempt-specific admission receipts even if spend was already recorded.
@@ -339,8 +344,9 @@ The SHA watermark also records `watermark_publication` with the producer run
 ID and attempt. For the same source SHA, normal deployments are ordered by run
 ID first, then attempt; superseded generations are skipped, including manually
 requested normal deployments. Use an explicit recorded rollback to restore an
-older generation. Unchanged releases advance this generation evidence without
-rewriting the serving receipt, while changed releases save it before possible
+older generation. Unchanged releases atomically record the checked publication
+and its serving SHA alongside the watermark without rewriting the serving
+receipt. Changed releases save the watermark before possible
 Azure mutation. Rollback preserves both watermarks. Existing same-SHA verified
 and previous receipts provide a generation floor when reading legacy state.
 Unchanged inputs verify the existing serving revision without restarting it

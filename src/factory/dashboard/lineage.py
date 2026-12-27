@@ -117,6 +117,13 @@ def deliveries(history, open_links, workers, now):
             grouped[number].append(item)
     pending, completed, merged = {}, [], set()
     for number, merges in grouped.items():
+        waiting = [
+            m["pr"]
+            for m in merges
+            if not m.get("complete") or not all(m["parts"].values())
+        ]
+        if waiting:
+            pending[number] = waiting
         if number in open_links:
             continue
         info = history.get("issues", {}).get(str(number), {})
@@ -128,11 +135,16 @@ def deliveries(history, open_links, workers, now):
         )
         if reentry <= max(m["merged"] for m in merges):
             merged.add(number)
-        parts = [part for merge in merges for part in merge["parts"].values()]
-        if not parts and all(m.get("complete") for m in merges):
+        if waiting:
             continue
-        if not all(m.get("complete") for m in merges) or not all(parts):
-            pending[number] = [m["pr"] for m in merges]
+        # Unchanged components settle the wait but are not deployments.
+        parts = [
+            part
+            for merge in merges
+            for part in merge["parts"].values()
+            if not part.get("unchanged")
+        ]
+        if not parts:
             continue
         end = max(p["at"] for p in parts)
         start = info.get("first")
@@ -140,6 +152,7 @@ def deliveries(history, open_links, workers, now):
             number in merged
             and start
             and history["cutover"] <= start <= min(m["merged"] for m in merges)
+            and end >= max(m["merged"] for m in merges)
             and now - 7 * DAY < end <= now
         ):
             completed.append(
@@ -308,7 +321,7 @@ def project(snapshot, history=None):
                 ),
             )
             if stage == "delivery":
-                pending[number] = details["prs"]
+                pending.setdefault(number, []).extend(details["prs"])
                 continue
         elif number in merged:
             continue
@@ -325,11 +338,19 @@ def project(snapshot, history=None):
                 worker
                 and worker["at"] >= (since or 0)
                 and worker["state"]
-                in ("blocked", "failure", "cancelled", "noop", "unresolved")
+                in (
+                    "blocked",
+                    "failure",
+                    "startup_failure",
+                    "cancelled",
+                    "noop",
+                    "unresolved",
+                )
             ):
                 status = {
                     "noop": "No change",
                     "blocked": "Needs input",
+                    "startup_failure": "Worker failed to start",
                     "unresolved": "Check worker result",
                 }.get(worker["state"], "Worker stopped")
                 alerts.append({"issue": number, "run": worker["id"], "action": status})

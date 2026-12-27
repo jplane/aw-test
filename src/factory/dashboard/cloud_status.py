@@ -20,28 +20,33 @@ def receipt(row, component):
     value = json.loads(row["receipt"])
     source = value["source_sha"]
     targets = {"backend", "frontend"} if component == "app" else {component}
-    if (
-        not re.fullmatch("[0-9a-f]{40}", source)
-        or not re.fullmatch("sha256:[0-9a-f]{64}", value["manifest_digest"])
-        or set(value["revisions"]) != targets
+    if not re.fullmatch("[0-9a-f]{40}", source) or not re.fullmatch(
+        "sha256:[0-9a-f]{64}", value["manifest_digest"]
     ):
         raise ValueError("Invalid deployment identity")
     for key in ("publication_run_id", "publication_run_attempt"):
         if type(value[key]) is not int or value[key] <= 0:
             raise ValueError("Invalid publication")
-    for name, rev in value["revisions"].items():
-        image = ("app-" if component == "app" else "factory-") + name
-        if not re.fullmatch(
-            r"ghcr\.io/jplane/aw-test-" + image + r"@sha256:[a-f0-9]{64}", rev["image"]
-        ) or not re.fullmatch("[a-z0-9-]{1,128}", rev["name"]):
-            raise ValueError("Invalid revision")
-    return {
+    result = {
         "component": component,
         "at": row["verified_at"],
         "sha": source,
         "publication": value["publication_run_id"],
         "attempt": value["publication_run_attempt"],
     }
+    if row["RowKey"].startswith("unchanged:"):
+        if not re.fullmatch("[0-9a-f]{40}", value["serving_sha"]):
+            raise ValueError("Invalid serving source")
+        return {**result, "unchanged": True}
+    if set(value["revisions"]) != targets:
+        raise ValueError("Invalid deployment targets")
+    for name, rev in value["revisions"].items():
+        image = ("app-" if component == "app" else "factory-") + name
+        if not re.fullmatch(
+            r"ghcr\.io/jplane/aw-test-" + image + r"@sha256:[a-f0-9]{64}", rev["image"]
+        ) or not re.fullmatch("[a-z0-9-]{1,128}", rev["name"]):
+            raise ValueError("Invalid revision")
+    return result
 
 
 def lineage_item(row):

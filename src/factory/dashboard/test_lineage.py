@@ -370,6 +370,95 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(delivered["median"], 850)
         self.assertEqual(delivered["cycles"][0]["prs"], [8, 9])
 
+    def test_open_rework_does_not_hide_or_replace_a_pending_rollout(self):
+        snap = fixture()
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"7": {"first": NOW - 900}},
+            "merges": [
+                {
+                    "pr": 8,
+                    "issues": [7],
+                    "merged": NOW - 600,
+                    "complete": True,
+                    "parts": {"app": None},
+                },
+                {
+                    "pr": 6,
+                    "issues": [7],
+                    "merged": NOW - 700,
+                    "complete": True,
+                    "parts": {"relay": {"at": NOW - 400}},
+                },
+            ],
+        }
+        pr = {"number": 9, "issue_numbers": [7], "draft": True}
+        snap["pulls"]["data"] = [pr]
+        checks = evidence()
+        snap["checks"]["9"] = checks
+        validating = project(snap, history)
+        self.assertEqual(validating["items"][0]["stage"], "validate")
+        self.assertEqual(validating["pending"], [{"issue": 7, "prs": [8]}])
+        pr["draft"] = False
+        gate = next(
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+        )
+        gate.update(review_outcome="accepted", conclusion="success")
+        self.assertEqual(
+            project(snap, history)["pending"], [{"issue": 7, "prs": [8, 9]}]
+        )
+        history["merges"][0]["parts"]["app"] = {"at": NOW - 50}
+        result = project(snap, history)
+        self.assertEqual(result["pending"], [{"issue": 7, "prs": [9]}])
+        self.assertIsNone(result["median"])
+
+    def test_verified_noop_clears_only_its_component_without_counting_as_deployment(
+        self,
+    ):
+        parts = {"app": {"at": NOW - 100, "unchanged": True}}
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"7": {"first": NOW - 900}},
+            "merges": [
+                {
+                    "pr": 8,
+                    "issues": [7],
+                    "merged": NOW - 600,
+                    "complete": True,
+                    "parts": parts,
+                }
+            ],
+        }
+        result = project(fixture(), history)
+        self.assertFalse(result["pending"])
+        self.assertIsNone(result["median"])
+        parts["dashboard"] = None
+        self.assertEqual(
+            project(fixture(), history)["pending"], [{"issue": 7, "prs": [8]}]
+        )
+        parts["dashboard"] = {"at": NOW - 300}
+        result = project(fixture(), history)
+        self.assertEqual(result["median"], 600)
+        self.assertEqual(result["cycles"][0]["releases"], [parts["dashboard"]])
+
+    def test_startup_failure_is_a_worker_handoff(self):
+        history = {
+            "cutover": NOW - DAY,
+            "runs": [
+                {
+                    "id": 11,
+                    "attempt": 1,
+                    "issue": 7,
+                    "state": "startup_failure",
+                    "at": NOW - 90,
+                    "end": NOW - 60,
+                }
+            ],
+        }
+        result = project(fixture(), history)
+        self.assertEqual(result["items"][0]["status"], "Worker failed to start")
+        self.assertEqual(result["attention"][0]["run"], 11)
+
     def test_unlinked_open_pr_suppresses_cycles_until_linkage_is_known(self):
         snap = fixture()
         snap["pulls"]["data"] = [{"number": 9, "issue_numbers": []}]
