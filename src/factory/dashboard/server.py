@@ -9,6 +9,7 @@ import math
 import os
 import re
 import subprocess
+import threading
 import time
 import zipfile
 import zlib
@@ -70,6 +71,7 @@ class GitHub:
         self.token = token
         self.opener = build_opener(NoRedirect())
         self.cache = {}
+        self._cache_lock = threading.Lock()
         self.usage_cache = {}
         self.deadline = None
 
@@ -87,7 +89,8 @@ class GitHub:
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        cached = self.cache.get(path)
+        with self._cache_lock:
+            cached = self.cache.get(path)
         if cached and cached.get("etag"):
             headers["If-None-Match"] = cached["etag"]
         request = Request(API + path, headers=headers, method="GET")
@@ -112,9 +115,10 @@ class GitHub:
                     "etag": response.headers.get("ETag"),
                     "remaining": response.headers.get("X-RateLimit-Remaining"),
                 }
-                if len(self.cache) >= 512:
-                    self.cache.pop(next(iter(self.cache)))
-                self.cache[path] = result
+                with self._cache_lock:
+                    if path not in self.cache and len(self.cache) >= 512:
+                        self.cache.pop(next(iter(self.cache)))
+                    self.cache[path] = result
                 return result
         except HTTPError as error:
             if error.code == 304 and cached:
