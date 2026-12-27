@@ -100,7 +100,10 @@ tests cover a closed issue that still has the label, including an issue closed
 after the event snapshot. Reopening an issue does not dispatch the worker,
 because only label events trigger it. Before requeueing reopened work, a
 maintainer must review its acceptance criteria and remove then reapply
-`factory:ready` while the issue is open.
+`factory:ready` while the issue is open. Relabeling starts an admission run but
+cannot re-admit an issue with an existing worker PR: the worker rejects matching
+PRs even when they are closed or merged. Use a separate reviewed issue for any
+additional work after a worker PR already exists.
 
 Elevated-scope regressions must cover the affected risk: data exposure and unavailable
 sources for server reads, authorization/isolation for new routes, schema

@@ -126,6 +126,12 @@ class WorkerScopeTest(unittest.TestCase):
           const issue = {number: 1, state: process.argv[4] || "open",
                          title: "title", body: "body",
                          labels: [{name: "factory:ready"}]};
+          const priorPRState = process.argv[6];
+          const priorPRs = priorPRState === "none" ? [] : [{
+            number: 2,
+            state: priorPRState === "open" ? "open" : "closed",
+            merged_at: priorPRState === "merged" ? "merged-at" : null,
+          }];
           const context = {eventName: "issues", repo: {owner: "o", repo: "r"},
                            payload: {action: "labeled", issue,
                                      label: {name: "factory:ready"}}};
@@ -133,7 +139,9 @@ class WorkerScopeTest(unittest.TestCase):
             issues: {get: async () => ({data: {...issue,
               state: process.argv[5] || issue.state,
               labels: process.argv[3] === "revoked" ? [] : issue.labels}})},
-            pulls: {list: async () => ({data: []})},
+            pulls: {list: async ({head, state}) => ({
+              data: head === "o:factory/issue-1" && state === "all" ? priorPRs : [],
+            })},
           }};
           const core = {info: () => {}, setOutput: (key, value) => {
             if (key === "ready") console.log(JSON.stringify(value));
@@ -147,18 +155,23 @@ class WorkerScopeTest(unittest.TestCase):
             script = textwrap.dedent(
                 step.split("          script: |\n", 1)[1].split("\n\n", 1)[0].split("\n      - name:", 1)[0]
             )
-            for worker, label_state, event_state, live_state, expected in (
-                ("true", "ready", "open", "open", True),
-                ("false", "ready", "open", "open", False),
-                ("true", "revoked", "open", "open", False),
-                ("true", "ready", "closed", "closed", False),
-                ("true", "ready", "open", "closed", False),
+            for worker, label_state, event_state, live_state, prior_pr_state, expected in (
+                ("true", "ready", "open", "open", "none", True),
+                ("false", "ready", "open", "open", "none", False),
+                ("true", "revoked", "open", "open", "none", False),
+                ("true", "ready", "closed", "closed", "none", False),
+                ("true", "ready", "closed", "open", "none", False),
+                ("true", "ready", "open", "closed", "none", False),
+                ("true", "ready", "open", "open", "open", False),
+                ("true", "ready", "open", "open", "closed", False),
+                ("true", "ready", "open", "open", "merged", False),
             ):
                 with self.subTest(
                     worker=worker,
                     label=label_state,
                     event_state=event_state,
                     live_state=live_state,
+                    prior_pr_state=prior_pr_state,
                 ):
                     result = subprocess.run(
                         [
@@ -170,6 +183,7 @@ class WorkerScopeTest(unittest.TestCase):
                             label_state,
                             event_state,
                             live_state,
+                            prior_pr_state,
                         ],
                         check=True,
                         capture_output=True,
