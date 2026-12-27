@@ -21,8 +21,14 @@ incidental mentions. Closing references stay out of narrative text because
 even a negated closing phrase can close an issue; [PR #77](https://github.com/jplane/aw-test/pull/77)
 demonstrated that failure mode. Focused prompt-contract regressions cover
 resolved, partial/research, incidental, and multiple-issue cases. GitHub's
-actual closure behavior remains unverified until a PR with a closing reference
-is merged into the default branch.
+actual closure behavior and the worker's emitted relationship text remain
+unverified; prompt-contract tests do not exercise a live worker PR. After this
+policy lands, a maintainer must supervise a separate worker-generated PR and
+confirm the issue is closed after that PR merges into the default branch. Keep
+issue #68 open for that trial and its remaining acceptance work: review the
+historical #46/#65 disposition and document whether closure removes
+`factory:ready` or retains it as metadata, while keeping closed issues
+ineligible for worker admission.
 
 ## 2026-12-27: Treat a merged PR as a UX publication no-op
 
