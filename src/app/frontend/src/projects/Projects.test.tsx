@@ -5,7 +5,29 @@ import { ApiError } from '../api';
 import { Projects } from './Projects';
 import styles from './Projects.module.css';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it('keeps a project when Delete confirmation is declined', async () => {
+  const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
+  const api = { list: vi.fn().mockResolvedValue([project]), save: vi.fn(), remove: vi.fn() };
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const user = userEvent.setup();
+
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+  expect(confirm).toHaveBeenCalledWith('Delete "Alpha"?');
+  expect(api.remove).not.toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: 'Alpha' })).toBeVisible();
+  confirm.mockRestore();
+});
 
 it('clears entered and whitespace-only values without making requests', async () => {
   const api = { list: vi.fn().mockResolvedValue([]), save: vi.fn(), remove: vi.fn() };
