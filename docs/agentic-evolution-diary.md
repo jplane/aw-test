@@ -47,8 +47,24 @@ Reapplying `factory:ready` to closed #123 triggered
 The admission check did not record or publish an admission receipt, and the
 agent, detection, recheck, and safe-output jobs were skipped. No additional PR
 was created. This verifies rejection at event-time admission for a closed issue;
-the regression tests also cover an issue closed after the event snapshot. The
-remaining #68 follow-up is recorded in [PR #124](https://github.com/jplane/aw-test/pull/124).
+the regression tests also cover an issue closed after the event snapshot.
+[PR #124](https://github.com/jplane/aw-test/pull/124) merged the final
+documentation and admission-test follow-up; #68's acceptance criteria are complete.
+
+## 2026-12-27: Test worker requeue admission boundaries
+
+Review of [PR #124](https://github.com/jplane/aw-test/pull/124#discussion_r5067464166)
+found the eligibility harness lacked a closed-event/open-live case, which could
+not independently protect the event-state guard. The regression now checks this
+case for both admission checks. A related
+[review note](https://github.com/jplane/aw-test/pull/124#discussion_r5067464183)
+identified that relabeling cannot admit an issue with an existing worker PR.
+The worker already rejects any PR on the issue's factory branch regardless of
+state; the test now covers open, closed and merged PRs, and the worker-scope
+guide makes this requeue limitation explicit. No runtime workflow behavior
+changed. A live requeue with a prior worker PR was not separately exercised;
+the closed-issue rejection was verified by run
+[52142554951](https://github.com/jplane/aw-test/actions/runs/52142554951).
 
 ## 2026-12-27: Treat a merged PR as a UX publication no-op
 
