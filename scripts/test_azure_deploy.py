@@ -1,4 +1,5 @@
 import copy
+import json
 import unittest
 from unittest.mock import Mock, patch
 
@@ -77,13 +78,33 @@ class SelectionTests(unittest.TestCase):
         row = Mock()
         row.metadata = {"etag": "etag"}
         state.read = Mock(return_value=(row, {"operation": {"claim": state.claim}}))
-        value = {"operation": {"claim": state.claim}, "verified": {"source_sha": "a"}}
+        value = {
+            "operation": {"claim": state.claim},
+            "verified": {
+                "source_sha": "a" * 40,
+                "publication_run_id": 23,
+                "publication_run_attempt": 2,
+                "verified_at": 123456.0,
+                "manifest_digest": "sha256:" + "b" * 64,
+                "configuration": {"private": True},
+                "revisions": {
+                    "relay": {"name": "ready", "image": "image", "fqdn": "private"}
+                },
+            },
+        }
         state.save(value, event_at=123456.0)
         operations = state.table.submit_transaction.call_args.args[0]
         self.assertEqual([item[0] for item in operations], ["update", "create"])
         self.assertEqual(operations[0][1]["PartitionKey"], "relay")
         self.assertEqual(operations[1][1]["PartitionKey"], "relay")
         self.assertEqual(operations[1][1]["verified_at"], 123456.0)
+        event = json.loads(operations[1][1]["receipt"])
+        self.assertEqual(event["publication_run_attempt"], 2)
+        self.assertEqual(event["source_sha"], "a" * 40)
+        self.assertEqual(
+            event["revisions"]["relay"], {"name": "ready", "image": "image"}
+        )
+        self.assertNotIn("configuration", event)
         self.assertEqual(operations[0][2]["etag"], "etag")
 
     def test_docs_and_unrelated_components_do_not_restart_a_component(self):

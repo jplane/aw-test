@@ -173,6 +173,39 @@ async function hashFile(file) {
   return createHash('sha256').update(await readFile(file)).digest('hex');
 }
 
+async function mockDashboard(page) {
+  const dashboardRequire = createRequire(path.join(dashboardDirectory, 'ui_test_helpers.cjs'));
+  const { fixture, evidence } = dashboardRequire('./ui_test_helpers.cjs');
+  const snapshot = fixture();
+  await page.route('**/api/**', (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify(route.request().url().endsWith('/api/snapshot') ? snapshot : evidence(route.request().url())),
+  }));
+}
+
+if (process.argv.includes('--dashboard-docs')) {
+  const { chromium } = await import('@playwright/test');
+  const browser = await chromium.launch({ headless: true });
+  let server;
+  try {
+    server = await startDashboardServer(dashboardDirectory, dashboardPort);
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    await mockDashboard(page);
+    await page.goto(dashboardUrl, { waitUntil: 'networkidle' });
+    for (const view of ['flow', 'focus', 'age']) {
+      if (view !== 'flow') await page.locator('#theme').click();
+      await page.locator(view === 'focus' ? '[data-key="attention-433-445"]' : `#${view}`).click();
+      await page.mouse.move(1, 1);
+      const filename = `factory-dashboard${view === 'flow' ? '' : `-${view}`}.png`;
+      await page.screenshot({ path: path.join(repositoryRoot, 'docs/images', filename), fullPage: true });
+    }
+  } finally {
+    await browser.close();
+    await stopServer(server);
+  }
+  process.exit(0);
+}
+
 const relevant = parseBoolean('UX_RELEVANT');
 const reason = required('UX_REASON', /^[a-z_]+$/);
 const matchedPathCount = parseCount('UX_MATCHED_PATH_COUNT');
@@ -236,25 +269,11 @@ if (relevant) {
       },
     );
 
-    const dashboardRequire = createRequire(path.join(dashboardDirectory, 'ui_test_helpers.cjs'));
-    const { fixture } = dashboardRequire('./ui_test_helpers.cjs');
-    const dashboardFixture = fixture();
-    dashboardFixture.issues.data[0].title = 'Improve project setup';
-    dashboardFixture.pulls.data[0].title = 'Improve project setup';
     const dashboardScreenshots = await screenshot(
       browser,
       'dashboard',
       dashboardUrl,
-      async (page) => {
-        await page.route('**/api/snapshot', (route) => route.fulfill({
-          contentType: 'application/json',
-          body: JSON.stringify(dashboardFixture),
-        }));
-        await page.route('**/api/observe**', (route) => route.fulfill({
-          contentType: 'application/json',
-          body: JSON.stringify({ configured: false }),
-        }));
-      },
+      mockDashboard,
     );
 
     manifest.screenshots = [...projectScreenshots, ...dashboardScreenshots];

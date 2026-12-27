@@ -256,6 +256,10 @@ class ImageSelectionTests(unittest.TestCase):
 
     def test_factory_shared_dependencies_invalidate_both_factory_images(self):
         self.assertEqual(
+            set(self.selected("src/factory/factory_telemetry.py")),
+            {"app-frontend", "app-backend"},
+        )
+        self.assertEqual(
             set(self.selected("src/factory/uv.lock")),
             {"app-frontend", "app-backend"},
         )

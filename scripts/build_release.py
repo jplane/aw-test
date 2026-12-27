@@ -22,12 +22,14 @@ INPUTS = {
     "app-backend": ("src/app/backend/",),
     "factory-dashboard": (
         "src/factory/dashboard/",
+        "src/factory/factory_telemetry.py",
         "src/factory/pyproject.toml",
         "src/factory/uv.lock",
         ".github/workflows/",
     ),
     "factory-relay": (
         "src/factory/relay/",
+        "src/factory/factory_telemetry.py",
         "src/factory/pyproject.toml",
         "src/factory/uv.lock",
     ),

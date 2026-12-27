@@ -169,6 +169,20 @@ def variables(config, environment, identity, activation):
 def configure(config):
     for component in (*COMPONENTS, "validation"):
         protect_environment(config["prefix"] + "-" + component)
+    if "lineage" in config["identities"]:
+        environment = config["prefix"] + "-lineage"
+        identity = config["identities"]["lineage"]
+        if identity["name"] != environment:
+            raise ValueError("Unexpected lineage identity")
+        protect_environment(environment)
+        federate(config, environment, identity)
+        for name, value in {
+            "AZURE_CLIENT_ID": identity["clientId"],
+            "AZURE_TENANT_ID": config["tenantId"],
+            "AZURE_SUBSCRIPTION_ID": config["subscriptionId"],
+            "LINEAGE_ENDPOINT": config["storageEndpoint"],
+        }.items():
+            variable(environment, name, value)
     base = f"/subscriptions/{config['subscriptionId']}/resourceGroups/"
     validation = config["identities"]["validation"]
     if validation["name"] != config["prefix"] + "-validation":

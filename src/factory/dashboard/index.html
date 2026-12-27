@@ -3,73 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Factory dashboard</title>
+  <title>Factory · aw-test</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <h1 class="brand">AW<span>//</span>FACTORY</h1>
-    <span id="relay-state" class="pill" role="status" aria-label="Relay: Checking." title="Relay status has not been checked.">Relay: Checking</span>
-    <div class="controls">
-      <button id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">Theme: Light</button>
-      <details class="refresh-menu">
-        <summary>Refresh ▾</summary>
-        <div class="refresh-options">
-          <button id="refresh" type="button">Refresh now</button>
-          <label for="interval">Auto-refresh</label>
-          <select id="interval"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
-        </div>
-      </details>
-    </div>
-  </header>
-  <main>
-    <div id="notice" class="notice" role="status" hidden></div>
-    <section class="metric-strip" aria-label="Factory metrics">
-      <div class="metric-card"><span>AI spend · 24h</span><strong id="metric-ai">Loading</strong><small id="metric-ai-detail">Loading</small></div>
-      <div class="metric-card"><span>Deployments · 24h</span><strong id="metric-deploys">Loading</strong><small id="metric-deploys-detail">Loading</small></div>
-      <div class="metric-card"><span>Median cycle time</span><strong id="metric-cycle">Loading</strong><small id="metric-cycle-detail">Issue → merged PR</small></div>
-      <div class="metric-card"><span>Factory queue</span><strong id="metric-ready">Loading</strong><small id="metric-ready-detail">Loading</small></div>
-      <div class="metric-card"><span>Active work</span><strong id="metric-active">Loading</strong><small id="metric-active-detail">Loading</small></div>
-    </section>
-    <section class="flow-section" aria-label="Factory flow">
-      <div class="panel-header"><h2>Factory flow</h2><a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">View all runs →</a></div>
-      <div class="flow-content">
-        <nav class="map" aria-label="Factory stages">
-          <button class="stage" data-stage="find" type="button" aria-pressed="false"><span class="stage-number">01</span><strong>Find</strong><small id="map-find">Loading</small></button>
-          <button class="stage" data-stage="triage" type="button" aria-pressed="false"><span class="stage-number">02</span><strong>Triage</strong><small id="map-triage">Loading</small></button>
-          <button class="stage selected" data-stage="build" type="button" aria-pressed="true"><span class="stage-number">03</span><strong>Build</strong><small id="map-build">Loading</small></button>
-          <button class="stage" data-stage="verify" type="button" aria-pressed="false"><span class="stage-number">04</span><strong>Verify</strong><small id="map-verify">Loading</small></button>
-          <button class="stage" data-stage="review" type="button" aria-pressed="false"><span class="stage-number">05</span><strong>Review</strong><small id="map-review">Loading</small></button>
-          <button class="stage" data-stage="deploy" type="button" aria-pressed="false"><span class="stage-number">06</span><strong>Deploy</strong><small id="map-deploy">Loading</small></button>
-          <button class="stage" data-stage="learn" type="button" aria-pressed="false"><span class="stage-number">07</span><strong>Learn</strong><small id="map-learn">Select to load</small></button>
+  <main id="hud" class="board">
+    <div class="shell">
+      <header class="row wrap">
+        <div class="brand row" id="brand">Factory</div>
+        <a class="repo row" href="https://github.com/jplane/aw-test" target="_blank" rel="noopener">jplane / <b>aw-test</b> ↗</a>
+        <nav class="row" aria-label="Issue views">
+          <button id="flow">Flow</button><button id="focus">Focus</button><button id="age">Age</button>
         </nav>
-        <div id="factory-delivery" aria-labelledby="issue-flows-title">
-          <div id="factory-delivery-heading" class="detail-header"><h3 id="issue-flows-title" tabindex="-1">Build</h3><span id="issue-flows-count">Loading</span></div>
-          <p id="issue-flows-hint" class="hint"></p>
-          <div id="issue-flows" class="issue-flows"><p class="empty">Loading factory activity…</p></div>
-        </div>
-      </div>
-    </section>
-    <aside id="attention-panel" class="attention-panel" aria-labelledby="attention-title">
-      <div class="panel-header"><h2 id="attention-title" tabindex="-1">Attention queue</h2><span id="attention-count">Loading</span></div>
-      <div id="attention-summary" role="status">Loading observed activity...</div>
-      <section class="health-block" aria-labelledby="health-title">
-        <h3 id="health-title" tabindex="-1">Application health</h3>
-        <p id="health-status" class="health-status" role="status">Loading telemetry...</p>
-        <div class="health-grid">
-          <div><strong id="health-rate">—</strong><span>Req/s</span></div>
-          <div><strong id="health-errors">—</strong><span>5xx</span></div>
-          <div><strong id="health-p95">—</strong><span>P95</span></div>
-        </div>
-        <div id="health-links" class="health-links"></div>
-      </section>
-      <section class="health-block" aria-labelledby="factory-health-title">
-        <h3 id="factory-health-title">Factory health · 15 minutes</h3>
-        <div id="factory-health" role="status">Loading factory metrics...</div>
-      </section>
-    </aside>
-    <footer><span id="provenance"></span><a href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener noreferrer">Open GitHub Actions ↗</a></footer>
+        <input type="search" id="filter" aria-label="Filter issues" placeholder="Filter issues">
+        <span class="grow"></span>
+        <button id="activity" class="small">Activity</button>
+        <button id="refresh" class="link">Refresh</button>
+        <select id="interval" aria-label="Automatic refresh">
+          <option value="0">Off</option><option value="30">30s</option><option value="60">1m</option>
+        </select>
+        <button id="theme" class="link">Dark</button>
+        <a class="link" href="https://github.com/jplane/aw-test/issues" target="_blank" rel="noopener">Issues ↗</a>
+        <a class="link" href="https://github.com/jplane/aw-test/actions" target="_blank" rel="noopener">Actions ↗</a>
+      </header>
+      <div id="notice" role="status" class="small">Loading factory…</div>
+      <div id="issue-flows" class="stack" tabindex="-1"></div>
+    </div>
+    <dialog id="dialog" aria-labelledby="detail"></dialog>
   </main>
 </body>
 </html>

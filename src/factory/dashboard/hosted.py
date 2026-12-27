@@ -170,16 +170,24 @@ def create_app(preview_port=None):
         nonlocal cached, expires
         with lock:
             if cached is None or time.monotonic() >= expires:
-                cached = server.snapshot(github)
+                github.deadline = time.monotonic() + 15
+                try:
+                    cached = (
+                        server.snapshot(github, status.lineage())
+                        if status
+                        else server.snapshot(github)
+                    )
+                finally:
+                    github.deadline = None
                 expires = time.monotonic() + 60
             value = copy.deepcopy(cached)
             workflows = value.get("workflows", {}).get("data")
-            for key in ("runs", "publication_runs"):
-                remember_runs(value.get(key, {}).get("data"), workflows)
+            remember_runs(value.get("runs", {}).get("data"), workflows)
             value["relay"] = relay()
             value["deployments"] = deployments.read()
             history = status.deployment_history() if status else None
             value["deployment_history"] = history if isinstance(history, dict) else None
+            value["factory_metrics"] = server.factory_metrics(value)
             return value
 
     @app.get("/api/snapshot")
@@ -196,28 +204,18 @@ def create_app(preview_port=None):
                 return Response(status_code=400)
             return await run_in_threadpool(learn_data.read, github)
         if kind == "observe":
-            if set(query) - {"window", "trace_id", "source"} or any(
+            if set(query) - {"window", "source"} or any(
                 len(query.getlist(key)) != 1 for key in query
             ):
                 return Response(status_code=400)
-            if "source" in query and (
-                query["source"] not in ("metrics", "factory") or "trace_id" in query
-            ):
+            if query.get("source", "metrics") not in ("metrics", "factory"):
                 return Response(status_code=400)
             try:
 
                 def evidence():
                     if query.get("source") == "factory":
-                        if set(query) != {"source"}:
-                            raise ValueError("Factory metrics have a fixed window")
-                        return observe.read_factory()
-                    result = observe.read(
-                        window=query.get("window", "15m"),
-                        trace_id=query.get("trace_id"),
-                        metrics_only=query.get("source") == "metrics",
-                    )
-                    result["relay"] = relay()
-                    return result
+                        return observe.read_factory(query.get("window", "15m"))
+                    return observe.read(window=query.get("window", "15m"))
 
                 return await run_in_threadpool(evidence)
             except ValueError:
@@ -251,28 +249,7 @@ def create_app(preview_port=None):
 
             result = await run_in_threadpool(phases)
             return result if result is not None else Response(status_code=400)
-        if kind not in ("runs", "publication-runs"):
-            return Response(status_code=404)
-        if set(query) != {"page"} or len(query.getlist("page")) != 1:
-            return Response(status_code=400)
-        if (
-            not re.fullmatch(r"[0-9]{1,5}", query["page"])
-            or not 2 <= int(query["page"]) <= 10000
-        ):
-            return Response(status_code=400)
-
-        def page():
-            with lock:
-                result = server.run_page(
-                    github, int(query["page"]), kind == "publication-runs"
-                )
-                if cached:
-                    remember_runs(
-                        result.get("data"), cached.get("workflows", {}).get("data")
-                    )
-                return result
-
-        return await run_in_threadpool(page)
+        return Response(status_code=404)
 
     @app.get("/{path:path}")
     async def static(path: str, request: Request):

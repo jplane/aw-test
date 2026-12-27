@@ -7,6 +7,29 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Track an issue through deployment
+
+The former HUD mixed runs, issues and PRs; drafts could appear twice and
+the cycle metric had no complete inputs. [Issue #76](https://github.com/jplane/aw-test/issues/76)
+links to [merged PR #77](https://github.com/jplane/aw-test/pull/77) before the
+deployment history contract. [Worker run](https://github.com/jplane/aw-test/actions/runs/52020671144)
+created [PR #114](https://github.com/jplane/aw-test/pull/114), which closed
+without merge. Neither is a new delivery sample.
+
+Choose forward-only [lineage](../scripts/collect_lineage.py) with an admission
+receipt, trusted PR results and verified component events. The
+[gallery metrics example](https://github.github.com/gh-aw/gallery/metrics-analytics/)
+informed bounded collection. Use a deterministic, main-only OIDC job instead
+of an agent or repo memory for the joins. The worker still uses safe outputs;
+review policy is unchanged. The [HUD](../src/factory/dashboard/README.md)
+stays read-only and sends log/trace investigation to Azure.
+
+Local evidence: [collector replay](../scripts/test_collect_lineage.py),
+[stage tests](../src/factory/dashboard/test_lineage.py) and
+[synthetic Flow](images/factory-dashboard.png). Separate rollout approval,
+role verification, deployed cleanup and a new issue through its actual
+release remain pending. Follow the [cutover procedure](AZURE.md#factory-lineage-cutover).
+
 ## 2026-12-26: Restore detection reporting alongside telemetry
 
 The maintainer chose to retain GH-AW's detection tracking issue as a visible

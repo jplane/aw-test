@@ -5,13 +5,99 @@ import math
 import re
 import time
 
-from azure.core.exceptions import AzureError
+from azure.core.exceptions import AzureError, ResourceNotFoundError
 from azure.data.tables import TableServiceClient
 from azure.identity import ManagedIdentityCredential
 
 STATES = ("queued", "dispatching", "retrying", "failed", "accepted")
 COMPONENTS = ("app", "dashboard", "relay")
 EVENT_LIMIT = 1000
+
+
+def receipt(row, component):
+    if row.get("schema") != 2:
+        return None
+    value = json.loads(row["receipt"])
+    source = value["source_sha"]
+    targets = {"backend", "frontend"} if component == "app" else {component}
+    if (
+        not re.fullmatch("[0-9a-f]{40}", source)
+        or not re.fullmatch("sha256:[0-9a-f]{64}", value["manifest_digest"])
+        or set(value["revisions"]) != targets
+    ):
+        raise ValueError("Invalid deployment identity")
+    for key in ("publication_run_id", "publication_run_attempt"):
+        if type(value[key]) is not int or value[key] <= 0:
+            raise ValueError("Invalid publication")
+    for name, rev in value["revisions"].items():
+        image = ("app-" if component == "app" else "factory-") + name
+        if not re.fullmatch(
+            r"ghcr\.io/jplane/aw-test-" + image + r"@sha256:[a-f0-9]{64}", rev["image"]
+        ) or not re.fullmatch("[a-z0-9-]{1,128}", rev["name"]):
+            raise ValueError("Invalid revision")
+    return {
+        "component": component,
+        "at": row["verified_at"],
+        "sha": source,
+        "publication": value["publication_run_id"],
+        "attempt": value["publication_run_attempt"],
+    }
+
+
+def read_lineage(table, *, collecting=False):
+    """Bound the read and never return a half-loaded merge graph as a cycle."""
+    try:
+        state = table.get_entity("control", "current")
+    except ResourceNotFoundError:
+        return {}
+    if not collecting and state.get("writing"):
+        return {
+            "partial": True,
+            "cutover": state["cutover"],
+            "checked": state["checked"],
+        }
+    result = {
+        "cutover": state["cutover"],
+        "checked": state["checked"],
+        "partial": state["partial"],
+        "issues": {},
+        "runs": [],
+        "merges": [],
+        "pulls": {},
+    }
+    deadline = time.monotonic() + 8
+    for partition in ("issues", "pulls", "merges", "runs"):
+        rows = table.query_entities(
+            query_filter="PartitionKey eq @part",
+            parameters={"part": partition},
+            results_per_page=250,
+        )
+        for index, row in enumerate(rows):
+            if (
+                index >= 5000
+                or time.monotonic() > deadline
+                or row["schema"] != 1
+                or row["repo"] != "jplane/aw-test"
+            ):
+                raise ValueError("Incomplete lifecycle read")
+            item = json.loads(row["payload"])
+            if not isinstance(item, dict):
+                raise ValueError("Invalid projection")
+            if partition in ("issues", "pulls"):
+                result[partition][row["RowKey"]] = item
+            else:
+                result[partition].append(item)
+    if (
+        not collecting
+        and state.metadata["etag"]
+        != table.get_entity("control", "current").metadata["etag"]
+    ):
+        return {
+            "partial": True,
+            "cutover": state["cutover"],
+            "checked": state["checked"],
+        }
+    return result
 
 
 class CloudStatus:
@@ -28,6 +114,12 @@ class CloudStatus:
             connection_timeout=2,
             read_timeout=2,
         )
+
+    def lineage(self):
+        try:
+            return read_lineage(self.service.get_table_client("factorylineage"))
+        except (AzureError, ValueError, TypeError, KeyError, OSError):
+            return {"partial": True}
 
     def relay(self):
         try:
@@ -75,7 +167,7 @@ class CloudStatus:
         now = time.time()
         start = now - 24 * 60 * 60
         deadline = time.monotonic() + 8
-        result = {"count": 0, "components": {}, "checked_at": now}
+        result = {"count": 0, "components": {}, "checked_at": now, "events": []}
         for component in COMPONENTS:
             try:
                 if time.monotonic() >= deadline:
@@ -115,6 +207,7 @@ class CloudStatus:
                     if len(events) > EVENT_LIMIT:
                         break
                 count = 0
+                verified = []
                 for event in events[:EVENT_LIMIT]:
                     if not isinstance(event, dict):
                         raise ValueError("Invalid deployment event")
@@ -131,6 +224,11 @@ class CloudStatus:
                         raise ValueError("Invalid deployment event")
                     if start <= timestamp <= now:
                         count += 1
+                        verified.append(
+                            receipt(event, component)
+                            or {"component": component, "at": timestamp}
+                        )
+                result["events"].extend(verified)
                 result["count"] += count
                 result["components"][component] = {
                     "count": count,

@@ -1304,7 +1304,7 @@ class WorkerJobsTests(unittest.TestCase):
         self.assertIs(usage.call_args.args[1], result["workflows"])
         self.assertTrue(usage.call_args.args[1]["truncated"])
         self.assertEqual(github.paths, [])
-        self.assertEqual(result["worker_jobs"]["runs"], [])
+        self.assertNotIn("worker_jobs", result)
 
 
 if __name__ == "__main__":

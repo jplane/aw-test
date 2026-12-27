@@ -158,9 +158,3 @@ class PublicationSnapshotTests(unittest.TestCase):
             any("publish-images.yml/runs?" in path for path in github.paths)
         )
         self.assertNotIn("do-not-expose", json.dumps(snapshot))
-        page = server.run_page(github, 2, publication=True)
-        self.assertEqual(page["page"], 2)
-        self.assertIn(
-            "/actions/workflows/publish-images.yml/runs?branch=main&per_page=100&page=2",
-            github.paths,
-        )

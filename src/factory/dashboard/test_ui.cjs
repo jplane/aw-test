@@ -1,269 +1,225 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const test = require("node:test");
-const { fixture, setup } = require("./ui_test_helpers.cjs");
+const { fixture, setup, evidence } = require("./ui_test_helpers.cjs");
 
-test("dashboard uses a compact factory flow heading", () => {
-  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.doesNotMatch(html, /A read-only view of the automation and the people in its loop/);
-  assert.match(html, /Factory flow<\/h2>/);
+const text = (ui) => ui.elements["issue-flows"].textContent;
+const tick = () => new Promise(setImmediate);
+
+test("Flow opens Focus on the selected issue, stage tabs move and Age preserves selection", async () => {
+  const ui = await setup();
+  assert.equal(ui.stages.length, 5);
+  assert.equal(ui.control("issue-448"), undefined);
+  ui.control("all-backlog").click();
+  assert.ok(ui.control("issue-448"));
+  ui.control("stage-validate").click();
+  ui.control("issue-438").click();
+  assert.equal(ui.control("issue-438").getAttribute("aria-pressed"), "true");
+  ui.elements.age.click();
+  assert.match(text(ui), /Under 30m/);
+  ui.elements.focus.click();
+  assert.equal(ui.control("issue-438").getAttribute("aria-pressed"), "true");
+  ui.elements.flow.click();
+  ui.control("attention-433-445").click();
+  assert.equal(ui.control("issue-433").getAttribute("aria-pressed"), "true");
 });
 
-test("the seven stages follow the factory flow", () => {
-  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  const stages = [...html.matchAll(/<button class="stage(?: selected)?" data-stage="([^"]+)"/g)];
-  assert.deepEqual(stages.map((match) => match[1]),
-    ["find", "triage", "build", "verify", "review", "deploy", "learn"]);
+test("direct issue bookmark, check names and GitHub job links are head scoped and literal", async () => {
+  const data = fixture();
+  data.checks["445"].data.check_runs[0].name = "<em>untrusted</em>";
+  data.checks["445"].truncated = true;
+  const ui = await setup(data, { hash: "#view=focus&issue=433" });
+  assert.match(text(ui), /<em>untrusted<\/em>/);
+  assert.match(text(ui), /Partial/);
+  const links = Array.from(ui.elements["issue-flows"].querySelectorAll("a"));
+  assert.ok(links.some((l) => l.href.endsWith("/pull/445/checks?check_run_id=4450")));
+  assert.equal(ui.elements["issue-flows"].querySelectorAll("em").length, 4);
 });
 
-test("renders actual statuses", async () => {
-  const { elements, stages } = await setup();
-  assert.equal(elements["factory-delivery"].hidden, false);
-  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
-  assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), false);
-  assert.equal(elements["issue-flows-hint"].classes.has("visually-hidden"), false);
-  assert.equal(elements.notice.hidden, true);
-  assert.equal(elements.notice.textContent, "");
-  stages[2].click();
-  assert.equal(stages[2].classes.has("selected"), true);
-  assert.equal(elements["factory-delivery"].hidden, false);
-  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
+test("age excludes untracked work from time buckets but keeps it accessible", async () => {
+  const data = fixture();
+  data.flow.items[0].since = null;
+  const ui = await setup(data, { hash: "#view=age" });
+  assert.equal(ui.control("issue-428"), undefined);
+  ui.control("unknown").click();
+  assert.match(ui.elements.dialog.textContent, /Export project list/);
 });
 
-test("shows the delivery heading in each stage detail view", async () => {
-  const { elements, stages } = await setup();
-  for (const stage of stages) {
-    stage.click();
-    assert.equal(elements["factory-delivery-heading"].classes.has("visually-hidden"), false);
-  }
+test("filters apply across layouts, and alerts can leave an unrelated filter", async () => {
+  const ui = await setup();
+  ui.elements.filter.value = "keyboard";
+  ui.elements.filter.events.input();
+  assert.ok(ui.control("issue-440"));
+  assert.equal(ui.control("issue-433"), undefined);
+  ui.elements.age.click();
+  assert.equal(ui.control("issue-433"), undefined);
+  ui.control("attention-433-445").click();
+  assert.equal(ui.elements.filter.value, "");
+  assert.ok(ui.control("issue-433"));
 });
 
-test("factory stages show their matching delivery lists", async () => {
-  const snapshot = fixture();
-  snapshot.issues.data.push({
-    number: 47, title: "Not ready", labels: [], pull_request: false,
+test("paging a busy queue changes the inspector and preserves selection after refresh", async () => {
+  const data = fixture();
+  for (let i = 1; i <= 9; i++) data.flow.items.push({ ...data.flow.items[0], number: i });
+  const ui = await setup(data, { hash: "#view=focus&stage=backlog" });
+  ui.control("next").click();
+  assert.equal(ui.control("issue-7").getAttribute("aria-pressed"), "true");
+  await ui.elements.refresh.click();
+  assert.ok(ui.control("previous"));
+  ui.control("previous").click();
+  assert.ok(ui.control("issue-428"));
+});
+
+test("partial spend, missing values and empty deployment reads never imply zeros", async () => {
+  const data = fixture();
+  data.ai_usage.incomplete = true;
+  data.ai_usage.input_tokens = null;
+  data.deployment_history = { count: 0, components: { relay: { error: "Failed" } } };
+  const ui = await setup(data);
+  assert.match(ui.control("Tokens").textContent, /—.*Partial/);
+  assert.match(ui.control("Deployments").textContent, /—.*Partial/);
+  ui.control("Deployments").click();
+  assert.match(ui.elements.dialog.textContent, /Waiting to ship.*#430/);
+  ui.control("Median cycle").click();
+  assert.match(text(ui), /Time in stage/);
+  assert.match(ui.elements.dialog.textContent, /3h 42m/);
+});
+
+test("independent health queries retain prior samples on error but not across windows", async () => {
+  const ui = await setup();
+  assert.match(text(ui), /186 ms/);
+  const requested = [];
+  ui.setFetch(async (url) => {
+    requested.push(url);
+    if (url.includes("source=metrics")) throw new Error("unavailable");
+    return { ok: true, json: async () => (url === "/api/snapshot" ? fixture() : evidence(url)) };
   });
-  snapshot.runs.data.workflow_runs.push(
-    { id: 12, workflow_id: 1, name: "Researcher", status: "in_progress" },
-    { id: 13, workflow_id: 2, name: "Finished worker", status: "completed" },
-  );
-  snapshot.pulls.data.push({
-    number: 8, title: "Review PR", draft: false, issue_numbers: [],
-  }, {
-    number: 9, title: "Needs checks", draft: false, issue_numbers: [],
-  }, {
-    number: 10, title: "Unknown checks", draft: false, issue_numbers: [],
+  await ui.elements.refresh.click();
+  await tick();
+  assert.match(text(ui), /Stale.*186 ms/);
+  const select = Array.from(ui.elements["issue-flows"].querySelectorAll("select"))[0];
+  select.value = "24h";
+  select.events.change();
+  await tick();
+  assert.doesNotMatch(text(ui), /186 ms/);
+  assert.match(text(ui), /Unavailable.*94 ms/);
+  assert.ok(requested.includes("/api/observe?source=factory&window=24h"));
+  assert.ok(requested.includes("/api/observe?source=metrics&window=24h"));
+});
+
+test("refresh can recover from missing data and retains the current queue on a later failure", async () => {
+  const unavailable = async () => ({ ok: false });
+  const ui = await setup(fixture(), { initialFetch: unavailable });
+  assert.match(ui.elements.notice.textContent, /unavailable/);
+  ui.setFetch(async (url) => ({
+    ok: true,
+    json: async () => (url === "/api/snapshot" ? fixture() : evidence(url)),
+  }));
+  await ui.elements.refresh.click();
+  ui.control("issue-431").click();
+  ui.setFetch(unavailable);
+  await ui.elements.refresh.click();
+  assert.match(ui.elements.notice.textContent, /Stale/);
+  assert.match(text(ui), /Restore a project/);
+  assert.equal(ui.elements.refresh.disabled, false);
+});
+
+test("automatic refresh starts off and theme remains shared", async () => {
+  const ui = await setup();
+  assert.equal(ui.intervals.length, 0);
+  ui.elements.interval.value = "30";
+  ui.elements.interval.events.change();
+  assert.equal(ui.intervals[0].delay, 30000);
+  ui.elements.interval.value = "0";
+  ui.elements.interval.events.change();
+  assert.ok(ui.intervals[0].cleared);
+  ui.elements.theme.click();
+  ui.elements.age.click();
+  assert.equal(ui.document.documentElement.getAttribute("data-theme"), "dark");
+});
+
+test("phase details and spend use the exact observed attempt, not another retry", async () => {
+  const data = fixture();
+  data.runs.data.workflow_runs[0].id = 12;
+  data.runs.data.workflow_runs[0].run_attempt = 2;
+  data.flow.items.find((i) => i.number === 441).attempt = 2;
+  const ui = await setup(data);
+  ui.setFetch(async (url) => {
+    assert.equal(url, "/api/run-phases?run=12:2");
+    return {
+      ok: true,
+      json: async () => ({
+        runs: [
+          { run_id: 12, attempt: 1, jobs: [{ name: "wrong" }] },
+          {
+            run_id: 12,
+            attempt: 2,
+            jobs: [
+              {
+                name: "Worker phase",
+                status: "completed",
+                started_at: "2025-12-31T23:57:00Z",
+                completed_at: "2025-12-31T23:59:00Z",
+              },
+            ],
+          },
+        ],
+      }),
+    };
   });
-  snapshot.checks[8] = {
-    data: { check_runs: [{ status: "completed", conclusion: "success" }] },
-    truncated: false,
-  };
-  snapshot.checks[9] = {
-    data: { check_runs: [{ status: "completed", conclusion: "failure" }] },
-    truncated: false,
-  };
 
-  const { elements, stages } = await setup(snapshot);
-  stages[0].click();
-  assert.match(elements["issue-flows-title"].textContent, /Open issues/);
-  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>.*#47 Not ready/);
-  assert.match(elements["issue-flows"].textContent, /Researcher/);
-  const findColumns = elements["issue-flows"].children[0];
-  assert.equal(findColumns.className, "columns stage-columns");
-  assert.equal(findColumns.children.length, 2);
-  assert.match(findColumns.children[0].textContent, /Open issues/);
-  assert.match(findColumns.children[1].textContent, /Discovery workflow runs/);
-
-  stages[1].click();
-  assert.match(elements["issue-flows-title"].textContent, /Factory:ready issues/);
-  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /#47 Not ready/);
-  assert.notEqual(elements["issue-flows"].children[0].className, "columns stage-columns");
-
-  stages[2].click();
-  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /Finished worker/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /Researcher/);
-  assert.notEqual(elements["issue-flows"].children[0].className, "columns stage-columns");
-
-  stages[3].click();
-  assert.match(elements["issue-flows-title"].textContent, /awaiting verification/);
-  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR/);
-  assert.match(elements["issue-flows"].textContent, /PR #9 Needs checks.*Needs verification/);
-  assert.match(elements["issue-flows"].textContent, /PR #10 Unknown checks.*checks could not be loaded/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #8 Review PR/);
-  assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
-
-  stages[4].click();
-  assert.match(elements["issue-flows-title"].textContent, /ready for human approval/);
-  assert.match(elements["issue-flows"].textContent, /PR #8 Review PR.*Ready for approval/);
-  assert.match(elements["issue-flows"].textContent, /PR #7 Test PR.*Draft/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /PR #9 Needs checks|PR #10 Unknown checks/);
-  assert.equal(elements["issue-flows"].children[0].className, "columns stage-columns");
+  ui.control("issue-441").click();
+  await tick();
+  assert.match(text(ui), /Worker phase.*2m/);
+  assert.doesNotMatch(text(ui), /wrong|attempt 2.*30 AIC/);
 });
 
-test("stage detail columns show ten items per page and page independently", async () => {
-  const snapshot = fixture();
-  snapshot.issues.data = Array.from({ length: 12 }, (_, i) => ({
-    number: i + 1, title: `Issue ${i + 1}`, labels: [], pull_request: false,
-  }));
-  snapshot.runs.data.workflow_runs = Array.from({ length: 12 }, (_, i) => ({
-    id: i + 1,
-    workflow_id: 1,
-    name: `Research run ${i + 1}`,
-    status: "in_progress",
-  }));
-
-  const { elements, stages } = await setup(snapshot);
-  stages[0].click();
-  let [issues, runs] = elements["issue-flows"].children[0].children;
-  let issuePager = issues.children.at(-1);
-  let runPager = runs.children.at(-1);
-  assert.match(issuePager.textContent, /Showing 1-10 of 12/);
-  assert.match(runPager.textContent, /Showing 1-10 of 12/);
-  assert.match(issues.textContent, /Issue 10/);
-  assert.doesNotMatch(issues.textContent, /Issue 11/);
-  assert.equal(issuePager.children[0].disabled, true);
-  assert.equal(issuePager.children[2].disabled, false);
-
-  await issuePager.children[2].click();
-  [issues, runs] = elements["issue-flows"].children[0].children;
-  issuePager = issues.children.at(-1);
-  runPager = runs.children.at(-1);
-  assert.match(issuePager.textContent, /Showing 11-12 of 12/);
-  assert.match(issues.textContent, /Issue 12/);
-  assert.match(runPager.textContent, /Showing 1-10 of 12/);
-
-  await runPager.children[2].click();
-  [issues, runs] = elements["issue-flows"].children[0].children;
-  assert.match(issues.children.at(-1).textContent, /Showing 11-12 of 12/);
-  assert.match(runs.children.at(-1).textContent, /Showing 11-12 of 12/);
-  assert.match(runs.textContent, /Research run 12/);
-
-  snapshot.issues.data.forEach((issue) => {
-    issue.labels = [{ name: "factory:ready" }];
+test("Learn decisions and workflow alerts are actionable without duplicating a worker failure", async () => {
+  const data = fixture();
+  data.runs.data.workflow_runs[0].status = "completed";
+  data.runs.data.workflow_runs[0].conclusion = "failure";
+  const issues = [
+    { number: 41, title: "Needs review", state: "open", labels: [] },
+    { number: 42, title: "Already accepted", state: "open", labels: ["learn:accepted"] },
+  ];
+  const ui = await setup(data, {
+    initialFetch: async (url) => ({
+      ok: true,
+      json: async () => (url === "/api/snapshot" ? data : url === "/api/learn" ? { issues } : evidence(url)),
+    }),
   });
-  stages[1].click();
-  const triageItems = elements["issue-flows"];
-  assert.doesNotMatch(triageItems.children[0].className, /columns/);
-  assert.match(triageItems.children.at(-1).textContent, /Showing 1-10 of 12/);
+  ui.control("attention").click();
+  assert.match(ui.elements.dialog.textContent, /Needs review/);
+  assert.doesNotMatch(ui.elements.dialog.textContent, /Already accepted/);
+  assert.equal(ui.elements.dialog.textContent.split("Run 11").length, 2);
 });
 
-test("run columns disclose the first page without a load-more action", async () => {
-  const snapshot = fixture();
-  snapshot.runs.truncated = true;
-  const { elements, stages } = await setup(snapshot);
-  stages[0].click();
-  assert.equal(elements.notice.hidden, true);
-  assert.match(elements["issue-flows"].textContent, /Workflow runs: first page loaded/);
-  assert.equal([...elements["issue-flows"].querySelectorAll("button")]
-    .some((button) => button.className === "load-more"), false);
+test("zero, missing and independently failed health samples stay distinct", async () => {
+  const data = fixture();
+  const ui = await setup(data, {
+    initialFetch: async (url) => ({
+      ok: true,
+      json: async () => {
+        if (url.includes("source=factory"))
+          return { services: { dashboard: { available: true, data: {} }, relay: { available: false } } };
+        if (url.includes("source=metrics"))
+          return {
+            sources: { metrics: { available: true, data: { request_rate: 0, error_rate: 0, p95_ms: null } } },
+          };
+        return url === "/api/snapshot" ? data : evidence(url);
+      },
+    }),
+  });
+  assert.match(text(ui), /Application00%—Factory · DashboardNo samplesFactory · RelayUnavailable/);
 });
 
-test("failed refresh keeps loaded data and reports the error", async () => {
-  const snapshot = fixture();
-  snapshot.runs.truncated = true;
-  const { elements, stages, setFetch } = await setup(snapshot);
-  stages[2].click();
-  setFetch(async () => ({ ok: false, status: 503 }));
-  await elements.refresh.click();
-  assert.equal(elements.notice.hidden, false);
-  assert.match(elements.notice.textContent, /Refresh failed \(HTTP 503\)/);
-  assert.match(elements["issue-flows"].textContent, /Factory Coding Worker - Issue #46/);
-});
-
-test("shows incomplete and stale results rather than healthy status", async () => {
-  const snapshot = fixture();
-  snapshot.runs = { data: null, error: "HTTP 403" };
-  const { elements, stages, setFetch } = await setup(snapshot);
-  stages[2].click();
-  assert.equal(elements.notice.hidden, false);
-  assert.match(elements.notice.textContent, /GitHub fetch failed: runs/);
-  assert.match(elements["issue-flows"].textContent, /Run list could not be loaded/);
-  setFetch(async () => { throw new Error("offline"); });
-  await elements.refresh.click();
-  assert.equal(elements.notice.hidden, false);
-  assert.match(elements.notice.textContent, /Displayed data is stale/);
-});
-
-test("refresh preserves issue flow without an unassociated activity card", async () => {
-  const snapshot = fixture();
-  const { document, elements, stages, setFetch } = await setup(snapshot);
-  stages[0].click();
-  elements.refresh.focus();
-  await elements.refresh.click();
-  assert.equal(document.activeElement, elements.refresh);
-
-  const next = fixture();
-  next.runs.data.workflow_runs[0].display_title = "Factory Coding Worker - Issue #99";
-  setFetch(async () => ({ ok: true, json: async () => next }));
-  await elements.refresh.click();
-  assert.match(elements["issue-flows"].textContent, /#46 <unsafe>/);
-  assert.doesNotMatch(elements["issue-flows"].textContent, /Unassociated activity/);
-});
-
-test("refresh restores focus to a matching issue link or the detail title", async () => {
-  const snapshot = fixture();
-  const { document, elements, stages, setFetch } = await setup(snapshot);
-  stages[0].click();
-  const findIssueLink = () => [...elements["issue-flows"].querySelectorAll("a")]
-    .find((link) => link.href.endsWith("/issues/46"));
-  const original = findIssueLink();
-  original.focus();
-  setFetch(async () => ({ ok: true, json: async () => snapshot }));
-  await elements.refresh.click();
-  const replacement = findIssueLink();
-  assert.notEqual(replacement, original);
-  assert.equal(document.activeElement, replacement);
-
-  const emptySnapshot = fixture();
-  emptySnapshot.issues.data = [];
-  findIssueLink().focus();
-  setFetch(async () => ({ ok: true, json: async () => emptySnapshot }));
-  await elements.refresh.click();
-  assert.equal(document.activeElement, elements["issue-flows-title"]);
-});
-
-test("refresh restores focus to the same pagination control", async () => {
-  const snapshot = fixture();
-  snapshot.issues.data = Array.from({ length: 12 }, (_, i) => ({
-    number: i + 1, title: `Issue ${i + 1}`, labels: [], pull_request: false,
-  }));
-  const { document, elements, stages, setFetch } = await setup(snapshot);
-  stages[0].click();
-  const findNext = () => [...elements["issue-flows"].querySelectorAll("button")]
-    .find((button) => button.getAttribute("aria-label") === "Next page of issues");
-  const original = findNext();
-  original.focus();
-  setFetch(async () => ({ ok: true, json: async () => snapshot }));
-  await elements.refresh.click();
-  const replacement = findNext();
-  assert.notEqual(replacement, original);
-  assert.equal(document.activeElement, replacement);
-});
-
-test("refresh falls back to the detail title when a pagination control becomes disabled", async () => {
-  const snapshot = fixture();
-  snapshot.issues.data = Array.from({ length: 25 }, (_, i) => ({
-    number: i + 1, title: `Issue ${i + 1}`, labels: [], pull_request: false,
-  }));
-  const { document, elements, stages, setFetch } = await setup(snapshot);
-  stages[0].click();
-  const findNext = () => [...elements["issue-flows"].querySelectorAll("button")]
-    .find((button) => button.getAttribute("aria-label") === "Next page of issues");
-  findNext().click();
-  const next = findNext();
-  next.focus();
-
-  const fewerIssues = fixture();
-  fewerIssues.issues.data = snapshot.issues.data.slice(0, 20);
-  setFetch(async () => ({ ok: true, json: async () => fewerIssues }));
-  await elements.refresh.click();
-
-  const replacement = findNext();
-  assert.equal(replacement.disabled, true);
-  assert.equal(document.activeElement, elements["issue-flows-title"]);
+test("resource shortcuts use fixed Azure URLs and exclude foreign targets", async () => {
+  const data = fixture();
+  data.azure_links.links.relay = "https://untrusted.example/";
+  const ui = await setup(data);
+  ui.control("apps").click();
+  const links = Array.from(ui.elements.dialog.querySelectorAll("a"));
+  assert.equal(links.length, 3);
+  assert.ok(links.every((link) => link.href.startsWith("https://portal.azure.com/#")));
 });

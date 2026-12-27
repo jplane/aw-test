@@ -1,0 +1,255 @@
+import io
+import json
+import unittest
+import zipfile
+from unittest.mock import Mock
+
+from lineage import DAY, REQUIRED, admission, pr_state, project, usage_window
+from server import pages, review_status
+
+NOW = 1735689600
+
+
+def evidence():
+    checks = [
+        {
+            "name": name,
+            "status": "completed",
+            "conclusion": "success",
+            "completed_at": "2024-12-31T23:59:00Z",
+        }
+        for name in sorted(REQUIRED)
+    ]
+    gate = next(check for check in checks if check["name"] == "factory-review")
+    gate.update(review_outcome="approval_required", conclusion="failure")
+    return {"data": {"check_runs": checks}}
+
+
+def fixture():
+    return {
+        "generated_at": "2025-01-01T00:00:00Z",
+        "issues": {
+            "data": [
+                {
+                    "number": 7,
+                    "title": "Example",
+                    "labels": [{"name": "factory:ready"}],
+                    "created_at": "2024-12-01T00:00:00Z",
+                }
+            ]
+        },
+        "pulls": {"data": []},
+        "checks": {},
+    }
+
+
+class FlowTests(unittest.TestCase):
+    def test_human_review_is_specific_to_current_head_and_can_be_revoked(self):
+        github = Mock()
+        pr = {
+            "number": 8,
+            "head": {"sha": "a" * 40, "ref": "factory/issue-7"},
+            "user": {"id": 1},
+        }
+        reviews = []
+        github.get.side_effect = lambda path: {"data": reviews}
+        for author, kind, sha in ((1, "User", "a"), (2, "Bot", "a"), (3, "User", "b")):
+            reviews.append(
+                {
+                    "user": {"id": author, "type": kind},
+                    "commit_id": sha * 40,
+                    "state": "APPROVED",
+                }
+            )
+        self.assertTrue(review_status(github, pr)["review_required"])
+        current = {
+            "user": {"id": 3, "type": "User"},
+            "commit_id": "a" * 40,
+            "state": "APPROVED",
+        }
+        reviews.append(current)
+        self.assertFalse(review_status(github, pr)["review_required"])
+        reviews.append({**current, "state": "CHANGES_REQUESTED"})
+        self.assertTrue(review_status(github, pr)["changes_requested"])
+
+    def test_completed_attempt_cannot_keep_issue_in_build_after_refresh(self):
+        snap = fixture()
+        snap["runs"] = {
+            "data": {
+                "workflow_runs": [{"id": 4, "run_attempt": 2, "status": "completed"}]
+            }
+        }
+        history = {
+            "cutover": NOW - 300,
+            "runs": [
+                {
+                    "issue": 7,
+                    "at": NOW - 60,
+                    "attempt": 1,
+                    "state": "in_progress",
+                    "id": 4,
+                }
+            ],
+        }
+        self.assertEqual(project(snap, history)["items"][0]["stage"], "triage")
+
+    def test_new_head_after_approval_does_not_reuse_the_original_validation_age(self):
+        snap = fixture()
+        snap["pulls"]["data"] = [
+            {
+                "number": 5,
+                "head_sha": "b" * 40,
+                "draft": True,
+                "issue_numbers": [7],
+                "created_at": "2024-12-31T23:01:00Z",
+            }
+        ]
+        previous = {"head": "a" * 40, "at_gate": True}
+        history = {"cutover": NOW - DAY, "pulls": {"5": previous}}
+        self.assertIsNone(project(snap, history)["items"][0]["since"])
+        previous.update(head="b" * 40, at_gate=False, validation_at=NOW - 50)
+        self.assertEqual(project(snap, history)["items"][0]["since"], NOW - 50)
+
+    def test_single_lane_through_retries_drafts_and_owner_gate(self):
+        snap = fixture()
+        issue = snap["issues"]["data"][0]
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"7": {"first": NOW - 900, "ready": NOW - 600}},
+        }
+
+        def lane(name, age):
+            result = project(snap, history)
+            self.assertEqual(
+                [(r["stage"], r["since"]) for r in result["items"]],
+                [(name, NOW - age if age else None)],
+            )
+            return result
+
+        issue["labels"] = []
+        lane("backlog", None)
+        issue["labels"] = [{"name": "factory:ready"}]
+        lane("triage", 600)
+        worker = {"id": 1, "attempt": 1, "at": NOW - 500, "issue": 7, "state": "queued"}
+        history["runs"] = [worker]
+        lane("triage", 600)
+        worker["state"] = "in_progress"
+        lane("build", 500)
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "draft": True,
+            "created_at": "2024-12-31T23:55:00Z",
+        }
+        snap["pulls"]["data"] = [pr]
+        snap["checks"]["9"] = evidence()
+        self.assertFalse(lane("validate", 300)["attention"])
+        pr["draft"] = False
+        self.assertEqual(lane("approve", 60)["attention"][0]["pr"], 9)
+        gate = next(
+            c
+            for c in snap["checks"]["9"]["data"]["check_runs"]
+            if c["name"] == "factory-review"
+        )
+        gate.update(review_outcome="accepted", conclusion="success")
+        cleared = project(snap, history)
+        self.assertEqual(cleared["items"], [])
+        self.assertEqual(cleared["pending"], [{"issue": 7, "prs": [9]}])
+        pr["changes_requested"] = True
+        self.assertEqual(
+            lane("validate", 300)["attention"][0]["action"], "Changes requested"
+        )
+
+    def test_missing_checks_or_untrusted_gate_never_clear_work(self):
+        pr = {"draft": False}
+        checks = evidence()
+        self.assertEqual(pr_state(pr, {**checks, "truncated": True})[0], "validate")
+        checks["data"]["check_runs"].pop()
+        self.assertEqual(pr_state(pr, checks)[0], "validate")
+        checks = evidence()
+        for check in checks["data"]["check_runs"]:
+            check.pop("review_outcome", None)
+            check["conclusion"] = "success"
+        self.assertEqual(pr_state(pr, checks)[0], "validate")
+
+    def test_issue_needs_every_pr_and_component_with_a_known_first_ready(self):
+        snap = fixture()
+        first = {
+            "issues": [7, 8],
+            "pr": 1,
+            "sha": "a" * 40,
+            "merged": NOW - 800,
+            "complete": True,
+            "parts": {"app": {"at": NOW - 400}, "dashboard": {"at": NOW - 300}},
+        }
+        second = {
+            "issues": [7],
+            "pr": 2,
+            "sha": "b" * 40,
+            "merged": NOW - 200,
+            "complete": True,
+            "parts": {"relay": None},
+        }
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"7": {"first": NOW - 1000, "ready": NOW - 900}},
+            "merges": [second, first],
+        }
+        pending = project(snap, history)
+        self.assertEqual(pending["pending"][0]["issue"], 7)
+        self.assertIsNone(pending["median"])
+        second["parts"]["relay"] = {"at": NOW - 100}
+        result = project(snap, history)
+        self.assertEqual(result["median"], 900)
+        self.assertEqual(len(result["cycles"]), 1)
+        self.assertFalse(result["items"])
+        self.assertIsNone(project(snap, {**history, "partial": True})["median"])
+        history["cutover"] = NOW - 950
+        self.assertIsNone(project(snap, history)["median"])
+
+    def test_usage_includes_only_covered_attempts_in_the_reporting_window(self):
+        usage = {
+            "aic": 2.5,
+            "input_tokens": 50,
+            "output_tokens": 20,
+            "workflow": "worker",
+        }
+        rows = [
+            {"at": NOW - 10, "usage": usage, "issue": 7},
+            {"at": NOW - 30},
+            {"at": NOW - DAY, "usage": usage},
+        ]
+        result = usage_window({"runs": rows, "cutover": NOW - 2 * DAY}, NOW)
+        self.assertEqual(result["aic"], 2.5)
+        self.assertEqual(result["runs"][0]["issue"], 7)
+        self.assertEqual(result["by_workflow"][0]["input_tokens"], 50)
+        self.assertTrue(result["incomplete"])
+
+    def test_admission_is_attempt_bound_and_unambiguous(self):
+        github = Mock()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(
+                "admission.json", json.dumps({"issue": 7, "run": 100, "attempt": 2})
+            )
+        github.download_artifact.return_value = {"data": buf.getvalue()}
+        items = [{"id": 8, "name": "factory-admission-2"}]
+        run = {"id": 100, "run_attempt": 2}
+        self.assertEqual(admission(github, run, items, 10), 7)
+        self.assertIsNone(admission(github, run, items * 2, 10))
+        self.assertIsNone(admission(github, {**run, "id": 99}, items, 10))
+
+    def test_github_pagination_preserves_incomplete_coverage_without_mutating_cache(
+        self,
+    ):
+        github = Mock()
+        first = {"data": list(range(100)), "truncated": True}
+        github.get.side_effect = [
+            first,
+            {"data": [100], "truncated": False},
+            first,
+            {"error": "failure", "data": None},
+        ]
+        self.assertEqual(len(pages(github, "/issues?per_page=100")["data"]), 101)
+        self.assertTrue(pages(github, "/issues?per_page=100")["truncated"])
+        self.assertEqual(len(first["data"]), 100)

@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory HUD · Design comparison</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; font: 14px/1.4 "Segoe UI", "Liberation Sans", Arial, sans-serif; background: #e8ebf1 }
+  button, a { font: inherit; color: inherit; cursor: pointer; text-decoration: none }
+  button { border: 0; background: transparent; padding: 0; text-align: left }
+  button:hover, a:hover { color: var(--accent, #3444b8); text-decoration: underline; text-underline-offset: 3px }
+  button:focus-visible, a:focus-visible { outline: 3px solid #518ef8; outline-offset: 2px }
+  h1,h2,h3,p { margin: 0 }
+  h1 { font-size: 24px; letter-spacing: -.8px }
+  h2 { font-size: 17px; letter-spacing: -.35px }
+  h3 { font-size: 15px; letter-spacing: -.15px }
+  svg { width: 17px; height: 17px; flex: none; vertical-align: middle }
+  .row { display: flex; align-items: center; gap: 9px }
+  .spread { justify-content: space-between }
+  .grow { flex: 1 }
+  .wrap { flex-wrap: wrap }
+  .preview { padding: 12px 3%; color: #263044; background: white; border-bottom: 1px solid #ced5e1 }
+  .preview button { padding: 6px 12px; border-radius: 6px }
+  .preview [aria-pressed=true] { color: white; background: #263044 }
+  .preview b { margin-right: 12px }
+  main {
+    --paper: #fff; --base: #f5f7fa; --line: #dce2eb; --ink: #17263b; --dim: #55667e;
+    --accent: #2058bc; --tint: #eaf1ff; --red: #ba323c; --rose: #fff1ef;
+    --amber: #96540c; --sand: #fff5e2; --green: #087767; --mint: #e6f6f2;
+    --violet: #6d4cbd; --soft: #f1edff; --radius: 12px;
+    background: var(--base); color: var(--ink); font-variant-numeric: tabular-nums;
+  }
+  .queue {
+    --paper: #192130; --base: #101622; --line: #323e51; --ink: #f1f5ff; --dim: #acb9ce;
+    --accent: #a6bbff; --tint: #27385a; --green: #65d7ba; --mint: #173836;
+    --amber: #f5c77a; --sand: #3b3126; --red: #ff999b; --rose: #412731;
+    --violet: #c0a8ff; --soft: #342c50; --radius: 9px;
+  }
+  .age {
+    --paper: #fffefa; --base: #f5f4ed; --line: #dfded4; --ink: #182e2b; --dim: #586961;
+    --accent: #116b58; --tint: #e1f1e9; --green: #116b58; --violet: #615392; --radius: 7px;
+  }
+  .shell { max-width: 1520px; margin: auto; padding: 0 3.1% 18px }
+  header { height: 60px; border-bottom: 1px solid var(--line); margin-bottom: 16px }
+  .brand { font-size: 20px; font-weight: 700; letter-spacing: -.65px }
+  .brand svg { width: 32px; height: 32px; color: var(--paper); background: var(--accent); padding: 5px; border-radius: 9px }
+  .repo { margin-left: 12px; padding-left: 20px; border-left: 1px solid var(--line) }
+  .small, small { font-size: 13px; color: var(--dim) }
+  .meta { font: 12px/1.4 "Liberation Mono", monospace; color: var(--dim) }
+  .label { font-size: 11px; letter-spacing: 1.2px; color: var(--dim); text-transform: uppercase; font-weight: 700 }
+  .link { color: var(--accent); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px }
+  .link svg { width: 14px; height: 14px }
+  .tag,.count { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: var(--base); color: var(--dim); width: fit-content }
+  .count { border-radius: 20px; min-width: 24px; text-align: center; padding: 2px 7px }
+  .bad { color: var(--red); background: var(--rose) }
+  .ask { color: var(--amber); background: var(--sand) }
+  .active { color: var(--accent); background: var(--tint) }
+  .review { color: var(--violet); background: var(--soft) }
+  .good { color: var(--green); background: var(--mint) }
+  .panel { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius) }
+  .pad { padding: 18px 20px }
+  .stack { display: grid; gap: 16px; align-content: start }
+  .metrics { display: grid; grid-template-columns: 1fr 1.1fr 1.25fr 1fr; padding: 16px 0 }
+  .metric { padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 8px }
+  .metric:hover { text-decoration: none }
+  .metric:hover b { text-decoration: underline; text-underline-offset: 3px }
+  .metric + .metric { border-left: 1px solid var(--line) }
+  .metric strong { display: block; font-size: 28px; line-height: 1.35; letter-spacing: -1px; margin: 2px 0 }
+  .metric .small { font-size: 12.5px }
+  .metric svg { width: 31%; height: 42px }
+  .metric b svg { width: 13px; height: 13px }
+  .metric b { font-size: 13px; color: var(--dim) }
+  .metric em { font-style: normal; font-size: 12px; color: var(--dim); margin-left: 6px }
+  .attention { display: grid; grid-template-columns: auto repeat(3,1fr); align-items: center; padding: 13px 20px; gap: 20px }
+  .attention button { border-left: 1px solid var(--line); padding-left: 20px; gap: 10px }
+  .symbol { display: inline-grid; width: 32px; height: 32px; place-items: center; border-radius: 9px; flex: none }
+  .attention b,.alert b { font-size: 14px; display: block }
+  .title { margin: 6px 0 0 }
+  .title small { margin-left: 6px }
+  .lanes { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 14px }
+  .lane { display: flex; flex-direction: column; gap: 9px }
+  .lane-heading { padding: 0 2px 4px; font-weight: 700; font-size: 16px }
+  .lane-heading .count { background: var(--line); color: var(--ink) }
+  .stage-icon { display: inline-flex; align-items: center; color: var(--stage) }
+  .stage-icon svg { width: 18px; height: 18px }
+  .card { padding: 12px 14px; display: grid; gap: 7px; border-radius: 9px; box-shadow: 0 2px 3px #14294a05 }
+  .card:hover,.chip:hover { border-color: var(--accent); text-decoration: none }
+  .card b { font-size: 15px; letter-spacing: -.2px }
+  .card .tag { display: inline-flex; align-items: center; gap: 5px }
+  .tag svg { width: 13px; height: 13px }
+  .card.bad-edge { border-left: 3px solid var(--red) }
+  .card.ask-edge { border-left: 3px solid var(--amber) }
+  .more { padding: 3px; align-self: start }
+  .support { display: grid; grid-template-columns: 1.32fr .92fr 1fr; gap: 16px; margin-top: 4px }
+  .health { width: 100%; border-collapse: collapse; text-align: right; margin-top: 9px; font-size: 13px }
+  .health th { font-weight: 400; color: var(--dim); font-size: 12px }
+  .health td,.health th { padding: 6px 0 }
+  .health td { border-top: 1px solid var(--line) }
+  .health :is(td,th):first-child { text-align: left }
+  .dot { display: inline-block; background: var(--green); width: 7px; height: 7px; border-radius: 50%; margin-right: 7px }
+  .resource { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 16px }
+  .resource a { padding: 8px; background: var(--base); border-radius: 6px; font-size: 13px; color: var(--accent); gap: 6px }
+  .resource a svg:last-child { width: 13px; margin-left: auto }
+  .insight { margin-top: 12px; width: 100%; padding: 8px 0 0; border-top: 1px solid var(--line) }
+  .insight b { display: block; font-size: 14px; margin-bottom: 2px }
+  .board .stack { gap: 10px }
+  .board .card { padding-block: 10px; gap: 5px }
+  .board .pad { padding-block: 13px }
+  .board .metrics { padding-block: 12px }
+  .workspace { display: grid; grid-template-columns: minmax(0,2.4fr) minmax(365px,1fr); gap: 18px }
+  .work { overflow: hidden; display: flex; flex-direction: column }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); gap: 8px; padding: 0 16px }
+  .tabs button { flex: 1; justify-content: center; padding: 18px 0; border-bottom: 3px solid transparent; color: var(--dim); font-weight: 600 }
+  .tabs [aria-pressed=true] { border-color: var(--accent); color: var(--ink) }
+  .tabs [aria-pressed=true] .count { background: var(--accent); color: var(--base) }
+  .work .title { padding: 18px 24px; margin: 0 }
+  .work h1 { font-size: 21px }
+  .ticket { display: grid; grid-template-columns: 1.9fr 1fr .8fr .55fr; gap: 10px; align-items: center; padding: 15px 24px; width: 100%; border-top: 1px solid var(--line) }
+  .ticket .meta { margin-right: 10px }
+  .ticket.label { padding-block: 10px; background: var(--base) }
+  .ticket > :last-child { text-align: right }
+  .ticket[aria-pressed=true] { box-shadow: inset 3px 0 var(--accent); background: var(--tint) }
+  .inspector { background: var(--base); margin: 6px 16px 16px; padding: 18px; border-radius: var(--radius) }
+  .inspector p { color: var(--dim); margin: 8px 0 16px }
+  .jobs { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; margin: 15px 0 }
+  .jobs div { padding: 10px; border-radius: 6px; font-size: 13px }
+  .jobs small { margin: 4px 0 0 25px; display: block; font-size: 12px; color: inherit }
+  .queue .resource { display: flex; margin: 0; flex-wrap: wrap; gap: 14px }
+  .queue .resource a { background: transparent; padding: 0 }
+  .queue .azure { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
+  .queue .azure .tag { margin-left: 10px }
+  .queue .metrics { background: none; border: 0; padding: 6px 0 10px }
+  .queue .metric:first-child { padding-left: 0 }
+  .queue .metric:last-child { padding-right: 0 }
+  .queue .health { font-size: 13px }
+  .queue .health td { padding-block: 8px }
+  .gridview { display: grid; grid-template-columns: minmax(0,1fr) 335px; gap: 16px }
+  .age h1 { font: 600 26px/1.25 Georgia, "Liberation Serif", serif; letter-spacing: -.6px }
+  .age .metrics { padding: 13px 0 }
+  .age .metric strong { font-size: 25px }
+  .age .stack { gap: 14px }
+  .matrix { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left }
+  .matrix th { font-weight: 600; font-size: 14px; padding: 0 12px }
+  .matrix thead th { padding-block: 10px; color: var(--dim); font-size: 12px; background: var(--base) }
+  .matrix tr > :first-child { width: 160px }
+  .matrix td { border-left: 1px solid var(--line); padding: 4px 6px; height: 60px }
+  .matrix :is(th,td) { border-top: 1px solid var(--line) }
+  .matrix td:empty { background: radial-gradient(circle, var(--line) 1.5px, transparent 2px) center / 100% 100% }
+  .chip { display: block; border-radius: 5px; padding: 4px 8px; text-align: left; width: 100%; border: 1px solid transparent; font-size: 13px; font-weight: 600 }
+  .chip + .chip { margin-top: 4px }
+  .chip .meta { color: inherit; font-size: 11px; margin-bottom: 2px }
+  .chip svg { width: 13px; height: 13px }
+  .age .work .pad,.age .bottom .pad { padding-block: 12px }
+  .age aside { grid-template-rows: auto 1fr }
+  .age .alert { gap: 0 }
+  .age .alert button { padding: 17px 0; border-bottom: 1px solid var(--line) }
+  .age .alert > button:last-child { border: none; padding-bottom: 0 }
+  .age .insight { padding-top: 13px }
+  .age .bottom { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px }
+  .age .resource a { padding: 10px 14px }
+  dialog { width: min(660px,94vw); padding: 26px; background: white; color: #192638; border: 0; border-radius: 12px; line-height: 1.5 }
+  dialog::backdrop { background: #0e182e77 }
+  dialog h2 { font-size: 21px }
+  dialog h3 { margin-top: 20px }
+  dialog p { margin: 10px 0; color: #48586d }
+  dialog a { color: #174eac; text-decoration: underline; text-underline-offset: 3px }
+  dialog li { margin: 6px 0 }
+  dialog .link { font-size: inherit }
+  dialog .meta { color: #526277 }
+  dialog .jobs div { background: #f0f3f9; color: #354968 }
+  dialog button { padding: 5px }
+  @media (max-width: 1200px) {
+    .metric { padding: 0 14px }
+    .metric svg { width: 23% }
+    .lanes { gap: 9px }
+    .card { padding: 11px }
+    .support { grid-template-columns: 1.1fr 1fr 1fr }
+    .resource { gap: 6px }
+    .pad { padding: 15px }
+  }
+  @media (max-width: 1080px) {
+    .workspace,.gridview { grid-template-columns: 1fr }
+    aside.stack,.support { grid-template-columns: 1fr 1fr }
+    .queue aside.stack .alert,.support .panel:first-child { grid-column: 1/-1 }
+    .lanes { overflow-x: auto; grid-template-columns: repeat(5,220px); padding-bottom: 8px }
+    .attention { grid-template-columns: 1fr 1fr }
+    .metric svg { display: none }
+    .work { overflow-x: auto }
+    .matrix { min-width: 870px }
+    .age .bottom { grid-template-columns: 1fr }
+    .age aside { grid-template-rows: auto }
+  }
+  @media (max-width: 760px) {
+    header { height: auto; padding: 10px 0; flex-wrap: wrap }
+    .repo { margin-left: 0; padding-left: 0; border: none }
+    .metrics { grid-template-columns: 1fr 1fr; row-gap: 18px }
+    .metric + .metric { border: 0 }
+    .metric strong { font-size: 22px }
+    .queue .metric { padding: 0 }
+    .attention,aside.stack,.support { grid-template-columns: 1fr }
+    .attention button { padding: 0; border: none }
+    .tabs { overflow: auto; gap: 24px }
+    .ticket { grid-template-columns: 1fr 1fr; padding: 12px }
+    .ticket.label { display: none }
+    .ticket > :nth-child(2) { text-align: right }
+    .jobs { grid-template-columns: 1fr 1fr }
+    .title { flex-wrap: wrap }
+    .title .small { width: 100% }
+    .resource { grid-template-columns: 1fr }
+    .age .resource { grid-template-columns: 1fr }
+  }
+</style>
+<nav class="preview row wrap" aria-label="Design comparison">
+  <b>HUD concepts</b>
+  <button data-view="board">A &nbsp; Flow board</button>
+  <button data-view="queue">B &nbsp; Focus queue</button>
+  <button data-view="age">C &nbsp; Age matrix</button>
+  <span class="grow"></span>
+  <button data-notes>Design notes &amp; sources</button>
+</nav>
+<main></main>
+<dialog aria-labelledby="detail"></dialog>
+<script>
+  const main = document.querySelector("main");
+  const dialog = document.querySelector("dialog");
+  const repo = "https://github.com/jplane/aw-test";
+  const portal = "https://portal.azure.com/#";
+  const paths = {
+    mark: "M3 19V9l6 4V8l6 4V4h5v15H3Zm4-3h1m3 0h1m3 0h1",
+    backlog: "M3 13l3-8h12l3 8v6H3zM3 13h5l2 3h4l2-3h5",
+    triage: "M4 6h16M4 12h12M4 18h8m5-2 2 2 3-4",
+    build: "m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
+    validate: "M12 2 4 5v6c0 5 4 9 8 11 4-2 8-6 8-11V5zM8.5 12l2 2 5-5",
+    approve: "M15 21H3v-2a6 6 0 0 1 12 0ZM13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm2.5 5 2 2 4-5",
+    out: "M6 18 18 6M7 6h11v11", next: "m9 6 6 6-6 6", close: "M6 6l12 12M6 18 18 6",
+    bad: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9l6 6m0-6-6 6",
+    ask: "M12 3 2 20h20L12 3Zm0 6v4m0 3v.1",
+    clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2",
+    good: "m5 12 4 4L19 6", active: "M5 5a10 10 0 1 0 7-3M12 8l5 4-5 4z",
+    review: "M5 3h14v14H9l-4 4zM9 8h6m-6 4h4",
+    cloud: "M7 18a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8z",
+    monitor: "M2 12h5l3-8 4 16 3-8h5",
+    box: "m12 2 9 5v10l-9 5-9-5V7zm0 20V12l9-5M3 7l9 5",
+    data: "M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
+    book: "M4 4h12a3 3 0 0 1 3 3v13H6a2 2 0 0 1-2-2zm0 14a2 2 0 0 1 2-2h13M8 8h7"
+  };
+  const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
+  const link = (text, url) => `<a class="link" href="${url}" target="_blank" rel="noopener">${text} ${icon("out")}</a>`;
+  const stages = ["Backlog","Triage","Build","Validate","Approve"];
+  const stageColors = ["dim","violet","accent","green","amber"];
+  const stageIcon = n => `<span class="stage-icon" style="--stage:var(--${stageColors[n]})">${icon(stages[n].toLowerCase())}</span>`;
+  const issues = [
+    // Issue, title, stage, minutes in stage, state, tone, supporting evidence
+    [428,"Export project list",0,4320,"Projects","","Feature request"],
+    [437,"Improve empty states",0,1440,"Frontend","","Design request"],
+    [440,"Add keyboard shortcuts",0,180,"Dashboard","","Feature request"],
+    [448,"Pin recent projects",0,12,"Projects","","Feature request"],
+    [439,"Add project filters",1,135,"Ready","","Awaiting worker"],
+    [443,"Trim dashboard copy",1,42,"Ready","","Awaiting worker"],
+    [436,"Retry relay delivery",2,81,"Blocked","ask","Worker needs input"],
+    [441,"Save list preferences",2,24,"Coding","active","Worker running"],
+    [444,"Sort archived projects",2,9,"Writing tests","active","Worker running"],
+    [433,"Fix duplicate names",3,159,"CI failed","bad","PR 445"],
+    [438,"Paginate audit history",3,38,"AI review","review","PR 446"],
+    [442,"Polish project search",3,17,"CI running","active","PR 447"],
+    [431,"Restore a project",4,66,"Owner review","ask","PR 434"]
+  ].map(([id,title,stage,minutes,status,tone,evidence]) =>
+    ({id,title,stage,minutes,status,tone,evidence}));
+  const list = stage => issues.filter(i => i.stage === stage);
+  const find = id => issues.find(i => i.id === id);
+  const alerts = [
+    [433,"Inspect failed tests","PR 445 · Backend CI","bad"],
+    [436,"Clarify retry policy","Worker blocked","ask"],
+    [431,"Review changes","PR 434 · Owner required","approve"]
+  ];
+  const findings = [
+    ["Flaky tests cluster in backend CI","Reflection · 2h ago","Four of six reruns failed in the same database fixture."],
+    ["Smaller PRs clear review faster","Weekly learning · 1d ago","Median review time was 18 minutes shorter for changes under 100 lines."]
+  ];
+  function time(m) {
+    if (m >= 1440) return `${m/1440}d`;
+    if (m < 60) return `${m}m`;
+    return `${Math.floor(m/60)}h` + (m%60 ? ` ${m%60}m` : "");
+  }
+  const tag = i => `<span class="tag ${i.tone}">${i.tone ? icon(i.tone) : ""}${i.status}</span>`;
+  function header() {
+    return `<header class="row">
+      <div class="brand row">${icon("mark")}Factory</div>
+      <a class="repo row" href="${repo}" target="_blank" rel="noopener">jplane / <b>aw-test</b> ${icon("out")}</a>
+      <span class="grow"></span><span class="tag active">Sample data</span>
+      <span class="small">14:32 UTC</span><span class="repo"></span>
+      ${link("Issues",repo+"/issues")}&nbsp; ${link("Actions",repo+"/actions")}
+    </header>`;
+  }
+  const stats = [
+    ["AI credits","24h","1,284 AIC","32 agent runs","accent",[5,6,4,7,13,11,10,15,8,12,18,13,14,21,18,20]],
+    ["Tokens","24h","2.41M","1.98M in · 430K out","violet",[4,8,6,9,15,12,7,11,10,16,13,14,17,20,15,17]],
+    ["Median cycle","7d","3h 42m","Ready → deployed · 18 issues","green",[19,15,18,20,13,15,9,14,12,15,13,8,11,9,11,6]],
+    ["Deployments","24h","6","4 app · 2 factory","green",[0,0,1,0,0,0,1,1,0,1,0,1,0,0,0,1]]
+  ];
+  function chart(series,color,n) {
+    const d = series.map((v,k)=>`${k*6},${29-v}`).join(" ");
+    const fill = `var(--${color})`;
+    return `<svg aria-hidden="true" viewBox="0 0 92 32">
+      ${n === 3 ? series.map((v,k)=>`<rect x="${k*6}" y="${v?9:26}" rx="1.5" width="4" height="${v?20:3}" fill="${v?fill:"var(--line)"}"/>`).join("") :
+        `<polygon points="0,31 ${d} 90,31" fill="${fill}" opacity=".08"/>
+         <polyline points="${d}" stroke="${fill}" stroke-linejoin="round" fill="none" stroke-width="1.8"/>
+         <circle cx="90" cy="${29-series.at(-1)}" r="2" fill="${fill}"/>`}
+      </svg>`;
+  }
+  const metrics = () => `<section class="metrics panel">${stats.map(([name,range,value,hint,color,series],n)=>
+    `<button class="metric" data-stat="${n}"><span><b>${name} ${icon("next")}</b><em>${range}</em><strong>${value}</strong><span class="small">${hint}</span></span>${chart(series,color,n)}</button>`).join("")}</section>`;
+  function breakdown(n) {
+    const [name,range,value] = stats[n];
+    const usage = `<p>32 agent runs · 1,284 AIC · 2.41M tokens</p>
+      <table class="health"><thead><tr><th>Activity</th><th>Runs</th><th>AIC</th><th>Input</th><th>Output</th></tr></thead>
+      <tbody><tr><td>Build</td><td>12</td><td>816</td><td>1.21M</td><td>290K</td></tr>
+      <tr><td>Review</td><td>16</td><td>364</td><td>620K</td><td>110K</td></tr>
+      <tr><td>Learning</td><td>4</td><td>104</td><td>150K</td><td>30K</td></tr></tbody></table>
+      <p>${link("Workflow runs",repo+"/actions")}</p>`;
+    const cycle = `<p>Median across 18 deployed issues · ${value}</p>
+      <h3>Recent deliveries</h3>
+      <ul><li>#425 · Project exports · 2h 12m</li><li>#424 · Relay metrics · 3h 42m</li><li>#420 · Rename a project · 4h 10m</li></ul>
+      <p>First ready label → verified Azure deployment</p>`;
+    const deploy = `<h3>Waiting to ship</h3><p>#430 · Update project sort order · Auto-approved, merged 12m ago</p>
+      <h3>Deployed · 24h</h3><p>Application 4 · Dashboard 1 · Relay 1</p>
+      <p>${link("Azure deployment runs",repo+"/actions/workflows/deploy-azure.yml")}</p>`;
+    modal(`${name} · ${range}`,n<2 ? usage : n===2 ? cycle : deploy);
+  }
+  function attention(vertical=false) {
+    return `<section class="${vertical?"alert pad stack":"attention"} panel">
+      <h2 class="row">Needs attention <span class="count bad">${alerts.length}</span></h2>
+      ${alerts.map(([id,action,reason,type])=>`<button class="row" data-issue="${id}">
+        <span class="symbol ${type==="approve"?"review":type}">${icon(type)}</span>
+        <span><b>${action}</b><small>#${id} · ${reason}</small></span>
+        <span class="grow"></span>${icon("next")}</button>`).join("")}
+    </section>`;
+  }
+  function health() {
+    return `<section class="panel pad">
+      <div class="row spread"><h2>Service health <small>· 15m</small></h2>${link("Monitor",portal+"blade/Microsoft_Azure_Monitoring/AzureMonitoringBrowseBlade/overview")}</div>
+      <table class="health"><thead><tr><th>Service</th><th>Rate /s</th><th>Errors</th><th>p95</th></tr></thead>
+      <tbody>${[["Application","24.8","0.08%","186 ms"],["Factory · Dashboard","1.2","0.00%","94 ms"],["Factory · Relay","0.4","0.00%","62 ms"]].map(([s,r,e,p])=>
+        `<tr><td><span class="dot"></span>${s}</td><td>${r}</td><td>${e}</td><td>${p}</td></tr>`).join("")}</tbody></table>
+    </section>`;
+  }
+  function azure() {
+    const resource = (title,name,url) => link(icon(name)+title,portal+url);
+    return `<section class="panel pad azure"><div class="row spread"><h2>Azure resources</h2><span class="tag">Dev</span></div>
+      <div class="resource">
+      ${resource("Container Apps","box","blade/Microsoft_Azure_ContainerApps/ContainerAppsMenuBlade/")}
+      ${resource("PostgreSQL","data","browse/Microsoft.DBforPostgreSQL%2FflexibleServers")}
+      ${resource("App Insights","monitor","browse/microsoft.insights%2Fcomponents")}
+      ${resource("Log Analytics","book","browse/Microsoft.OperationalInsights%2Fworkspaces")}
+      </div></section>`;
+  }
+  function insights() {
+    return `<section class="panel pad"><div class="row spread"><h2>Latest insights</h2>${link("All findings",repo+"/issues?q=repo%3Ajplane%2Faw-test+is%3Aissue+label%3Alearn")}</div>
+      ${findings.map(([title,source],n)=>`<button data-finding="${n}" class="row spread insight"><span><b>${title}</b><small>${source}</small></span>${icon("next")}</button>`).join("")}</section>`;
+  }
+  const support = () => `<div class="support">${health()}${azure()}${insights()}</div>`;
+  function board() {
+    return `${metrics()}${attention()}
+      <div class="row title"><h1>Issue flow</h1><small>${issues.length} open</small><span class="grow"></span>
+      <span class="small row">${icon("clock")}Time in stage · Oldest first</span></div>
+      <div class="lanes">${stages.map((stage,n)=>`
+        <section class="lane">
+          <button class="row lane-heading" data-stage="${n}">${stageIcon(n)}${stage}<span class="count">${list(n).length}</span><span class="grow"></span>${icon("next")}</button>
+          ${list(n).slice(0,3).map(i=>`<button class="card panel ${i.tone}-edge" data-issue="${i.id}">
+            <span class="row spread meta">#${i.id}<span>${time(i.minutes)}</span></span>
+            <b>${i.title}</b><span class="row spread">${tag(i)}<span class="small">${i.stage>=3?i.evidence:""}</span></span>
+          </button>`).join("")}
+          ${list(n).length>3?`<button class="link more" data-stage="${n}">View all ${list(n).length} ${icon("next")}</button>`:""}
+        </section>`).join("")}</div>${support()}`;
+  }
+  let selected = find(433);
+  function details(i) {
+    const summary = {
+      436:"The worker needs a retry limit before it can continue.",
+      433:"Two duplicate-name tests failed. Review the backend job before rerunning CI.",
+      438:"CI passed. Automated review is running on the latest commit.",
+      442:"Draft open. Backend checks are running.",
+      431:"Checks passed. Waiting for the designated owner to review the current revision."
+    };
+    const checks = i.id === 433 ? `<div class="jobs">${[
+      ["good","Frontend","Passed · 1m 08s"],["bad","Backend","Failed · 2m 14s"],
+      ["good","Policy","Passed · 38s"],["review","AI review","Waiting"]
+    ].map(([tone,title,status])=>`<div class="${tone}"><b class="row">${icon(tone)}${title}</b><small>${status}</small></div>`).join("")}</div>`:"";
+    return `<div class="row spread"><h3>#${i.id} · ${i.title}</h3><span class="meta">${i.evidence}</span></div>
+      <p>${summary[i.id] || `${i.status} · ${i.evidence} · ${time(i.minutes)} in ${stages[i.stage]}`}</p>${checks}
+      <div class="row wrap">${link("GitHub issues",repo+"/issues")}&nbsp;
+      ${i.stage>=3?link("Pull requests",repo+"/pulls"):""}&nbsp;${i.stage>=2?link("Workflow runs",repo+"/actions"):""}</div>`;
+  }
+  function queue() {
+    const stage = selected.stage;
+    return `${metrics()}<div class="workspace">
+      <div class="stack">
+        <section class="work panel">
+          <nav class="tabs" aria-label="Issue stage">${stages.map((name,n)=>`<button class="row" data-stage="${n}" aria-pressed="${n===stage}">
+            ${stageIcon(n)}${name}<span class="count">${list(n).length}</span></button>`).join("")}</nav>
+          <div class="title row spread"><h1>${stages[stage]} <small>· ${list(stage).length} ${list(stage).length===1?"issue":"issues"}</small></h1>
+            <span class="small row">${icon("clock")}Oldest first</span></div>
+          <div class="ticket label"><span>Issue</span><span>${stage>=3?"Pull request":"Context"}</span><span>State</span><span>In stage</span></div>
+          ${list(stage).map(i=>`<button class="ticket" aria-pressed="${i===selected}" data-issue="${i.id}">
+            <b><span class="meta">#${i.id}</span>${i.title}</b><span class="small">${i.evidence}</span>
+            ${tag(i)}<span class="meta">${time(i.minutes)}</span></button>`).join("")}
+          <div class="inspector">${details(selected)}</div>
+        </section>
+        ${azure()}
+      </div>
+      <aside class="stack">${attention(true)}${health()}${insights()}</aside>
+    </div>`;
+  }
+  function age() {
+    const buckets = ["Under 30m","30m – 2h","2h – 24h","1d or more"];
+    const bucket = i => [30,120,1440,Infinity].findIndex(limit => i.minutes<limit);
+    function chip(i) {
+      const tone = alerts.some(([id])=>id===i.id) ? i.tone : "active";
+      return `<button class="chip ${tone}" data-issue="${i.id}">
+        <span class="row meta">#${i.id}<span class="grow"></span>${tone==="active"?"":icon(i.stage===4?"approve":tone)}${time(i.minutes)}</span>${i.title}</button>`;
+    }
+    return `${metrics()}<div class="gridview">
+        <section class="work panel">
+          <div class="pad row spread"><h1>Time in stage</h1><small>${issues.length} open issues &nbsp; · &nbsp; Newest → Oldest</small></div>
+          <table class="matrix"><thead><tr><th>Stage</th>${buckets.map(b=>`<th>${b}</th>`).join("")}</tr></thead>
+            <tbody>${stages.map((stage,n)=>`<tr>
+              <th><button class="row" data-stage="${n}">${stageIcon(n)}${stage}<span class="count">${list(n).length}</span></button></th>
+              ${buckets.map((_,k)=>`<td>${list(n).filter(i=>bucket(i)===k).map(chip).join("")}</td>`).join("")}
+            </tr>`).join("")}</tbody></table>
+        </section>
+        <aside class="stack">${attention(true)}${insights()}</aside>
+    </div><div class="bottom">${health()}${azure()}</div>`;
+  }
+  const views = { board, queue, age };
+  function render(view) {
+    main.className = view;
+    main.innerHTML = `<div class="shell">${header()}<div class="stack">${views[view]()}</div></div>`;
+    document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.view===view));
+  }
+  function modal(title,body) {
+    dialog.innerHTML = `<div class="row spread"><h2 id="detail">${title}</h2><button aria-label="Close" data-close>${icon("close")}</button></div>${body}`;
+    dialog.showModal();
+  }
+  document.addEventListener("click",event=>{
+    const button = event.target.closest("button");
+    if (!button) return;
+    const d = button.dataset;
+    if (d.view) render(d.view);
+    if (d.stat) breakdown(+d.stat);
+    if (d.stage) {
+      selected = list(+d.stage)[0];
+      render("queue");
+      main.querySelector(`[data-stage="${d.stage}"]`).focus();
+    }
+    if (d.issue) {
+      selected = find(+d.issue);
+      if (main.className==="queue") {
+        render("queue");
+        main.querySelector(`[data-issue="${d.issue}"]`).focus();
+      } else modal(`${stages[selected.stage]} · ${selected.status}`,`<br>${details(selected)}`);
+    }
+    if (d.finding) {
+      const [title,source,text] = findings[+d.finding];
+      modal(title,`<p>${source}</p><p>${text}</p>${link("Learning issues",repo+"/issues?q=is%3Aissue+label%3Alearn")}`);
+    }
+    if ("notes" in d) modal("Design notes & sources",notes);
+    if ("close" in d) dialog.close();
+  });
+  const notes = `
+    <p>Same 13 sample issues in three layouts. Try a metric, a stage, an issue, an alert or a finding. External links open GitHub lists and Azure service pages; the records are fictional.</p>
+    <h3>Recommendation: board first, queue on selection</h3>
+    <p><b>A · Flow board.</b> Scan every handoff. Show the three oldest in each lane, with the full count above. Best for a quick check; deeper queues need a click.</p>
+    <p><b>B · Focus queue.</b> Select a stage, then an issue. Keep the PR, run and checks next to the work. Best for clearing blockers; other stages show counts only.</p>
+    <p><b>C · Age matrix.</b> Read across a stage to spot long waits. Useful for stand-ups and reflection. The bands show elapsed time, not deadlines. Busy cells need an overflow list.</p>
+    <h3>One issue, one stage</h3>
+    <p>Start with open issues, excluding PR records. Use the furthest confirmed stage. Keep a blocker on its issue, with one shortcut to the next action.</p>
+    <ul>
+      <li><b>Backlog</b> · Untriaged, with no ready label and no work underway.</li>
+      <li><b>Triage</b> · <code>factory:ready</code>, waiting for a worker.</li>
+      <li><b>Build</b> · Ready, worker active, no open PR yet.</li>
+      <li><b>Validate</b> · Linked draft, CI or automated review in progress, or fixes needed.</li>
+      <li><b>Approve</b> · Non-draft, current checks passed, human decision required.</li>
+    </ul>
+    <p>Auto-approved work skips Approve. Show cleared and merged work in the deployment drill-down as waiting to ship, then deployed. Keep it out of Backlog. Flag ambiguous links for attention.</p>
+    <h3>What to measure</h3>
+    <p><b>AI usage · 24h.</b> Sum reported AIC and input + output tokens across distinct agent runs. Keep cache counts in the breakdown. Mark incomplete totals “Partial”.</p>
+    <p><b>Median cycle · 7d.</b> One duration per issue delivered in the last week: first <code>factory:ready</code> event to first verified rollout containing its change. For multiple required components, use the last of their first rollouts. Show sample size. Exclude unmatched issues.</p>
+    <p>The current HUD ends at merge. Capture label time, link issue → merged PR → included commit → component release, and retain release identity with the verification timestamp. Keep pending deployments visible between merge and rollout.</p>
+    <p><b>Health · 15m.</b> Application requests, 5xx share and p95 latency; dashboard and relay operations, failure share and p95 duration. Use “No samples” or “Stale” when needed.</p>
+    <h3>Link to the next action</h3>
+    <p>Issue number → GitHub issue. Failed check → job. Human review → PR changes. Azure shortcut → configured resource. Insight → finding and evidence. Keep actions in GitHub and Azure.</p>
+    <h3>Research</h3>
+    <p>${link("GitHub Projects", "https://docs.github.com/en/issues/planning-and-tracking-with-projects/learning-about-projects/about-projects")} · Board and table layouts over one issue set.</p>
+    <p>${link("Azure Boards cycle time", "https://learn.microsoft.com/en-us/azure/devops/report/dashboards/cycle-time-and-lead-time?view=azure-devops")} · Define explicit start and end events.
+    ${link("GitHub issue events","https://docs.github.com/en/rest/using-the-rest-api/issue-event-types#labeled")} · Timestamp the ready label.</p>
+    <p>${link("GitHub AI credits","https://docs.github.com/copilot/concepts/billing/usage-based-billing-for-organizations-and-enterprises")} · Separate consumption from token volume.</p>
+    <p>${link("Google SRE","https://sre.google/sre-book/monitoring-distributed-systems/")} · Prioritize actionable alerts.
+    ${link("Grafana RED metrics","https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/best-practices/")} · Rate, errors and duration per service.</p>
+    <p>${link("Azure Workbooks","https://learn.microsoft.com/en-us/azure/azure-monitor/visualize/workbooks-link-actions")} · Link directly to a resource or a specific view.</p>`;
+  render("board");
+</script>
+</html>

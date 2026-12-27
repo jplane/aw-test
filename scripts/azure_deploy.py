@@ -27,7 +27,7 @@ CONFIG_KEYS = {
     "dashboard": (
         "tenantId",
         "vaultUri",
-        "workspaceId",
+        "databaseHost",
         "metricsEndpoint",
         "storageEndpoint",
         "subscriptionId",
@@ -194,6 +194,22 @@ class State:
         payload = json.dumps(value, separators=(",", ":"), allow_nan=False)
         if len(payload.encode("utf-16-le")) > 60_000:
             raise ValueError("Deployment state exceeds its bounded record size")
+        verified = value["verified"]
+        if event_at != verified["verified_at"]:
+            raise ValueError("Deployment event differs from the verified receipt")
+        receipt = {
+            key: verified[key]
+            for key in (
+                "source_sha",
+                "manifest_digest",
+                "publication_run_id",
+                "publication_run_attempt",
+            )
+        }
+        receipt["revisions"] = {
+            name: {key: revision[key] for key in ("name", "image")}
+            for name, revision in verified["revisions"].items()
+        }
         self.table.submit_transaction(
             [
                 (
@@ -215,6 +231,8 @@ class State:
                         "PartitionKey": self.component,
                         "RowKey": f"event:{int(event_at * 1000):016d}:{self.claim}",
                         "verified_at": event_at,
+                        "schema": 2,
+                        "receipt": json.dumps(receipt, separators=(",", ":")),
                     },
                 ),
             ]

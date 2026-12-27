@@ -69,48 +69,6 @@ class RunPaginationTests(unittest.TestCase):
         response = self.client.get(path)
         return response.status_code, response.content
 
-    def test_run_page_is_sanitized_and_reports_pagination(self):
-        status, body = self.request("/api/runs?page=2")
-        result = json.loads(body)
-        self.assertEqual(status, 200)
-        self.assertEqual(self.github.paths, ["/actions/runs?per_page=100&page=2"])
-        self.assertEqual(result["page"], 2)
-        self.assertTrue(result["truncated"])
-        self.assertEqual(
-            result["data"]["workflow_runs"],
-            [
-                {
-                    "id": 20,
-                    "workflow_id": 1,
-                    "name": "Older run",
-                    "display_title": None,
-                    "status": "completed",
-                    "conclusion": "success",
-                    "created_at": None,
-                    "run_started_at": "2026-01-02T00:00:00Z",
-                    "updated_at": "2026-01-02T00:10:00Z",
-                    "html_url": None,
-                    "head_branch": None,
-                    "head_sha": None,
-                    "run_attempt": None,
-                }
-            ],
-        )
-        self.assertNotIn("private", json.dumps(result))
-
-    def test_invalid_page_values_are_rejected(self):
-        for path in (
-            "/api/runs",
-            "/api/runs?page=1",
-            "/api/runs?page=x",
-            "/api/runs?page=10001",
-            "/api/runs?page=%C2%B2",
-            "/api/runs?page=2&page=3",
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(self.request(path)[0], 400)
-        self.assertEqual(self.github.paths, [])
-
     def test_phase_batches_accept_only_observed_attempts_and_sanitize_jobs(self):
         workflows = {
             "workflows": [{"id": 1, "path": ".github/workflows/backend-ci.yml"}]
@@ -151,30 +109,6 @@ class RunPaginationTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[0], 400)
         self.assertEqual(len(self.github.paths), 1)
-
-    def test_older_page_registers_observed_run_for_phases(self):
-        snapshot = {
-            "workflows": {
-                "data": {
-                    "workflows": [{"id": 1, "path": ".github/workflows/backend-ci.yml"}]
-                }
-            },
-            "runs": {"data": {"workflow_runs": []}},
-            "publication_runs": {"data": None},
-        }
-        original_get = self.github.get
-
-        def get(path, *, deadline=None):
-            result = original_get(path, deadline=deadline)
-            if "workflow_runs" in result["data"]:
-                result["data"]["workflow_runs"][0]["run_attempt"] = 1
-            return result
-
-        self.github.get = get
-        with patch.object(dashboard, "snapshot", return_value=snapshot):
-            self.assertEqual(self.request("/api/snapshot")[0], 200)
-        self.assertEqual(self.request("/api/runs?page=2")[0], 200)
-        self.assertEqual(self.request("/api/run-phases?run=20:1")[0], 200)
 
     def test_slow_phase_reads_do_not_block_cached_snapshots(self):
         snapshot = {

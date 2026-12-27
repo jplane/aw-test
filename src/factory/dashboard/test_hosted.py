@@ -125,8 +125,11 @@ class HostedTests(unittest.TestCase):
                 self.assertEqual(
                     client.get("/api/snapshot?unexpected=1").status_code, 400
                 )
-                self.assertEqual(client.get("/api/runs?page=1").status_code, 400)
-                self.assertEqual(client.get("/api/runs?page=2&page=3").status_code, 400)
+                for path in ("runs", "publication-runs"):
+                    self.assertEqual(client.get(f"/api/{path}?page=2").status_code, 404)
+                self.assertEqual(
+                    client.get("/api/observe?trace_id=" + "a" * 32).status_code, 400
+                )
                 self.assertEqual(client.get("/missing").status_code, 404)
                 self.assertEqual(client.get("/api/observe?window=all").status_code, 400)
                 self.assertEqual(
@@ -151,7 +154,7 @@ class HostedTests(unittest.TestCase):
                 response = client.get("/api/observe")
                 self.assertEqual(response.status_code, 200)
                 self.assertFalse(response.json()["enabled"])
-                self.assertEqual(response.json()["relay"], {"enabled": False})
+                self.assertNotIn("logs", response.json()["sources"])
 
     def test_metrics_only_request_passes_fixed_selection_to_observe(self):
         with patch.object(
@@ -164,7 +167,7 @@ class HostedTests(unittest.TestCase):
                     client.get("/api/observe?window=15m&source=metrics").status_code,
                     200,
                 )
-            read.assert_called_once_with(window="15m", trace_id=None, metrics_only=True)
+            read.assert_called_once_with(window="15m")
 
     def test_cloud_configuration_cannot_silently_use_an_http_or_arbitrary_origin(self):
         with patch.dict(
@@ -247,7 +250,7 @@ class HostedTests(unittest.TestCase):
             TestClient(hosted.create_app(), base_url=ORIGIN) as client,
         ):
             for path, state in zip(
-                ("/api/snapshot", "/api/snapshot", "/api/observe"), states
+                ("/api/snapshot", "/api/snapshot", "/api/snapshot"), states
             ):
                 response = client.get(
                     path, headers={"x-ms-client-principal": principal()}

@@ -1,0 +1,511 @@
+"""Reconcile trusted GitHub / deployment evidence; never run code from a PR."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from azure.core import MatchConditions
+from azure.core.exceptions import ResourceNotFoundError
+from azure.data.tables import TableServiceClient
+from azure.identity import AzureCliCredential
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/factory/dashboard"))
+import server
+from build_release import COMMON_INPUTS, INPUTS
+from cloud_status import COMPONENTS, read_lineage, receipt
+from lineage import (
+    DAY,
+    REPO,
+    WORKER,
+    admission,
+    artifact,
+    positive,
+    pr_state,
+    timestamp,
+)
+
+
+def iso(seconds):
+    return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def components(files):
+    names = {
+        path
+        for file in files
+        for path in (file["filename"], file.get("previous_filename"))
+        if path
+    }
+    if names.intersection(COMMON_INPUTS):
+        return set(COMPONENTS)
+    affected = set()
+    for name in names:
+        for image, prefixes in INPUTS.items():
+            if name.startswith(prefixes):
+                affected.add(
+                    "app"
+                    if image.startswith("app-")
+                    else image.removeprefix("factory-")
+                )
+        if name in ("infra/azure/application.bicep", "infra/azure/database-job.bicep"):
+            affected.add("app")
+        if name == "infra/azure/factory.bicep":
+            affected.update(("dashboard", "relay"))
+    return affected
+
+
+def confirm(merge, releases, compare):
+    for release in sorted(releases, key=lambda r: r["at"]):
+        component = release["component"]
+        if component not in merge["parts"] or release["at"] < merge["merged"]:
+            continue
+        old = merge["parts"][component]
+        if old and old["at"] <= release["at"]:
+            continue
+        if (
+            merge["sha"] == release["sha"]
+            or compare(merge["sha"], release["sha"]) == "ahead"
+        ):
+            merge["parts"][component] = release
+
+
+def issue_times(events, created, cutover):
+    fields = {
+        "first": None,
+        "ready": None,
+        "backlog": created if created >= cutover else None,
+        "reopened": None,
+    }
+    seen = False
+    for event in sorted(
+        events, key=lambda e: (e.get("created_at", ""), e.get("id", 0))
+    ):
+        at = timestamp(event.get("created_at"))
+        if not at:
+            continue
+        kind = event["event"]
+        if kind == "reopened":
+            fields["reopened"] = at if at >= cutover else None
+            fields["backlog"] = fields["reopened"]
+        if (event.get("label") or {}).get("name") != "factory:ready":
+            continue
+        if kind == "labeled":
+            fields["ready"] = at if at >= cutover else None
+            if not seen and at >= cutover:
+                fields["first"] = at
+                fields["event"] = event["id"]
+            seen = True
+        elif kind == "unlabeled":
+            fields["ready"] = None
+            fields["backlog"] = at if at >= cutover else None
+    return fields
+
+
+def closing_issues(number):
+    # Only GitHub's explicit links, not arbitrary references in titles or bodies.
+    query = """query($n:Int!){repository(owner:"jplane",name:"aw-test"){
+      pullRequest(number:$n){closingIssuesReferences(first:100){
+      pageInfo{hasNextPage} nodes{number repository{nameWithOwner}}}}}}"""
+    raw = subprocess.check_output(
+        ["gh", "api", "graphql", "-f", "query=" + query, "-F", f"n={number}"],
+        timeout=20,
+    )
+    links = json.loads(raw)["data"]["repository"]["pullRequest"][
+        "closingIssuesReferences"
+    ]
+    if links["pageInfo"]["hasNextPage"]:
+        raise ValueError("Incomplete PR links")
+    return {
+        i["number"] for i in links["nodes"] if i["repository"]["nameWithOwner"] == REPO
+    }
+
+
+class Collector:
+    def __init__(self, service, github):
+        self.service = service
+        self.table = service.get_table_client("factorylineage")
+        self.github = github
+        self.now = int(time.time())
+        self.deadline = time.monotonic() + 480
+        try:
+            state = self.table.get_entity("control", "current")
+        except ResourceNotFoundError:
+            self.table.create_entity(
+                {
+                    "PartitionKey": "control",
+                    "RowKey": "current",
+                    "cutover": self.now,
+                    "checked": 0,
+                    "partial": True,
+                }
+            )
+            state = self.table.get_entity("control", "current")
+        self.start = state["cutover"]
+        self.since = max(self.start, state["checked"] - 3600)
+        self.state = state
+
+    def save(self, part, key, item):
+        payload = json.dumps(
+            item, separators=(",", ":"), allow_nan=False, sort_keys=True
+        )
+        if len(payload.encode("utf-16-le")) > 60000:
+            raise ValueError("Lineage record exceeds table limits")
+        entity = {
+            "PartitionKey": part,
+            "RowKey": str(key),
+            "schema": 1,
+            "repo": REPO,
+            "ingested": self.now,
+            "payload": payload,
+        }
+        try:
+            previous = self.table.get_entity(part, str(key))
+        except ResourceNotFoundError:
+            self.table.create_entity(entity)
+        else:
+            if previous["payload"] != payload:
+                self.table.update_entity(
+                    entity,
+                    mode="replace",
+                    etag=previous.metadata["etag"],
+                    match_condition=MatchConditions.IfNotModified,
+                )
+
+    def pages(self, path, key=None):
+        sep = "&" if "?" in path else "?"
+        for page in range(1, 51):
+            result = self.github.get(
+                f"{path}{sep}per_page=100&page={page}", deadline=self.deadline
+            )
+            if result.get("data") is None:
+                raise ValueError("GitHub source unavailable; retain checkpoint")
+            if key == "workflow_runs" and result["data"].get("total_count", 0) > 1000:
+                raise ValueError(
+                    "Filtered GitHub run history exceeds GitHub's result limit"
+                )
+            yield from result["data"][key] if key else result["data"]
+            if not result["truncated"]:
+                return
+        raise ValueError("GitHub pagination budget exceeded")
+
+    def run_record(self, run):
+        number = run["id"]
+        attempt = run["run_attempt"]
+        record = {
+            "id": number,
+            "attempt": attempt,
+            "at": timestamp(run.get("run_started_at") or run["created_at"]),
+            "state": run["conclusion"] or run["status"],
+        }
+        workflow = {
+            "id": run["workflow_id"],
+            "path": run["path"],
+            "name": Path(run["path"]).name.removesuffix(".lock.yml"),
+        }
+        if attempt == 1:
+            usage = server.gh_aw_usage(
+                self.github, {"workflows": [workflow]}, {"workflow_runs": [run]}
+            )
+            if usage["runs"]:
+                record["usage"] = usage["runs"][0]
+        if run["path"] != WORKER or run["event"] != "issues":
+            return record
+        items = list(self.pages(f"/actions/runs/{number}/artifacts", "artifacts"))
+        issue = admission(self.github, run, items, self.deadline)
+        if not issue:
+            return record
+        record["issue"] = issue
+        if run["status"] == "completed":
+            record["end"] = timestamp(run["updated_at"])
+            executions = (
+                artifact(
+                    self.github,
+                    items,
+                    "safe-outputs-items",
+                    "safe-output-executions.jsonl",
+                    self.deadline,
+                )
+                if attempt == 1
+                else []
+            )
+            if record["state"] == "success":
+                record["state"] = "unresolved"
+            for row in executions:
+                if row.get("status") != "success" or row.get("staged"):
+                    continue
+                if row["type"] == "create_pull_request":
+                    match = re.fullmatch(
+                        r"https://github\.com/jplane/aw-test/pull/([1-9][0-9]*)",
+                        row.get("url", ""),
+                    )
+                    if match:
+                        record.update(pr=int(match[1]), state="created")
+                        break
+                if row["type"] in (
+                    "report_incomplete",
+                    "report_missing_data",
+                    "report_missing_tool",
+                    "noop",
+                ):
+                    record["state"] = "noop" if row["type"] == "noop" else "blocked"
+        return record
+
+    def runs(self):
+        # Replay recent attempts for late artifacts, preserving observed attribution.
+        since = max(self.start, self.now - DAY)
+        for run in self.pages(
+            f"/actions/runs?created=%3E%3D{iso(since)}", "workflow_runs"
+        ):
+            if (
+                not run["path"].endswith(".lock.yml")
+                or run["head_branch"] != "main"
+                or (run.get("head_repository") or {}).get("full_name") != REPO
+                or (run.get("repository") or {}).get("full_name") != REPO
+            ):
+                continue
+            if not positive(run["id"]) or not positive(run["run_attempt"]):
+                continue
+            key = f"{run['id']}:{run['run_attempt']}"
+            try:
+                old = json.loads(self.table.get_entity("runs", key)["payload"])
+            except ResourceNotFoundError:
+                old = {}
+            if old.get("usage") and old.get("state") in (
+                "created",
+                "success",
+                "noop",
+                "blocked",
+                "failure",
+            ):
+                continue
+            record = self.run_record(run)
+            if record["at"] and record["at"] >= self.start:
+                self.save("runs", key, {**old, **record})
+
+    def pull(self, number, worker_links):
+        pr = self.github.get(f"/pulls/{number}", deadline=self.deadline)["data"]
+        if not pr:
+            raise ValueError("Pull request evidence unavailable")
+        if pr["base"]["ref"] != "main" or pr["base"]["repo"]["full_name"] != REPO:
+            return
+        ids = closing_issues(number)
+        worker = worker_links.get(number)
+        if (
+            worker
+            and pr["head"]["ref"] == f"factory/issue-{worker}"
+            and (pr["head"].get("repo") or {}).get("full_name") == REPO
+        ):
+            ids.add(worker)
+        head = pr["head"]["sha"]
+        item = {
+            "pr": number,
+            "issues": sorted(ids),
+            "head": head,
+            "open": pr["state"] == "open",
+            "created": timestamp(pr["created_at"]),
+        }
+        if pr.get("closed_at"):
+            item["closed"] = timestamp(pr["closed_at"])
+        merged = timestamp(pr.get("merged_at"))
+        if merged and merged >= self.start:
+            files = list(self.pages(f"/pulls/{number}/files"))
+            parts = components(files)
+            new = {
+                "pr": number,
+                "issues": sorted(ids),
+                "sha": pr["merge_commit_sha"],
+                "merged": merged,
+                "complete": len(files) == pr["changed_files"],
+                "parts": dict.fromkeys(parts),
+            }
+            try:
+                old = json.loads(
+                    self.table.get_entity("merges", str(number))["payload"]
+                )
+                if old["sha"] == new["sha"]:
+                    new["parts"].update(old["parts"])
+            except ResourceNotFoundError:
+                pass
+            self.save("merges", number, new)
+        if ids and (merged or item["open"]):
+            checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
+            reviews = list(self.pages(f"/pulls/{number}/reviews"))
+            try:
+                previous = json.loads(
+                    self.table.get_entity("pulls", str(number))["payload"]
+                )
+            except ResourceNotFoundError:
+                previous = {}
+            check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
+            item["at_gate"] = pr_state(pr, check_state)[0] in ("approve", "delivery")
+            if not item["at_gate"]:
+                # A changed head after review is a new validation interval. Only
+                # use a source event; polling time would understate the wait.
+                if previous.get("at_gate"):
+                    starts = [
+                        timestamp(c.get("started_at"))
+                        for c in checks
+                        if c.get("started_at")
+                    ]
+                    item["validation_at"] = (
+                        min(starts)
+                        if previous["head"] != head and starts and all(starts)
+                        else None
+                    )
+                else:
+                    item["validation_at"] = previous.get(
+                        "validation_at", item["created"]
+                    )
+            for kind, events, time_key in (
+                ("check", checks, "completed_at"),
+                ("review", reviews, "submitted_at"),
+            ):
+                for event in events:
+                    at = timestamp(event.get(time_key))
+                    if at and at >= self.start and event.get("commit_id", head) == head:
+                        self.save(
+                            "audit",
+                            f"{kind}:{event['id']}",
+                            {
+                                "pr": number,
+                                "head": head,
+                                "at": at,
+                                "result": event.get("conclusion") or event.get("state"),
+                            },
+                        )
+        self.save("pulls", number, item)
+        for issue in ids:
+            self.issue(issue)
+
+    def issue(self, number):
+        if number in self.seen:
+            return
+        item = self.github.get(f"/issues/{number}", deadline=self.deadline)["data"]
+        if not item or item.get("pull_request"):
+            raise ValueError("Invalid issue evidence")
+        events = list(self.pages(f"/issues/{number}/events"))
+        for event in events:
+            at = timestamp(event.get("created_at"))
+            if not at or at < self.start:
+                continue
+            if event["event"] in ("closed", "reopened") or (
+                event["event"] in ("labeled", "unlabeled")
+                and (event.get("label") or {}).get("name") == "factory:ready"
+            ):
+                self.save(
+                    "audit",
+                    f"issue:{event['id']}",
+                    {"issue": number, "at": at, "kind": event["event"]},
+                )
+        info = issue_times(events, timestamp(item["created_at"]), self.start)
+        info["closed"] = timestamp(item.get("closed_at"))
+        self.save("issues", number, info)
+        self.seen.add(number)
+
+    def reconcile(self):
+        self.seen = set()
+        # A failed or overlapping pass must never expose only part of a release graph.
+        self.state["writing"] = True
+        self.table.update_entity(
+            self.state,
+            etag=self.state.metadata["etag"],
+            match_condition=MatchConditions.IfNotModified,
+        )
+        self.state = self.table.get_entity("control", "current")
+        self.runs()
+        history = read_lineage(self.table, collecting=True)
+        worker_links = {r["pr"]: r["issue"] for r in history["runs"] if r.get("pr")}
+        pulls = {pr for pr in worker_links if str(pr) not in history["pulls"]}
+        for item in self.pages(f"/issues?state=all&since={iso(self.since)}"):
+            if "pull_request" in item:
+                pulls.add(item["number"])
+            else:
+                self.issue(item["number"])
+        pulls.update(p["number"] for p in self.pages("/pulls?state=open"))
+        for number in sorted(pulls):
+            self.pull(number, worker_links)
+        releases = []
+        for component in COMPONENTS:
+            table = self.service.get_table_client("deployments" + component)
+            rows = table.query_entities(
+                query_filter="PartitionKey eq @part and RowKey ge @start and RowKey lt 'event;'",
+                parameters={
+                    "part": component,
+                    "start": f"event:{max(self.start, self.now - 7 * DAY) * 1000:016d}:",
+                },
+                results_per_page=100,
+            )
+            for index, row in enumerate(rows):
+                if index >= 1000:
+                    raise ValueError("Deployment history budget exceeded")
+                release = receipt(row, component)
+                if release and self.start <= release["at"] <= self.now:
+                    releases.append(release)
+
+        def compare(base, head):
+            if not all(re.fullmatch("[0-9a-f]{40}", x) for x in (base, head)):
+                raise ValueError("Invalid commit")
+            result = self.github.get(
+                f"/compare/{base}...{head}?per_page=1", deadline=self.deadline
+            )
+            if not result["data"]:
+                raise ValueError("Missing release comparison")
+            return result["data"]["status"]
+
+        for merge in read_lineage(self.table, collecting=True)["merges"]:
+            confirm(merge, releases, compare)
+            self.save("merges", merge["pr"], merge)
+        self.state.update(
+            checked=self.now,
+            writing=False,
+            partial=self.state.get("gap", False) or self.now - self.since > 7 * DAY,
+        )
+        self.state["gap"] = self.state["partial"]
+        self.table.update_entity(
+            self.state,
+            etag=self.state.metadata["etag"],
+            match_condition=MatchConditions.IfNotModified,
+        )
+        for part in ("runs", "audit", "pulls", "merges"):
+            for index, row in enumerate(
+                self.table.query_entities(
+                    query_filter="PartitionKey eq @part and ingested lt @before",
+                    parameters={"part": part, "before": self.now - 30 * DAY},
+                    results_per_page=50,
+                )
+            ):
+                if index >= 100:
+                    break
+                item = json.loads(row["payload"])
+                if (
+                    part == "merges"
+                    and (not item["complete"] or not all(item["parts"].values()))
+                    or part == "pulls"
+                    and item["open"]
+                ):
+                    continue
+                self.table.delete_entity(
+                    part,
+                    row["RowKey"],
+                    etag=row.metadata["etag"],
+                    match_condition=MatchConditions.IfNotModified,
+                )
+
+
+if __name__ == "__main__":
+    endpoint = os.environ["LINEAGE_ENDPOINT"]
+    if not re.fullmatch(r"https://[a-z0-9]+\.table\.core\.windows\.net/?", endpoint):
+        raise ValueError("Invalid Table service")
+    with TableServiceClient(
+        endpoint,
+        credential=AzureCliCredential(),
+        retry_total=1,
+        connection_timeout=5,
+        read_timeout=10,
+    ) as service:
+        Collector(service, server.GitHub(os.environ["GH_TOKEN"])).reconcile()

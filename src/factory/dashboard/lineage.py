@@ -1,0 +1,356 @@
+"""Issue-first read model. All timestamps are source UTC seconds, never poll times."""
+
+import io
+import json
+import statistics
+import zipfile
+from collections import defaultdict
+from datetime import UTC, datetime
+
+DAY = 86400
+REPO = "jplane/aw-test"
+WORKER = ".github/workflows/factory-coding-worker.lock.yml"
+REQUIRED = {"frontend", "backend", "dashboard", "factory-policy", "factory-review"}
+ACTIVE = {"waiting", "pending", "in_progress", "queued", "requested"}
+
+
+def timestamp(value):
+    try:
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo:
+            return int(dt.astimezone(UTC).timestamp())
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None
+
+
+def positive(value):
+    return type(value) is int and 0 < value < 2**53
+
+
+def artifact(github, items, name, member, deadline):
+    """Only read the expected member of a unique, size-bounded GitHub artifact."""
+    matches = [a for a in items if a["name"] == name and not a.get("expired")]
+    if len(matches) != 1 or not positive(matches[0].get("id")):
+        return []
+    url = (
+        f"https://api.github.com/repos/{REPO}/actions/artifacts/{matches[0]['id']}/zip"
+    )
+    result = github.download_artifact(url, deadline=deadline)
+    if not result.get("data"):
+        return []
+    try:
+        with zipfile.ZipFile(io.BytesIO(result["data"])) as archive:
+            if (
+                archive.namelist().count(member) != 1
+                or archive.getinfo(member).file_size > 65536
+            ):
+                return []
+            rows = [
+                json.loads(line) for line in archive.read(member).splitlines() if line
+            ]
+            return [row for row in rows if isinstance(row, dict)]
+    except (OSError, ValueError, zipfile.BadZipFile, RuntimeError, EOFError):
+        return []
+
+
+def admission(github, run, items, deadline):
+    attempt = run["run_attempt"]
+    rows = artifact(
+        github, items, f"factory-admission-{attempt}", "admission.json", deadline
+    )
+    if (
+        len(rows) == 1
+        and rows[0].get("run") == run["id"]
+        and rows[0].get("attempt") == attempt
+        and positive(rows[0].get("issue"))
+    ):
+        return rows[0]["issue"]
+    return None
+
+
+def pr_state(pr, result):
+    """Classify only the current head. Passing publisher jobs are not approvals."""
+    checks = (result.get("data") or {}).get("check_runs", [])
+    if result.get("error") or result.get("truncated") or not checks:
+        return "validate", "Checks unknown", None
+    failed = [
+        c
+        for c in checks
+        if c.get("conclusion")
+        in ("failure", "timed_out", "cancelled", "action_required", "startup_failure")
+        and c.get("review_outcome") != "approval_required"
+    ]
+    if failed:
+        return "validate", "CI failed", failed[0].get("id")
+    if pr.get("draft") is not False:
+        return "validate", "Draft", None
+    if pr.get("changes_requested"):
+        return "validate", "Changes requested", None
+    if any(c.get("status") != "completed" for c in checks):
+        return "validate", "CI running", None
+    required = [c for c in checks if c.get("name") in REQUIRED]
+    if {c["name"] for c in required} != REQUIRED or len(required) != len(REQUIRED):
+        return "validate", "Checks unknown", None
+    gate = next(c for c in required if c["name"] == "factory-review")
+    if any(
+        c.get("conclusion") != "success" for c in required if c is not gate
+    ) or pr.get("review_unknown"):
+        return "validate", "Checks unknown", None
+    if (
+        gate.get("review_outcome") == "approval_required"
+        and gate.get("conclusion") == "failure"
+    ):
+        return "approve", "Owner review", None
+    if gate.get("review_outcome") != "accepted" or gate.get("conclusion") != "success":
+        return "validate", "Review unknown", None
+    if pr.get("review_required"):
+        return "approve", "Review requested", None
+    return "delivery", "Awaiting merge", None
+
+
+def deliveries(history, open_links, now):
+    """One completion per issue, after the last required PR and component."""
+    grouped = defaultdict(list)
+    for item in history.get("merges", []):
+        for number in item["issues"]:
+            grouped[number].append(item)
+    pending, completed = {}, []
+    for number, merges in grouped.items():
+        if number in open_links:
+            continue
+        parts = [part for merge in merges for part in merge["parts"].values()]
+        if not parts and all(m.get("complete") for m in merges):
+            continue
+        if not all(m.get("complete") for m in merges) or not all(parts):
+            pending[number] = [m["pr"] for m in merges]
+            continue
+        end = max(p["at"] for p in parts)
+        start = history.get("issues", {}).get(str(number), {}).get("first")
+        if (
+            start
+            and history["cutover"] <= start <= min(m["merged"] for m in merges)
+            and now - 7 * DAY < end <= now
+        ):
+            completed.append(
+                {
+                    "issue": number,
+                    "start": start,
+                    "at": end,
+                    "seconds": end - start,
+                    "prs": [m["pr"] for m in merges],
+                    "releases": parts,
+                }
+            )
+    return pending, sorted(completed, key=lambda row: row["at"], reverse=True)
+
+
+def usage_window(history, now):
+    rows = [r for r in history.get("runs", []) if now - DAY < r["at"] <= now]
+    found = [r for r in rows if r.get("usage")]
+    result = {
+        "window": "24h",
+        "available": bool(found),
+        "runs": [],
+        "by_workflow": [],
+        "incomplete": history["cutover"] > now - DAY
+        or history.get("partial", False)
+        or len(rows) != len(found),
+    }
+    groups = {}
+    for row in found:
+        entry = row["usage"]
+        result["runs"].append({**entry, "at": row["at"], "issue": row.get("issue")})
+        group = groups.setdefault(entry["workflow"], {"workflow": entry["workflow"]})
+        result["incomplete"] |= bool(entry.get("incomplete"))
+        for key in (
+            "aic",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+        ):
+            value = entry.get(key)
+            if value is None:
+                if key in ("aic", "input_tokens", "output_tokens"):
+                    result["incomplete"] = True
+                continue
+            for target in (result, group):
+                target[key] = target.get(key, 0) + value
+    result["by_workflow"] = list(groups.values())
+    return result
+
+
+def project(snapshot, history=None):
+    history = history or {}
+    now = timestamp(snapshot["generated_at"])
+    start = history.get("cutover")
+    if start:
+        snapshot["ai_usage"] = usage_window(history, now)
+
+    def data(key):
+        return (snapshot.get(key) or {}).get("data") or []
+
+    checks = snapshot.get("checks", {})
+    links = defaultdict(list)
+    alerts = []
+    for pr in data("pulls"):
+        for number in pr["issue_numbers"]:
+            links[number].append(pr)
+        if not pr["issue_numbers"]:
+            alerts.append({"pr": pr["number"], "action": "Link issue"})
+    partial = any(
+        (snapshot.get(key) or {}).get(flag)
+        for key in ("issues", "pulls")
+        for flag in ("error", "truncated")
+    )
+    pending, cycles = deliveries(history, links, now)
+    if partial or history.get("partial"):
+        cycles = []
+    partial |= any(not pr["issue_numbers"] for pr in data("pulls"))
+    workers = {}
+    live = {r["id"]: r for r in (data("runs") or {}).get("workflow_runs", [])}
+    for run in sorted(
+        history.get("runs", []) + snapshot.get("admitted", []),
+        key=lambda r: (r["at"], r["id"], r["attempt"]),
+    ):
+        if (
+            run["state"] in ACTIVE
+            and run["id"] in live
+            and (
+                live[run["id"]]["status"] == "completed"
+                or live[run["id"]].get("run_attempt") != run["attempt"]
+            )
+        ):
+            continue
+        if run.get("issue"):
+            workers[run["issue"]] = run
+    rows = []
+    for issue in data("issues"):
+        if issue.get("pull_request"):
+            continue
+        number = issue["number"]
+        info = history.get("issues", {}).get(str(number), {})
+        prs = links.get(number, [])
+        worker = workers.get(number)
+        ready = any(label["name"] == "factory:ready" for label in issue["labels"])
+        details = {
+            "number": number,
+            "title": issue["title"],
+            "prs": [pr["number"] for pr in prs],
+        }
+        if worker:
+            details["run"] = worker["id"]
+            details["attempt"] = worker["attempt"]
+        details["merged"] = [
+            m["pr"] for m in history.get("merges", []) if number in m["issues"]
+        ]
+        if prs:
+            choices = []
+            for pr in prs:
+                result = checks.get(str(pr["number"]), {})
+                stage, status, job = pr_state(pr, result)
+                if stage == "approve" or status in ("CI failed", "Changes requested"):
+                    alerts.append(
+                        {
+                            "issue": number,
+                            "action": status,
+                            "pr": pr["number"],
+                            "check": job,
+                        }
+                    )
+                since = timestamp(pr.get("created_at"))
+                if stage == "approve":
+                    completed = [
+                        timestamp(c.get("completed_at"))
+                        for c in result["data"]["check_runs"]
+                        if c["name"] in REQUIRED
+                    ]
+                    since = max(completed) if all(completed) else None
+                elif stage == "validate":
+                    previous = history.get("pulls", {}).get(str(pr["number"]), {})
+                    if previous.get("at_gate"):
+                        since = None
+                    elif "validation_at" in previous:
+                        since = previous["validation_at"]
+                choices.append((stage, status, since, pr["number"]))
+            stage, status, since, details["pr"] = min(
+                choices,
+                key=lambda c: (
+                    ("validate", "approve", "delivery").index(c[0]),
+                    c[2] or now,
+                    c[3],
+                ),
+            )
+            if stage == "delivery":
+                pending[number] = details["prs"]
+                continue
+        elif number in pending or any(
+            number in m["issues"]
+            and m["merged"] >= max(info.get("reopened") or 0, info.get("ready") or 0)
+            for m in history.get("merges", [])
+        ):
+            continue
+        elif (
+            worker
+            and worker["state"] in ACTIVE
+            and worker["state"] != "queued"
+            and ready
+        ):
+            stage, status, since = "build", "Worker active", worker["at"]
+        elif ready:
+            stage, status, since = "triage", "Ready", info.get("ready")
+            if (
+                worker
+                and worker["at"] >= (since or 0)
+                and worker["state"]
+                in ("blocked", "failure", "cancelled", "noop", "unresolved")
+            ):
+                status = {
+                    "noop": "No change",
+                    "blocked": "Needs input",
+                    "unresolved": "Check worker result",
+                }.get(worker["state"], "Worker stopped")
+                alerts.append({"issue": number, "run": worker["id"], "action": status})
+                since = worker.get("end")
+        else:
+            stage, status, since = (
+                "backlog",
+                "Untriaged",
+                info.get("backlog") or timestamp(issue.get("created_at")),
+            )
+        if stage in ("backlog", "triage"):
+            last_exit = max(
+                (
+                    p.get("closed") or 0
+                    for p in history.get("pulls", {}).values()
+                    if number in p["issues"] and not p["open"]
+                ),
+                default=0,
+            )
+            since = max(since or 0, last_exit, info.get("reopened") or 0)
+        details.update(
+            stage=stage,
+            status=status,
+            since=since if start and since and start <= since <= now else None,
+        )
+        rows.append(details)
+    rows.sort(key=lambda r: (r["since"] or now + 1, r["number"]))
+    return {
+        "schema": 1,
+        "cutover": start,
+        "partial": bool(
+            partial or history.get("partial") or snapshot.get("checks_limit_reached")
+        ),
+        "stale": bool(start and now - history.get("checked", 0) > 3600),
+        "items": rows,
+        "attention": alerts,
+        "pending": [{"issue": k, "prs": v} for k, v in pending.items()],
+        "cycles": cycles,
+        "median": statistics.median(row["seconds"] for row in cycles)
+        if cycles
+        else None,
+        "cycle_partial": not start
+        or start > now - 7 * DAY
+        or bool(history.get("partial") or partial),
+    }
