@@ -12,12 +12,14 @@ export function AppShell({ accounts, selectedAccount, busy, error, onSelectAccou
   onSignOut: () => void;
   children: ReactNode;
 }) {
+  const account = accounts.find((entry) => entry.id === selectedAccount);
   return (
     <main>
       <header>
         <h1>Projects</h1>
         {selectedAccount !== undefined && <button disabled={busy} onClick={onSignOut}>Sign out</button>}
       </header>
+      {account && <p className="account-identity">Signed in as <strong>{account.username}</strong></p>}
       {error && <p role="alert">{error}</p>}
       {accounts.length > 1 && (
         <label>Account
