@@ -20,15 +20,24 @@ the PR, `Related to #N` for unresolved related issues, and no relationship for
 incidental mentions. Closing references stay out of narrative text because
 even a negated closing phrase can close an issue; [PR #77](https://github.com/jplane/aw-test/pull/77)
 demonstrated that failure mode. Focused prompt-contract regressions cover
-resolved, partial/research, incidental, and multiple-issue cases. GitHub's
-actual closure behavior and the worker's emitted relationship text remain
-unverified; prompt-contract tests do not exercise a live worker PR. After this
-policy lands, a maintainer must supervise a separate worker-generated PR and
-confirm the issue is closed after that PR merges into the default branch. Keep
-issue #68 open for that trial and its remaining acceptance work: review the
-historical #46/#65 disposition and document whether closure removes
-`factory:ready` or retains it as metadata, while keeping closed issues
-ineligible for worker admission.
+resolved, partial/research, incidental, and multiple-issue cases. The
+historical review found that merged [PR #65](https://github.com/jplane/aw-test/pull/65)
+used reference-only wording for [issue #46](https://github.com/jplane/aw-test/issues/46);
+a maintainer later closed #46, and its `factory:ready` label remains.
+
+Retain `factory:ready` on closed issues as historical maintainer-approval
+metadata. The worker requires an open issue both at the triggering event and
+in a fresh GitHub API recheck, including when closure races the event. The
+[admission regressions](../.github/aw/test_worker_scope.py) cover those cases.
+Reopening does not trigger the label-only workflow; maintainers must review
+the updated acceptance criteria and remove then reapply the label to requeue.
+This policy is documented in the [worker scope guide](factory/worker-scope.md).
+
+The worker's emitted relationship text and merge-time behavior still require a
+live trial. A supervised run for disposable [issue #123](https://github.com/jplane/aw-test/issues/123)
+is in progress at [run 52141309952](https://github.com/jplane/aw-test/actions/runs/52141309952).
+Keep #68 open until a worker-generated PR demonstrates the expected relationship
+and the issue state changes only after merge into the default branch.
 
 ## 2026-12-27: Treat a merged PR as a UX publication no-op
 
