@@ -1,6 +1,6 @@
-# Enterprise Projects and its software factory
+# GitHub-based Software Factories Demo
 
-Enterprise Projects is a sample project-management app: a React frontend and
+Enterprise-Projects is a sample project-management app: a React frontend and
 FastAPI/PostgreSQL backend. Microsoft Entra ID provides single-tenant sign-in;
 users see only their own projects. An unauthenticated local mode is available
 for isolated development.
