@@ -5,7 +5,7 @@ param prefix string
 param tenantId string
 
 var suffix = uniqueString(subscription().id, resourceGroup().id)
-var identityNames = ['api', 'migration', 'bootstrap', 'dashboard', 'relay', 'collector', 'validation', 'deploy-app', 'deploy-dashboard', 'deploy-relay', 'learn']
+var identityNames = ['api', 'migration', 'bootstrap', 'dashboard', 'relay', 'collector', 'validation', 'deploy-app', 'deploy-dashboard', 'deploy-relay', 'learn', 'lineage']
 
 resource identities 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = [for name in identityNames: {
   name: '${prefix}-${name}'
@@ -159,7 +159,7 @@ resource collectorWriter 'Microsoft.Authorization/roleAssignments@2022-04-01' = 
   }
 }
 
-resource logReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [3, 6]: {
+resource logReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [6]: {
   scope: workspace
   name: guid(workspace.id, identities[index].id, 'log-reader')
   properties: {

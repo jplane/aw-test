@@ -143,7 +143,7 @@ class WorkerScopeTest(unittest.TestCase):
         """
         for step in steps:
             script = textwrap.dedent(
-                step.split("          script: |\n", 1)[1].split("\n\n", 1)[0]
+                step.split("          script: |\n", 1)[1].split("\n\n", 1)[0].split("\n      - name:", 1)[0]
             )
             for worker, issue_state, expected in (
                 ("true", "ready", True),

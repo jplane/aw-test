@@ -27,7 +27,7 @@ CONFIG_KEYS = {
     "dashboard": (
         "tenantId",
         "vaultUri",
-        "workspaceId",
+        "databaseHost",
         "metricsEndpoint",
         "storageEndpoint",
         "subscriptionId",
@@ -179,7 +179,7 @@ class State:
         self.write(row, state)
         return state
 
-    def save(self, state, finish=False, event_at=None):
+    def save(self, state, finish=False, event_at=None, unchanged_at=None):
         from azure.core import MatchConditions
 
         row, current = self.read()
@@ -188,12 +188,46 @@ class State:
         value = copy.deepcopy(state)
         if finish:
             value.pop("operation", None)
-        if event_at is None:
+        if event_at is None and unchanged_at is None:
             self.write(row, value)
             return
         payload = json.dumps(value, separators=(",", ":"), allow_nan=False)
         if len(payload.encode("utf-16-le")) > 60_000:
             raise ValueError("Deployment state exceeds its bounded record size")
+        verified = value["verified"]
+        if unchanged_at is not None:
+            desired = value["desired"]
+            publication = value["watermark_publication"]
+            if (
+                not finish
+                or event_at is not None
+                or desired.get("outcome") != "unchanged"
+                or desired["fingerprint"] != verified["fingerprint"]
+                or desired["source_sha"] != publication["source_sha"]
+            ):
+                raise ValueError("Unchanged release differs from the verified inputs")
+            # Separate key range: these checks must never increment deployment counts.
+            key = f"unchanged:{int(unchanged_at * 1000):016d}:{self.claim}"
+            receipt = {
+                "source_sha": desired["source_sha"],
+                "manifest_digest": desired["manifest_digest"],
+                "serving_sha": verified["source_sha"],
+                **{name: publication[name] for name in PUBLICATION_KEYS},
+            }
+            recorded_at = unchanged_at
+        else:
+            if event_at != verified["verified_at"]:
+                raise ValueError("Deployment event differs from the verified receipt")
+            key = f"event:{int(event_at * 1000):016d}:{self.claim}"
+            receipt = {
+                name: verified[name]
+                for name in ("source_sha", "manifest_digest", *PUBLICATION_KEYS)
+            }
+            receipt["revisions"] = {
+                name: {field: revision[field] for field in ("name", "image")}
+                for name, revision in verified["revisions"].items()
+            }
+            recorded_at = event_at
         self.table.submit_transaction(
             [
                 (
@@ -213,8 +247,10 @@ class State:
                     "create",
                     {
                         "PartitionKey": self.component,
-                        "RowKey": f"event:{int(event_at * 1000):016d}:{self.claim}",
-                        "verified_at": event_at,
+                        "RowKey": key,
+                        "verified_at": recorded_at,
+                        "schema": 2,
+                        "receipt": json.dumps(receipt, separators=(",", ":")),
                     },
                 ),
             ]
@@ -226,19 +262,22 @@ class State:
         try:
             deadline = time.monotonic() + 3
             cutoff = int((time.time() - 7 * 24 * 60 * 60) * 1000)
-            rows = self.table.query_entities(
-                query_filter="PartitionKey eq @component and RowKey ge @first and RowKey lt @last",
-                parameters={
-                    "component": self.component,
-                    "first": "event:",
-                    "last": f"event:{cutoff:016d}:",
-                },
-                results_per_page=100,
-            )
-            for index, row in enumerate(rows):
-                if index >= 10 or time.monotonic() >= deadline:
+            for prefix in ("event", "unchanged"):
+                if time.monotonic() >= deadline:
                     break
-                self.table.delete_entity(self.component, row["RowKey"])
+                rows = self.table.query_entities(
+                    query_filter="PartitionKey eq @component and RowKey ge @first and RowKey lt @last",
+                    parameters={
+                        "component": self.component,
+                        "first": f"{prefix}:",
+                        "last": f"{prefix}:{cutoff:016d}:",
+                    },
+                    results_per_page=10,
+                )
+                for index, row in enumerate(rows):
+                    if index >= 10 or time.monotonic() >= deadline:
+                        break
+                    self.table.delete_entity(self.component, row["RowKey"])
         except (AzureError, OSError, ValueError, KeyError):
             pass
 
@@ -489,6 +528,7 @@ def deploy(
     mutation_started = False
     finished = False
     event_commit_uncertain = False
+    unchanged_at = None
     try:
         state = store.acquire()
         if not check_order(state, release, rollback, automatic):
@@ -547,6 +587,7 @@ def deploy(
                 "outcome": "unchanged",
             }
             state.pop("last_error", None)
+            unchanged_at = time.time()
             finished = True
             return
         pending = copy.deepcopy(state)
@@ -700,7 +741,10 @@ def deploy(
     finally:
         try:
             if state is not None and not event_commit_uncertain:
-                store.save(state, finish=finished or not mutation_started)
+                if unchanged_at is not None:
+                    store.save(state, finish=True, unchanged_at=unchanged_at)
+                else:
+                    store.save(state, finish=finished or not mutation_started)
                 if finished:
                     store.prune_history()
         finally:

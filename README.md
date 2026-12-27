@@ -11,7 +11,11 @@ review and test evidence, and publish releases. Maintainers control scope and
 merge decisions. Azure hosts the app, a read-only factory dashboard, a signed
 review-event relay, and native Azure Monitor observability.
 
-![Factory dashboard showing the delivery flow, active work and attention queue using synthetic data](docs/images/factory-dashboard.png)
+The [factory dashboard](src/factory/dashboard/README.md) opens in **Flow**.
+Pick an issue to investigate its checks in [Focus](docs/images/factory-dashboard-focus.png)
+or find stalled work in [Age](docs/images/factory-dashboard-age.png).
+
+![Flow view with five issue lanes, attention, AI usage, service health, Azure links and Learn findings. Synthetic data.](docs/images/factory-dashboard.png)
 
 ## Quickstart
 
@@ -47,7 +51,9 @@ package feeds, tests and troubleshooting, see the [development guide](docs/DEVEL
 Maintainers triage issues and mark eligible work `factory:ready`; the worker
 proposes a draft PR. CI, review gates and human decisions govern merging.
 Immutable GHCR releases deploy the app and factory components independently.
-The dashboard combines read-only GitHub and Azure observations; the relay
+The read-only dashboard combines GitHub work, verified component releases
+and Azure Monitor metrics. The optional [lineage collector](docs/AZURE.md#factory-lineage-cutover)
+links issues to deployments from activation onward. The relay
 accepts signed review events and dispatches a fixed review gate. Learn can
 turn observed patterns into human-triaged findings, subject to its gates.
 Automation settings and missing data must not be mistaken for successful runs.

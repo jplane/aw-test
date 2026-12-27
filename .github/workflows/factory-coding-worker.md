@@ -189,6 +189,19 @@ jobs:
               return decide(false, `Worker pull request #${prs[0].number} already exists for this issue.`);
             }
             decide(true, "Issue is eligible.");
+      - name: Record admitted issue
+        if: steps.eligibility.outputs.ready == 'true'
+        env:
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          printf '{"issue":%s,"run":%s,"attempt":%s}\n' "$ISSUE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/admission.json"
+      - name: Publish admission receipt
+        if: steps.eligibility.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-admission-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/admission.json
+          if-no-files-found: error
   agent:
     needs: [admit_issue]
     if: needs.admit_issue.outputs.issue_ready == 'true' && needs.admit_issue.outputs.run_attempt == github.run_attempt

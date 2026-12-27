@@ -9,6 +9,7 @@ import math
 import os
 import re
 import subprocess
+import threading
 import time
 import zipfile
 import zlib
@@ -20,7 +21,17 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
-from http_reads import DeadlineHTTPSHandler, read_body, read_bytes, remaining
+from http_reads import DeadlineHTTPSHandler, read_bytes, remaining
+from lineage import (
+    ACTIVE,
+    WORKER,
+    admission,
+    positive,
+    project,
+    pull_reopening,
+    timestamp,
+)
+from lineage import REPO as FULL_REPO
 from release_registry import SHA, fetch_release
 
 ROOT = Path(__file__).resolve().parent
@@ -68,9 +79,17 @@ class GitHub:
         self.token = token
         self.opener = build_opener(NoRedirect())
         self.cache = {}
+        self._cache_lock = threading.Lock()
         self.usage_cache = {}
+        self.deadline = None
+
+    def _read_deadline(self, deadline):
+        if deadline is None:
+            return self.deadline
+        return deadline if self.deadline is None else min(deadline, self.deadline)
 
     def get(self, path, *, deadline=None):
+        deadline = self._read_deadline(deadline)
         headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "factory-dashboard",
@@ -78,7 +97,8 @@ class GitHub:
         }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        cached = self.cache.get(path)
+        with self._cache_lock:
+            cached = self.cache.get(path)
         if cached and cached.get("etag"):
             headers["If-None-Match"] = cached["etag"]
         request = Request(API + path, headers=headers, method="GET")
@@ -94,7 +114,7 @@ class GitHub:
                 data = (
                     json.load(response)
                     if deadline is None
-                    else json.loads(read_body(response, deadline))
+                    else json.loads(read_bytes(response, deadline, 4 * 1024 * 1024))
                 )
                 result = {
                     "data": data,
@@ -103,7 +123,10 @@ class GitHub:
                     "etag": response.headers.get("ETag"),
                     "remaining": response.headers.get("X-RateLimit-Remaining"),
                 }
-                self.cache[path] = result
+                with self._cache_lock:
+                    if path not in self.cache and len(self.cache) >= 512:
+                        self.cache.pop(next(iter(self.cache)))
+                    self.cache[path] = result
                 return result
         except HTTPError as error:
             if error.code == 304 and cached:
@@ -121,6 +144,7 @@ class GitHub:
             }
 
     def download_artifact(self, archive_url, *, deadline=None):
+        deadline = self._read_deadline(deadline)
         if not isinstance(archive_url, str):
             return {"data": None, "error": "Artifact URL unavailable."}
         try:
@@ -244,6 +268,28 @@ def _validated_head_sha(pull):
     return None
 
 
+def targets_main(pull):
+    base = pull.get("base") or {}
+    return (
+        base.get("ref") == "main"
+        and (base.get("repo") or {}).get("full_name") == FULL_REPO
+    )
+
+
+def factory_issue(pull):
+    """Recognize the fixed same-repository branch contract, never PR text."""
+    head = pull.get("head") or {}
+    if (
+        not _validated_head_sha(pull)
+        or (head.get("repo") or {}).get("full_name") != FULL_REPO
+        or not targets_main(pull)
+        or (pull.get("user") or {}).get("login") != "github-actions[bot]"
+    ):
+        return None
+    branch = re.fullmatch(r"factory/issue-([1-9][0-9]{0,14})", head.get("ref") or "")
+    return int(branch[1]) if branch else None
+
+
 def sanitize_check_result(result):
     check_data = result.get("data")
     if check_data is None:
@@ -253,6 +299,11 @@ def sanitize_check_result(result):
         if not isinstance(check, dict):
             continue
         sanitized = {key: check.get(key) for key in ("name", "status", "conclusion")}
+        if positive(check.get("id")):
+            sanitized["id"] = check["id"]
+        for field in ("started_at", "completed_at"):
+            if timestamp(check.get(field)):
+                sanitized[field] = check[field]
         app = check.get("app")
         output = check.get("output")
         title = output.get("title") if isinstance(output, dict) else None
@@ -295,18 +346,6 @@ def sanitize_runs(result):
             ]
         }
     return result
-
-
-def run_page(github, page, publication=False):
-    base = (
-        "/actions/workflows/publish-images.yml/runs?branch=main"
-        if publication
-        else "/actions/runs?"
-    )
-    separator = "&" if publication else ""
-    result = copy.deepcopy(github.get(f"{base}{separator}per_page=100&page={page}"))
-    result["page"] = page
-    return sanitize_runs(result)
 
 
 def _usage_number(value):
@@ -606,11 +645,11 @@ def _parse_usage_archive(archive):
     return totals
 
 
-def gh_aw_usage(github, workflows, runs):
+def gh_aw_usage(github, workflows, runs, *, cutoff=None):
     result = {
         "available": False,
         "incomplete": True,
-        "window": "24h",
+        "window": "24h" if cutoff is None else "since_cutover",
         "aic": None,
         "input_tokens": None,
         "output_tokens": None,
@@ -660,7 +699,8 @@ def gh_aw_usage(github, workflows, runs):
         runs_data.get("workflow_runs", []) if isinstance(runs_data, dict) else []
     )
     now_time = datetime.now(UTC)
-    cutoff = now_time.timestamp() - 24 * 60 * 60
+    if cutoff is None:
+        cutoff = now_time.timestamp() - 24 * 60 * 60
     eligible = []
     ambiguous_runs = False
 
@@ -891,7 +931,7 @@ def gh_aw_usage(github, workflows, runs):
     elif eligible_count == 0 and workflow_incomplete:
         result["error"] = "GH-AW workflow mapping is incomplete."
     elif eligible_count == 0:
-        result["error"] = "No GH-AW runs were observed in the 24-hour window."
+        result["error"] = "No GH-AW runs were observed in the selected window."
     elif found_count == 0:
         result["error"] = "Usage artifacts were unavailable for observed GH-AW runs."
     return result
@@ -983,8 +1023,10 @@ def azure_portal_links():
     subscription = os.getenv("DASHBOARD_AZURE_SUBSCRIPTION_ID")
     prefix = os.getenv("DASHBOARD_AZURE_RESOURCE_PREFIX")
     tenant = os.getenv("DASHBOARD_AZURE_TENANT_ID")
-    workspace = os.getenv("AZURE_WORKSPACE_ID")
-    if not all(isinstance(value, str) and value for value in (subscription, prefix)):
+    if not all(
+        re.fullmatch("[a-zA-Z0-9-]+", value or "")
+        for value in (subscription, prefix, tenant or "default")
+    ):
         return {
             "available": False,
             "error": "Azure Portal links are not configured.",
@@ -1007,92 +1049,219 @@ def azure_portal_links():
             f"providers/microsoft.operationalinsights/workspaces/{prefix}-logs"
         ),
     }
-    if workspace:
-        links["workspace_id"] = workspace
+    root = f"https://portal.azure.com/#{tenant_fragment}resource/subscriptions/{subscription}/resourceGroups/"
+    links["monitor"] = (
+        root + f"{platform_group}/providers/Microsoft.Monitor/accounts/{prefix}-metrics"
+    )
+    database = os.getenv("DASHBOARD_DATABASE_RESOURCE", "")
+    if re.fullmatch(re.escape(prefix) + r"-[a-z0-9-]+", database):
+        links["postgresql"] = (
+            root
+            + f"{prefix}-data/providers/Microsoft.DBforPostgreSQL/flexibleServers/{database}"
+        )
+    for name in ("backend", "frontend", "dashboard", "relay"):
+        group = "app" if name in ("backend", "frontend") else name
+        links[name] = (
+            root
+            + f"{prefix}-{group}/providers/Microsoft.App/containerApps/{prefix}-{name}"
+        )
     return {"available": True, "links": links}
 
 
 def factory_metrics(snapshot):
-    issues = (
-        snapshot.get("issues", {}).get("data")
-        if isinstance(snapshot.get("issues"), dict)
-        else None
-    )
-    runs_result = snapshot.get("runs")
-    runs_data = runs_result.get("data") if isinstance(runs_result, dict) else None
-    runs = runs_data.get("workflow_runs") if isinstance(runs_data, dict) else None
-    publication_result = snapshot.get("publication_runs")
-    publication_runs = (
-        publication_result.get("data") if isinstance(publication_result, dict) else None
-    )
-    publication_complete = (
-        isinstance(publication_result, dict)
-        and publication_result.get("data") is not None
-        and not publication_result.get("error")
-        and not publication_result.get("truncated")
-    )
-    if isinstance(publication_runs, dict):
-        publication_runs = publication_runs.get("workflow_runs")
-    ready = (
-        sum(
-            1
-            for issue in issues
-            if not issue.get("pull_request")
-            and any(
-                label.get("name") == "factory:ready"
-                for label in issue.get("labels", [])
+    """Only verified component events count, never a publication run."""
+    history = snapshot.get("deployment_history") or {}
+    return {"deploys_24h": history.get("count")}
+
+
+def pages(github, path, key=None):
+    result = copy.deepcopy(github.get(path))
+    if not result.get("data") or not result.get("truncated"):
+        return result
+    items = result["data"][key] if key else result["data"]
+    for page in range(2, 11):
+        if len(items) < (page - 1) * 100:
+            break
+        more = github.get(f"{path}&page={page}")
+        if more.get("error") or more.get("data") is None:
+            break
+        items.extend(more["data"][key] if key else more["data"])
+        if not more.get("truncated"):
+            result["truncated"] = False
+            break
+    return result
+
+
+def review_request_time(events, requested, reviews):
+    """Find the earliest still-outstanding request, not an earlier review round."""
+    if not requested or any(not positive(target) for _, target in requested):
+        return None
+    latest = {}
+    for event in events:
+        if event.get("event") not in ("review_requested", "review_request_removed"):
+            continue
+        for field in ("requested_reviewer", "requested_team"):
+            target = (field, (event.get(field) or {}).get("id"))
+            if target not in requested:
+                continue
+            at = timestamp(event.get("created_at"))
+            if at is None:
+                return None
+            order = (at, event.get("id") or 0)
+            if target not in latest or order > latest[target][0]:
+                latest[target] = (order, event["event"])
+    if latest.keys() != requested or any(
+        kind != "review_requested" for _, kind in latest.values()
+    ):
+        return None
+    request_times = {target: order[0] for target, (order, _) in latest.items()}
+    # The events feed can lag the current reviewer list after a re-request.
+    for review in reviews:
+        target = ("requested_reviewer", (review.get("user") or {}).get("id"))
+        if target not in requested or review.get("state") == "PENDING":
+            continue
+        submitted = timestamp(review.get("submitted_at"))
+        if submitted is None or submitted >= request_times[target]:
+            return None
+    return min(request_times.values())
+
+
+def review_timing(reviews, events):
+    """Find the last continuous block across all reviewers, in submission order."""
+    # GitHub rewrites the original review in place. Only the event identifies
+    # its former state and when the dismissal actually happened.
+    dismissals = {}
+    for event in events:
+        if event.get("event") != "review_dismissed":
+            continue
+        detail = event.get("dismissed_review") or {}
+        review_id = str(detail.get("review_id"))
+        if review_id.isdecimal():
+            dismissals[review_id] = (
+                detail.get("state"),
+                timestamp(event.get("created_at")),
             )
-        )
-        if isinstance(issues, list)
-        else None
-    )
-    active = (
-        sum(
-            1
-            for run in runs
-            if run.get("status")
-            in ("queued", "in_progress", "requested", "pending", "waiting")
-        )
-        if isinstance(runs, list)
-        else None
-    )
-    deploy_count = None
-    if publication_complete and isinstance(publication_runs, list):
-        now_time = datetime.now(UTC)
-        deploy_count = 0
-        for run in publication_runs:
-            if run.get("head_branch") != "main":
-                continue
-            timestamp = run.get("run_started_at") or run.get("created_at")
-            if not isinstance(timestamp, str):
-                continue
-            try:
-                run_time = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-            except ValueError:
+    # A later decision by the same reviewer supersedes the request even if
+    # GitHub records its dismissal much later.
+    next_decision = {}
+    intervals = []
+    unknown = {"changes_requested_at": None, "review_resumed_at": None}
+    for review in reversed(reviews):
+        user = review["user"]["id"]
+        submitted = timestamp(review.get("submitted_at"))
+        if submitted is None:
+            return unknown
+        state = review["state"].lower()
+        end = next_decision.get(user)
+        if state == "dismissed":
+            state, at = dismissals.get(str(review.get("id")), (None, None))
+            if state == "commented":
                 continue
             if (
-                run.get("status") == "completed"
-                and run.get("conclusion") == "success"
-                and (now_time - run_time).total_seconds() <= 24 * 60 * 60
+                state not in ("changes_requested", "approved")
+                or at is None
+                or at < submitted
             ):
-                deploy_count += 1
+                return unknown
+            end = min(end, at) if end is not None else at
+        next_decision[user] = submitted
+        if state == "changes_requested":
+            intervals.append((submitted, end))
+
+    if not intervals:
+        return {}
+    # Merge in chronological order. Only a gap starts a new validation wait.
+    start, end = intervals.pop()
+    for since, until in reversed(intervals):
+        if end is None:
+            break
+        if since > end:
+            start = since
+        end = max(end, until) if until is not None else None
+    if end is None:
+        return {"changes_requested_at": start}
+    return {"review_resumed_at": end}
+
+
+def review_decisions(pr, reviews, events=()):
+    """Apply the same human review decisions to live and collected PRs."""
+    head = _validated_head_sha(pr)
+    latest = {}
+    decisions = []
+    author = (pr.get("user") or {}).get("id")
+    worker = bool(
+        re.fullmatch(r"factory/issue-[1-9][0-9]*", pr["head"].get("ref") or "")
+    )
+    for review in sorted(
+        reviews,
+        key=lambda r: (r.get("submitted_at") or "", r.get("id", 0)),
+    ):
+        user = review.get("user") or {}
+        if (
+            user.get("type") == "User"
+            and positive(user.get("id"))
+            and user["id"] != author
+            and review.get("state") in ("CHANGES_REQUESTED", "APPROVED", "DISMISSED")
+        ):
+            latest[user["id"]] = review
+            decisions.append(review)
+    # A push does not clear a change request or restore a superseded approval.
+    approved = head is not None and any(
+        review["state"] == "APPROVED" and review.get("commit_id") == head
+        for review in latest.values()
+    )
     return {
-        "ready": ready,
-        "active_runs": active,
-        "deploys_24h": deploy_count,
-        "cycle_median_minutes": None,
-        "cycle_source": "unavailable",
+        **review_timing(decisions, events),
+        "changes_requested": any(
+            r["state"] == "CHANGES_REQUESTED" for r in latest.values()
+        ),
+        "review_required": worker and not approved,
     }
 
 
-def snapshot(github):
+def review_status(github, pr, previous=None):
+    number = pr["number"]
+    data = pages(github, f"/pulls/{number}/reviews?per_page=100")
+    reviews = data.get("data") or []
+    requested = {
+        ("requested_reviewer", user.get("id"))
+        for user in pr.get("requested_reviewers") or []
+        if user.get("type") == "User"
+    }
+    requested.update(
+        ("requested_team", team.get("id")) for team in pr.get("requested_teams") or []
+    )
+    source = pages(github, f"/issues/{number}/events?per_page=100")
+    events = (
+        None if source.get("error") or source.get("truncated") else source.get("data")
+    )
+    decisions = review_decisions(pr, reviews, events or [])
+    decisions.update(pull_reopening(events, previous or {}))
+    decisions["review_unknown"] = data.get("data") is None or bool(
+        data.get("truncated")
+    )
+    if requested:
+        decisions["review_required"] = True
+        decisions["review_requested_at"] = review_request_time(
+            events or [], requested, reviews
+        )
+    return decisions
+
+
+def snapshot(github, history=None):
+    history = history or {}
     paths = {
         "workflows": "/actions/workflows?per_page=100",
         "runs": "/actions/runs?per_page=100",
         "issues": "/issues?state=open&per_page=100",
         "pulls": "/pulls?state=open&per_page=100",
     }
-    results = {name: copy.deepcopy(github.get(path)) for name, path in paths.items()}
+    results = {
+        name: pages(github, path)
+        if name in ("issues", "pulls")
+        else copy.deepcopy(github.get(path))
+        for name, path in paths.items()
+    }
     if github.token:
         results["worker_switch"] = copy.deepcopy(
             github.get("/actions/variables/FACTORY_CODING_WORKER_ENABLED")
@@ -1106,14 +1275,18 @@ def snapshot(github):
 
     workflows = results["workflows"].get("data")
     pulls = results["pulls"].get("data")
-    results["worker_jobs"] = {"runs": []}
     checks = {}
     if pulls is not None:
-        for pull in pulls[:20]:
+        pulls = [
+            pull
+            for pull in pulls
+            if (pull.get("base") or {}).get("ref") in (None, "main")
+        ]
+        for pull in pulls:
             sha = _validated_head_sha(pull)
             if sha is not None:
-                checks[str(pull["number"])] = copy.deepcopy(
-                    github.get(f"/commits/{sha}/check-runs?per_page=100")
+                checks[str(pull["number"])] = pages(
+                    github, f"/commits/{sha}/check-runs?per_page=100", "check_runs"
                 )
     for key, check_result in checks.items():
         checks[key] = sanitize_check_result(check_result)
@@ -1128,18 +1301,61 @@ def snapshot(github):
                 for workflow in workflows.get("workflows", [])
             ]
         }
-    results["runs"] = sanitize_runs(results["runs"])
-    results["runs"]["page"] = 1
-    results["publication_runs"] = {
-        "data": None,
-        "error": "Publication workflow not observed.",
+    results["admitted"] = []
+    deadline = time.monotonic() + 4
+    collected = {
+        (r["id"], r["attempt"]) for r in history.get("runs", []) if r.get("issue")
     }
+    for run in (results["runs"].get("data") or {}).get("workflow_runs", []):
+        if (
+            run.get("path") != WORKER
+            or run.get("event") != "issues"
+            or run.get("head_branch") != "main"
+            or (run.get("head_repository") or {}).get("full_name") != FULL_REPO
+            or (run.get("repository") or {}).get("full_name") != FULL_REPO
+            or not positive(run.get("run_attempt"))
+            or not positive(run.get("id"))
+        ):
+            continue
+        at = timestamp(run.get("run_started_at"))
+        completed = run.get("status") == "completed"
+        if completed:
+            # Short workers can start and finish entirely between collector passes.
+            if (
+                not history.get("cutover")
+                or not at
+                or at < max(history["cutover"], history.get("checked", 0))
+                or run.get("conclusion") == "skipped"
+                or (run["id"], run["run_attempt"]) in collected
+            ):
+                continue
+        elif run.get("status") not in ACTIVE:
+            continue
+        listing = github.get(
+            f"/actions/runs/{run['id']}/artifacts?per_page=100", deadline=deadline
+        )
+        number = admission(
+            github, run, (listing.get("data") or {}).get("artifacts", []), deadline
+        )
+        if number and at and not listing.get("truncated"):
+            results["admitted"].append(
+                {
+                    "id": run["id"],
+                    "attempt": run["run_attempt"],
+                    "issue": number,
+                    "state": run.get("conclusion") or run["status"],
+                    "end": timestamp(run.get("updated_at")) if completed else None,
+                    "at": at,
+                }
+            )
+        else:
+            results["admission_incomplete"] = True
+    results["runs"] = sanitize_runs(results["runs"])
     results["release"] = {"data": None, "error": "No successful publication observed."}
     if workflows is not None and any(
         workflow.get("path") == ".github/workflows/publish-images.yml"
         for workflow in workflows.get("workflows", [])
     ):
-        results["publication_runs"] = run_page(github, 1, publication=True)
         successes = sanitize_runs(
             copy.deepcopy(
                 github.get(
@@ -1191,6 +1407,7 @@ def snapshot(github):
             {
                 "number": issue.get("number"),
                 "title": issue.get("title"),
+                "created_at": issue.get("created_at"),
                 "pull_request": bool(issue.get("pull_request")),
                 "labels": [
                     {"name": label.get("name")}
@@ -1204,24 +1421,18 @@ def snapshot(github):
         sanitized_pulls = []
         for pull in pulls:
             title = pull.get("title")
-            body = pull.get("body")
-            head = pull.get("head")
-            branch = head.get("ref") if isinstance(head, dict) else None
-            issue_numbers = set()
-            text = "\n".join(value for value in (title, body) if isinstance(value, str))
-            for match in re.finditer(
-                r"(?i)\b(?:refs?|issues?|fix(?:es|ed)?|close(?:s|d)?|resolve(?:s|d)?)[\s:]*#(\d+)\b",
-                text,
-            ):
-                digits = match.group(1)
-                if len(digits) <= 16:
-                    number = int(digits)
-                    if 0 < number <= 9007199254740991:
-                        issue_numbers.add(number)
-            if isinstance(branch, str):
-                branch_match = re.fullmatch(r"factory/issue-(\d+)", branch)
-                if branch_match:
-                    issue_numbers.add(int(branch_match.group(1)))
+            link = history.get("pulls", {}).get(str(pull["number"]), {})
+            issue_numbers = (
+                set(link.get("issues", []))
+                if targets_main(pull)
+                and _validated_head_sha(pull)
+                and link.get("head") == _validated_head_sha(pull)
+                and link.get("open")
+                else set()
+            )
+            worker_issue = factory_issue(pull)
+            if worker_issue:
+                issue_numbers.add(worker_issue)
             sanitized_pulls.append(
                 {
                     "number": pull.get("number"),
@@ -1229,6 +1440,8 @@ def snapshot(github):
                     "draft": pull.get("draft"),
                     "head_sha": _validated_head_sha(pull),
                     "issue_numbers": sorted(issue_numbers),
+                    "created_at": pull.get("created_at"),
+                    **(review_status(github, pull, link) if issue_numbers else {}),
                 }
             )
         results["pulls"]["data"] = sanitized_pulls
@@ -1242,18 +1455,25 @@ def snapshot(github):
             results["worker_switch"]["error"] = (
                 "Worker activation variable is not true or false."
             )
-    results["checks_limit_reached"] = pulls is not None and len(pulls) > 20
+    results["checks_limit_reached"] = any(
+        value.get("truncated") or value.get("error") for value in checks.values()
+    )
     results["checkout_revision"] = checkout_revision()
     results["authenticated"] = bool(github.token)
     results["repo_url"] = WEB
     results["generated_at"] = now()
     results["relay"] = {"enabled": False}
-    results["ai_usage"] = gh_aw_usage(
-        github,
-        results["workflows"],
-        results["runs"],
+    results["ai_usage"] = (
+        {}
+        if history.get("cutover")
+        else gh_aw_usage(
+            github,
+            results["workflows"],
+            results["runs"],
+        )
     )
-    results["factory_metrics"] = factory_metrics(results)
+    results["flow"] = project(results, history)
+    del results["admitted"]
     results["azure_links"] = azure_portal_links()
     enrich_snapshot(results, workflow_trigger)
     return results

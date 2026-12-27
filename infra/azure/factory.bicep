@@ -13,7 +13,7 @@ var secretNames = dashboard ? ['dashboard-auth', 'dashboard-github'] : ['relay-w
 var environmentVariables = dashboard ? [
   { name: 'DASHBOARD_ORIGIN', value: configuration.origins.dashboard }
   { name: 'DASHBOARD_AZURE_TENANT_ID', value: configuration.tenantId }
-  { name: 'AZURE_WORKSPACE_ID', value: configuration.workspaceId }
+  { name: 'DASHBOARD_DATABASE_RESOURCE', value: first(split(configuration.databaseHost, '.')) }
   { name: 'AZURE_METRICS_ENDPOINT', value: configuration.metricsEndpoint }
   { name: 'AZURE_TABLE_ENDPOINT', value: configuration.storageEndpoint }
   { name: 'DASHBOARD_AZURE_SUBSCRIPTION_ID', value: configuration.subscriptionId }

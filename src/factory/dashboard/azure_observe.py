@@ -9,19 +9,16 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from http.client import HTTPException
 from urllib.parse import urlencode, urlsplit
-from uuid import UUID
 
 from azure.core.exceptions import AzureError
 from azure.identity import ManagedIdentityCredential
 from http_reads import DeadlineHTTPSConnection, read_body, remaining
 
-WINDOWS = {"5m": 300, "15m": 900, "1h": 3600}
+WINDOWS = {"15m": 900, "1h": 3600, "24h": 86400}
 SELECTOR = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
-TRACE_ID = re.compile(r"[0-9a-f]{32}\Z")
-LIMIT = 50
 READ_BUDGET = 12
 SOURCE_TIMEOUT = 4
 METRICS = ("request_rate", "error_rate", "p50_ms", "p95_ms")
@@ -29,14 +26,11 @@ METRICS = ("request_rate", "error_rate", "p50_ms", "p95_ms")
 
 @dataclass(frozen=True)
 class ObserveConfig:
-    workspace_id: str | None = None
     metrics_endpoint: str | None = None
     service: str = "enterprise-api"
     environment: str = "development"
 
     def __post_init__(self):
-        if self.workspace_id and str(UUID(self.workspace_id)) != self.workspace_id:
-            raise ValueError("Invalid Azure workspace ID")
         if self.metrics_endpoint and not re.fullmatch(
             r"https://[a-z0-9-]+\.[a-z0-9-]+\.prometheus\.monitor\.azure\.com/?",
             self.metrics_endpoint,
@@ -49,7 +43,7 @@ class ObserveConfig:
 
     @property
     def enabled(self):
-        return bool(self.workspace_id or self.metrics_endpoint)
+        return bool(self.metrics_endpoint)
 
 
 def metric_query(config, window):
@@ -97,144 +91,6 @@ def factory_metric_query(service, environment, window):
             ("request_rate", "error_rate", "p95_ms"), expressions, strict=True
         )
     )
-
-
-def log_query(config, source, start, end, trace_id):
-    table = "OTelSpans" if source == "traces" else "OTelLogs"
-    query = (
-        f"{table} | where TimeGenerated between (datetime({start.isoformat()})"
-        f" .. datetime({end.isoformat()}))"
-        f" | where ServiceName == '{config.service}'"
-        f" | where tostring(ResourceAttributes['deployment.environment.name']) == '{config.environment}'"
-    )
-    if source == "traces":
-        query += " | where Kind =~ 'Server'"
-    if trace_id:
-        query += f" | where TraceId == '{trace_id}'"
-    projection = (
-        "TimeGenerated, TraceId, DurationMs, StatusCode, Attributes"
-        if source == "traces"
-        else "TimeGenerated, TraceId, SeverityText, Body, Attributes"
-    )
-    return (
-        query
-        + f" | order by TimeGenerated desc | take {LIMIT + 1} | project {projection}"
-    )
-
-
-def _text(value, maximum=160):
-    if not isinstance(value, str):
-        raise ValueError("Expected text in Azure projection")
-    return "".join(char for char in value[:maximum] if char >= " ")
-
-
-def _trace(value, optional=False):
-    if optional and not value:
-        return None
-    if not isinstance(value, str) or not TRACE_ID.fullmatch(value) or value == "0" * 32:
-        raise ValueError("Invalid Azure trace ID")
-    return value
-
-
-def _timestamp(value):
-    result = datetime.fromisoformat(_text(value, 40).replace("Z", "+00:00"))
-    if result.tzinfo is None:
-        raise ValueError("Azure timestamps must include an offset")
-    return result.isoformat()
-
-
-def _rows(payload):
-    if not isinstance(payload, dict) or "error" in payload:
-        raise ValueError("Azure query failed or returned partial results")
-    tables = payload.get("tables")
-    if not isinstance(tables, list) or len(tables) != 1:
-        raise ValueError("Expected one Azure result table")
-    columns = tables[0]["columns"]
-    rows = tables[0]["rows"]
-    if (
-        not isinstance(columns, list)
-        or not isinstance(rows, list)
-        or len(rows) > LIMIT + 1
-    ):
-        raise ValueError("Invalid or unbounded Azure result table")
-    names = [column["name"] for column in columns]
-    if len(set(names)) != len(names):
-        raise ValueError("Duplicate Azure result columns")
-    return [dict(zip(names, row, strict=True)) for row in rows]
-
-
-def _operation(attributes):
-    if isinstance(attributes, str):
-        attributes = json.loads(attributes)
-    if not isinstance(attributes, dict):
-        raise ValueError("Invalid Azure span/log attributes")
-    method = _text(attributes.get("http.request.method", ""), 16)
-    route = _text(attributes.get("http.route", ""), 160)
-    status = attributes.get("http.response.status_code")
-    if status is not None:
-        if isinstance(status, bool):
-            raise ValueError("Invalid HTTP status")
-        status = int(status)
-        if not 100 <= status <= 599:
-            raise ValueError("Invalid HTTP status")
-    return f"{method} {route}".strip(), status
-
-
-def project_records(payload, source, trace_id):
-    rows = _rows(payload)
-    items = []
-    for row in rows[:LIMIT]:
-        operation, status = _operation(row["Attributes"])
-        identifier = _trace(row["TraceId"], optional=source == "logs")
-        if trace_id and trace_id != identifier:
-            raise ValueError("Azure returned a different trace")
-        if source == "traces":
-            duration = float(row["DurationMs"])
-            if not math.isfinite(duration) or duration < 0:
-                raise ValueError("Invalid span duration")
-            items.append(
-                {
-                    "trace_id": identifier,
-                    "operation": operation,
-                    "started_at": _timestamp(row["TimeGenerated"]),
-                    "duration_ms": duration,
-                    "http_status": status,
-                    "status": "error"
-                    if row["StatusCode"].lower() == "error"
-                    or (status is not None and status >= 500)
-                    else "ok",
-                }
-            )
-        else:
-            message = row["Body"]
-            if message not in (
-                "HTTP request completed",
-                "Database readiness probe failed",
-            ):
-                message = "Application event"
-            severity = _text(row["SeverityText"], 16).upper()
-            items.append(
-                {
-                    "trace_id": identifier,
-                    "operation": operation,
-                    "timestamp": _timestamp(row["TimeGenerated"]),
-                    "http_status": status,
-                    "message": message,
-                    "severity": severity
-                    if severity
-                    in (
-                        "DEBUG",
-                        "INFO",
-                        "WARN",
-                        "WARNING",
-                        "ERROR",
-                        "CRITICAL",
-                        "FATAL",
-                    )
-                    else "UNSPECIFIED",
-                }
-            )
-    return items, len(rows) > LIMIT
 
 
 def project_metrics(payload):
@@ -288,7 +144,6 @@ class AzureObserve:
     def from_environment(cls):
         return cls(
             ObserveConfig(
-                workspace_id=os.getenv("AZURE_WORKSPACE_ID") or None,
                 metrics_endpoint=os.getenv("AZURE_METRICS_ENDPOINT") or None,
                 service=os.getenv("OBSERVE_SERVICE", "enterprise-api"),
                 environment=os.getenv("OBSERVE_ENVIRONMENT", "development"),
@@ -302,25 +157,14 @@ class AzureObserve:
 
     def _query(self, source, query, deadline, timestamp):
         remaining(deadline)
-        metrics = source == "metrics"
-        scope = (
-            "https://prometheus.monitor.azure.com/.default"
-            if metrics
-            else "https://api.loganalytics.io/.default"
-        )
+        scope = "https://prometheus.monitor.azure.com/.default"
+        host = urlsplit(self.config.metrics_endpoint).hostname
+        path = "/api/v1/query?" + urlencode({"query": query, "time": timestamp})
         token = self.tokens.get(scope)
         if token is None or token.expires_on <= time.time() + 300:
             token = self.credential.get_token(scope)
             self.tokens[scope] = token
         deadline = min(deadline, time.monotonic() + SOURCE_TIMEOUT)
-        if metrics:
-            host = urlsplit(self.config.metrics_endpoint).hostname
-            path = "/api/v1/query?" + urlencode({"query": query, "time": timestamp})
-            body = None
-        else:
-            host = "api.loganalytics.azure.com"
-            path = f"/v1/workspaces/{self.config.workspace_id}/query"
-            body = json.dumps({"query": query}).encode()
         connection = DeadlineHTTPSConnection(
             host,
             timeout=remaining(deadline),
@@ -328,9 +172,8 @@ class AzureObserve:
         )
         try:
             connection.request(
-                "GET" if metrics else "POST",
+                "GET",
                 path,
-                body=body,
                 headers={
                     "Authorization": "Bearer " + token.token,
                     "Accept": "application/json",
@@ -344,95 +187,45 @@ class AzureObserve:
         finally:
             connection.close()
 
-    def read_factory(self):
-        with self.lock:
-            key = ("factory", "15m")
-            cached = self.cache.get(key)
-            if cached and time.monotonic() < cached[0]:
-                return copy.deepcopy(cached[1])
-            end = datetime.now(UTC)
-            result = {"checked_at": end.isoformat(), "window": "15m", "services": {}}
-            deadline = time.monotonic() + READ_BUDGET
-            for name in ("dashboard", "relay"):
-                source = {"available": False}
-                result["services"][name] = source
-                if not self.config.metrics_endpoint:
-                    source["error"] = "Metrics endpoint is not configured."
-                    continue
-                try:
-                    query = factory_metric_query(
-                        f"aw-test-factory-{name}", self.config.environment, "15m"
-                    )
-                    payload = self._query("metrics", query, deadline, end.timestamp())
-                    source.update(available=True, data=project_metrics(payload))
-                except (
-                    AzureError,
-                    HTTPException,
-                    OSError,
-                    ValueError,
-                    TypeError,
-                    KeyError,
-                    AttributeError,
-                    OverflowError,
-                    RecursionError,
-                ):
-                    source["error"] = "Factory metrics could not be read."
-            expiry = (
-                30 if all(s["available"] for s in result["services"].values()) else 5
-            )
-            self.cache[key] = (time.monotonic() + expiry, copy.deepcopy(result))
-            if len(self.cache) > 16:
-                self.cache.popitem(last=False)
-            return result
+    def read_factory(self, window="15m"):
+        return self._read(window, True)
 
-    def read(self, window="15m", trace_id=None, *, metrics_only=False):
+    def read(self, window="15m"):
+        return self._read(window, False)
+
+    def _read(self, window, factory):
         if window not in WINDOWS:
-            raise ValueError("Invalid Observe window")
-        if trace_id is not None:
-            _trace(trace_id)
+            raise ValueError("Invalid health window")
         with self.lock:
-            key = (window, trace_id, metrics_only)
+            key = (window, factory)
             cached = self.cache.get(key)
             if cached and time.monotonic() < cached[0]:
-                self.cache.move_to_end(key)
                 return copy.deepcopy(cached[1])
             end = datetime.now(UTC)
+            sources = {}
             result = {
                 "enabled": self.config.enabled,
-                "service": self.config.service,
-                "environment": self.config.environment,
-                "window": window,
-                "trace_id": trace_id,
                 "checked_at": end.isoformat(),
-                "sources": {},
+                "window": window,
+                "services" if factory else "sources": sources,
             }
             if not self.config.enabled:
                 return result
             deadline = time.monotonic() + READ_BUDGET
-            start = end - timedelta(seconds=WINDOWS[window])
-            for name in ("metrics",) if metrics_only else ("traces", "metrics", "logs"):
-                source = {"checked_at": end.isoformat(), "available": False}
-                result["sources"][name] = source
-                if not (
-                    self.config.metrics_endpoint
-                    if name == "metrics"
-                    else self.config.workspace_id
-                ):
-                    source["error"] = "not_configured"
-                    continue
+            for name in ("dashboard", "relay") if factory else ("metrics",):
+                query = (
+                    factory_metric_query(
+                        "aw-test-factory-" + name, self.config.environment, window
+                    )
+                    if factory
+                    else metric_query(self.config, window)
+                )
                 try:
-                    query = (
-                        metric_query(self.config, window)
-                        if name == "metrics"
-                        else log_query(self.config, name, start, end, trace_id)
-                    )
-                    payload = self._query(name, query, deadline, end.timestamp())
-                    data, truncated = (
-                        (project_metrics(payload), False)
-                        if name == "metrics"
-                        else project_records(payload, name, trace_id)
-                    )
-                    source.update(available=True, data=data, truncated=truncated)
+                    payload = self._query("metrics", query, deadline, end.timestamp())
+                    sources[name] = {
+                        "available": True,
+                        "data": project_metrics(payload),
+                    }
                 except (
                     AzureError,
                     HTTPException,
@@ -444,11 +237,10 @@ class AzureObserve:
                     OverflowError,
                     RecursionError,
                 ):
-                    source["error"] = "unavailable_or_invalid"
-            expiry = (
-                30 if all(s["available"] for s in result["sources"].values()) else 5
-            )
+                    sources[name] = {
+                        "available": False,
+                        "error": "unavailable_or_invalid",
+                    }
+            expiry = 30 if all(s["available"] for s in sources.values()) else 5
             self.cache[key] = (time.monotonic() + expiry, copy.deepcopy(result))
-            if len(self.cache) > 16:
-                self.cache.popitem(last=False)
             return result

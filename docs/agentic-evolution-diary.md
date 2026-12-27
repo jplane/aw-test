@@ -7,6 +7,202 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Keep requeued issues out of completed cycles
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521663795)
+identified two ways an old merge could hide active work. The HUD now checks
+the return to Backlog as well as ready and reopen times. When live GitHub
+state contradicts the collector, the issue stays visible without a stale
+age or cycle sample. [Projection](../src/factory/dashboard/test_lineage.py)
+and [event replay](../scripts/test_collect_lineage.py) tests cover collector
+lag, pending rollouts, label cleanup after closure and delivery of rework.
+Live verification remains pending.
+
+## 2026-12-27: Exclude closed PR intervals and cover keyboard refresh
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521607329)
+identified waits that could include time when a PR was closed. The
+[collector](../scripts/test_collect_lineage.py) and
+[HUD](../src/factory/dashboard/test_lineage.py) now read event history for
+each linked open PR and use the latest confirmed reopen as the earliest
+possible stage start. Live event timing remains unverified.
+
+The [UI tests](../src/factory/dashboard/test_ui.cjs) now exercise focus
+restoration across automatic refresh. Chromium confirmed that the existing
+UI focuses replacement controls and links, falls back to the panel when a
+control disappears, and leaves focus outside the panel alone.
+
+## 2026-12-27: Recover review rounds between collector passes
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521551324)
+identified a stale Validate age when approval and a renewed change request
+arrived between polls on the same head. The HUD and collector now use the
+new block's start when checks had already cleared. [Projection](../src/factory/dashboard/test_lineage.py)
+and [collector](../scripts/test_collect_lineage.py) regressions cover the
+missed round without resetting continuous waits. Review policy is unchanged;
+live verification remains pending.
+
+## 2026-12-27: Keep overlapping review waits continuous
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521486755)
+led to two reproducible timing errors. A dismissed request could hide the
+start of an overlapping block, or restart the wait after a newer approval.
+The HUD and collector now use the earlier of dismissal and the reviewer's
+next decision, then combine overlapping requests. [HUD](../src/factory/dashboard/test_lineage.py)
+and [collector](../scripts/test_collect_lineage.py) regressions cover both
+clocks. Approval policy is unchanged. Live verification remains pending.
+
+## 2026-12-27: Retire stale links when a PR leaves main
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521446513)
+identified a verified cycle that could stay hidden after a PR changed base.
+The collector now rechecks previously open PRs and clears active links on a
+confirmed move off `main`. The HUD excludes those PRs even if their head SHA
+is unchanged. [Collector](../scripts/test_collect_lineage.py) and
+[snapshot](../src/factory/dashboard/test_feature_heads.py) regressions cover
+missed updates, failed reads and a return to `main`. Live verification remains
+pending.
+
+## 2026-12-27: Exclude dismissed change requests from approval wait
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521401587)
+identified an inflated wait when GitHub replaced a sole change request with
+`DISMISSED`. The HUD now matches the review ID to the
+[dismissal event](https://docs.github.com/en/rest/using-the-rest-api/issue-event-types#review_dismissed)
+and uses the last blocker clearance, or shows an unknown age if evidence is
+incomplete. [Regression cases](../src/factory/dashboard/test_lineage.py)
+cover sole and overlapping blockers. Review policy is unchanged; live
+dismissal timing remains unverified.
+
+## 2026-12-27: Preserve blockers during partial reads
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521333650)
+prompted tests where incomplete check results hid a known failure or a
+reviewer's change request. Both remain visible without advancing the PR.
+Explicit owner requests now affect the wait clock, and a prior review round
+cannot supply a new request's age. [Projection](../src/factory/dashboard/test_lineage.py)
+and [Focus](../src/factory/dashboard/test_ui.cjs) regressions cover these
+cases. The review gate is unchanged; live acceptance remains pending.
+
+## 2026-12-27: Reconcile human decisions and newer worker attempts
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521271644)
+prompted tests of a human requesting changes after checks passed and a
+newer worker finishing between polls. The collector and HUD now use the
+same human decisions. The HUD distinguishes mandatory waits from explicit
+requests and suppresses superseded failures only for matching admissions.
+The review gate and worker permissions are unchanged. See the
+[collector](../scripts/test_collect_lineage.py), [projection](../src/factory/dashboard/test_lineage.py)
+and [attention](../src/factory/dashboard/test_ui.cjs) regressions. Live
+verification remains pending rollout approval.
+
+## 2026-12-26: Reconcile missing PRs before counting a delivery
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6519098107)
+prompted a replay of GitHub and collector snapshots that disagreed. A PR
+leaving the open list could prematurely restore a previous cycle, while closing
+the issue could hide a still-open PR. Defer the affected sample until the
+collector confirms the PR outcome, and derive shipping readiness from PRs.
+Match worker timeouts to the admitted attempt rather than showing Ready.
+[Projection](../src/factory/dashboard/test_lineage.py) and
+[attention](../src/factory/dashboard/test_ui.cjs) tests cover these cases.
+Live acceptance remains pending rollout approval.
+
+## 2026-12-26: Distinguish unchanged releases from pending work
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6519005993)
+identified missing startup alerts and ambiguous delivery waits. A new PR
+could hide an earlier pending release, and an unchanged component left no
+durable outcome for the collector. Keep pending PRs independent of rework.
+Record verified no-ops separately from changed deployments, without updating
+the serving receipt or counting a cycle for no-op-only work. Surface failed
+workflow starts even before admission. [Deployment](../scripts/test_azure_deploy.py),
+[lineage](../src/factory/dashboard/test_lineage.py) and
+[UI](../src/factory/dashboard/test_ui.cjs) fixtures exercise these paths.
+Live receipt verification still requires the separate rollout.
+
+## 2026-12-26: Recover worker links and qualify attention counts
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6518955267)
+flagged missing worker links and incomplete reads. Cached spend could prevent
+a second admission read, and a retry could lack a closing reference.
+[PR #114](https://github.com/jplane/aw-test/pull/114) illustrates the
+non-closing branch convention. Recheck the attempt receipt and require a
+unique same-repository bot PR within the admitted retry before linking it.
+The HUD now distinguishes partial alert coverage from an empty queue.
+[Collector](../scripts/test_collect_lineage.py) and [UI](../src/factory/dashboard/test_ui.cjs)
+regressions cover these paths. A live post-cutover retry remains unverified.
+
+## 2026-12-26: Keep lineage maintenance independent of HUD limits
+
+[Review of #117](https://github.com/jplane/aw-test/pull/117#discussion_r5064231669)
+identified a recovery loop: the dashboard read limit stopped the collector
+before it could prune records or clear the writing flag. The collector now
+pages through evidence under its own deadline and archives first-ready
+anchors before retiring resolved issue rows. The HUD keeps its read limit
+and suppresses incomplete cycles. [Local regressions](../scripts/test_collect_lineage.py)
+exercise oversized partitions, interrupted cleanup and reopening. Live
+Table behavior remains pending the [approved cutover](AZURE.md#factory-lineage-cutover).
+
+## 2026-12-26: Recover attempt gaps and preserve review decisions
+
+[Interrupted collection](https://github.com/jplane/aw-test/pull/117#discussion_r5064188052)
+could leave a missing attempt behind a saved retry. Replay now continues
+past saved attempts within the recovery window. The HUD also uses each
+reviewer's [latest decisive review](https://github.com/jplane/aw-test/pull/117#discussion_r5064188063)
+before checking the approval SHA, so a push cannot hide requested changes.
+The independent review gate is unchanged. [Replay](../scripts/test_collect_lineage.py)
+and [review transitions](../src/factory/dashboard/test_lineage.py) are covered
+locally; live cutover remains pending.
+
+## 2026-12-26: Keep issue evidence through resolution
+
+[Retention review](https://github.com/jplane/aw-test/pull/117#discussion_r5064141780)
+showed that pruning individual records could erase handoffs and earlier
+deliveries while an issue was still open. The collector now checks all
+linked issues before deleting those records. [Approval timing](https://github.com/jplane/aw-test/pull/117#discussion_r5064141800)
+uses current review requests rather than counting time spent waiting to merge.
+[Nested GitHub reads](https://github.com/jplane/aw-test/pull/117#discussion_r5064141813)
+share the snapshot deadline without shortening independent Learn reads.
+The [retention test](../scripts/test_collect_lineage.py) uses an isolated
+Table double. Live cleanup remains unverified pending rollout approval.
+
+## 2026-12-26: Keep rework and retries in the delivery record
+
+[Review of #117](https://github.com/jplane/aw-test/pull/117#discussion_r5064082025)
+found that the reporting window could hide missed runs and retries. Replay
+from the checkpoint, refresh unfinished attempts, and keep ambiguous rerun
+usage out of totals. [Reopened work](https://github.com/jplane/aw-test/pull/117#discussion_r5064082069)
+now remains active until a later merge and verified delivery. Unknown PR
+links suppress cycle samples, and stale Learn responses cannot replace newer
+findings. See the [collector](../scripts/test_collect_lineage.py),
+[projection](../src/factory/dashboard/test_lineage.py) and
+[refresh](../src/factory/dashboard/test_ui.cjs) regressions.
+Live reconciliation remains gated by the original cutover approval.
+
+## 2026-12-26: Track an issue through deployment
+
+The former HUD mixed runs, issues and PRs; drafts could appear twice and
+the cycle metric had no complete inputs. [Issue #76](https://github.com/jplane/aw-test/issues/76)
+links to [merged PR #77](https://github.com/jplane/aw-test/pull/77) before the
+deployment history contract. [Worker run](https://github.com/jplane/aw-test/actions/runs/52020671144)
+created [PR #114](https://github.com/jplane/aw-test/pull/114), which closed
+without merge. Neither is a new delivery sample.
+
+Choose forward-only [lineage](../scripts/collect_lineage.py) with an admission
+receipt, trusted PR results and verified component events. The
+[gallery metrics example](https://github.github.com/gh-aw/gallery/metrics-analytics/)
+informed bounded collection. Use a deterministic, main-only OIDC job instead
+of an agent or repo memory for the joins. The worker still uses safe outputs;
+review policy is unchanged. The [HUD](../src/factory/dashboard/README.md)
+stays read-only and sends log/trace investigation to Azure.
+
+Local evidence: [collector replay](../scripts/test_collect_lineage.py),
+[stage tests](../src/factory/dashboard/test_lineage.py) and
+[synthetic Flow](images/factory-dashboard.png). Separate rollout approval,
+role verification, deployed cleanup and a new issue through its actual
+release remain pending. Follow the [cutover procedure](AZURE.md#factory-lineage-cutover).
+
 ## 2026-12-26: Restore detection reporting alongside telemetry
 
 The maintainer chose to retain GH-AW's detection tracking issue as a visible

@@ -109,15 +109,15 @@ class DeadlineHTTPSHandler(HTTPSHandler):
         )
 
 
-def read_bytes(response, deadline):
+def read_bytes(response, deadline, limit=MAX_BYTES):
     content = bytearray()
     while True:
         remaining(deadline)
-        chunk = response.read1(min(65536, MAX_BYTES + 1 - len(content)))
+        chunk = response.read1(min(65536, limit + 1 - len(content)))
         if not chunk:
             break
         content.extend(chunk)
-        if len(content) > MAX_BYTES:
+        if len(content) > limit:
             raise ValueError("HTTP response exceeds read budget.")
     remaining(deadline)
     return bytes(content)

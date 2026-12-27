@@ -1,7 +1,11 @@
 import base64
+import copy
 import json
 import os
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from unittest.mock import Mock, patch
 
 import hosted
@@ -125,8 +129,11 @@ class HostedTests(unittest.TestCase):
                 self.assertEqual(
                     client.get("/api/snapshot?unexpected=1").status_code, 400
                 )
-                self.assertEqual(client.get("/api/runs?page=1").status_code, 400)
-                self.assertEqual(client.get("/api/runs?page=2&page=3").status_code, 400)
+                for path in ("runs", "publication-runs"):
+                    self.assertEqual(client.get(f"/api/{path}?page=2").status_code, 404)
+                self.assertEqual(
+                    client.get("/api/observe?trace_id=" + "a" * 32).status_code, 400
+                )
                 self.assertEqual(client.get("/missing").status_code, 404)
                 self.assertEqual(client.get("/api/observe?window=all").status_code, 400)
                 self.assertEqual(
@@ -151,7 +158,51 @@ class HostedTests(unittest.TestCase):
                 response = client.get("/api/observe")
                 self.assertEqual(response.status_code, 200)
                 self.assertFalse(response.json()["enabled"])
-                self.assertEqual(response.json()["relay"], {"enabled": False})
+                self.assertNotIn("logs", response.json()["sources"])
+
+    def test_concurrent_github_reads_share_one_bounded_cache(self):
+        github = hosted.server.GitHub()
+        both_fetching = threading.Barrier(2, timeout=5)
+
+        def respond(*args, **kwargs):
+            both_fetching.wait()
+            response = BytesIO(b"[]")
+            response.headers = {}
+            return response
+
+        with (
+            patch.object(github.opener, "open", side_effect=respond),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            for paths in (("/issues", "/pulls"), ("/issues", "/issues")):
+                with self.subTest(paths=paths):
+                    github.cache.clear()
+                    github.cache.update((f"/old/{i}", {}) for i in range(512))
+                    reader = copy.copy(github)
+                    first = pool.submit(github.get, paths[0])
+                    second = pool.submit(reader.get, paths[1])
+                    self.assertEqual(first.result()["data"], [])
+                    self.assertEqual(second.result()["data"], [])
+                    self.assertEqual(len(github.cache), 512)
+                    self.assertTrue(set(paths).issubset(github.cache))
+                    self.assertIn(f"/old/{len(set(paths))}", github.cache)
+
+    def test_snapshot_deadline_is_local_to_its_reader(self):
+        github = hosted.server.GitHub()
+
+        def snapshot(reader):
+            self.assertIsNotNone(reader.deadline)
+            self.assertIsNone(github.deadline)
+            self.assertIs(reader.cache, github.cache)
+            self.assertIs(reader._cache_lock, github._cache_lock)
+            return {}
+
+        with (
+            patch.object(hosted.server, "GitHub", return_value=github),
+            patch.object(hosted.server, "snapshot", side_effect=snapshot),
+            TestClient(self.app(), base_url="http://127.0.0.1:8765") as client,
+        ):
+            self.assertEqual(client.get("/api/snapshot").status_code, 200)
 
     def test_metrics_only_request_passes_fixed_selection_to_observe(self):
         with patch.object(
@@ -164,7 +215,7 @@ class HostedTests(unittest.TestCase):
                     client.get("/api/observe?window=15m&source=metrics").status_code,
                     200,
                 )
-            read.assert_called_once_with(window="15m", trace_id=None, metrics_only=True)
+            read.assert_called_once_with(window="15m")
 
     def test_cloud_configuration_cannot_silently_use_an_http_or_arbitrary_origin(self):
         with patch.dict(
@@ -247,7 +298,7 @@ class HostedTests(unittest.TestCase):
             TestClient(hosted.create_app(), base_url=ORIGIN) as client,
         ):
             for path, state in zip(
-                ("/api/snapshot", "/api/snapshot", "/api/observe"), states
+                ("/api/snapshot", "/api/snapshot", "/api/snapshot"), states
             ):
                 response = client.get(
                     path, headers={"x-ms-client-principal": principal()}

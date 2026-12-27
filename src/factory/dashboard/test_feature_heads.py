@@ -44,6 +44,27 @@ _MISSING = object()
 
 
 class PullHeadSanitizationTests(unittest.TestCase):
+    def test_same_head_retargeted_away_from_main_cannot_reuse_collected_links(self):
+        pr = pull(12, {"sha": SHA})
+        pr["base"] = {"ref": "release", "repo": {"full_name": dashboard.FULL_REPO}}
+        github = FakeGitHub([pr])
+        history = {
+            "pulls": {"12": {"pr": 12, "head": SHA, "issues": [7], "open": True}}
+        }
+        github.responses["/pulls/12/reviews?per_page=100"] = []
+        github.responses["/issues/12/events?per_page=100"] = []
+        result = dashboard.snapshot(github, history)
+        self.assertEqual(result["pulls"]["data"], [])
+        self.assertEqual(result["checks"], {})
+        self.assertFalse(result["flow"]["attention"])
+        self.assertFalse(result["flow"]["partial"])
+        self.assertNotIn("/pulls/12/reviews?per_page=100", github.paths)
+        pr["base"]["ref"] = "main"
+        self.assertEqual(
+            dashboard.snapshot(github, history)["pulls"]["data"][0]["issue_numbers"],
+            [7],
+        )
+
     def test_valid_sha_is_kept_and_head_object_is_not(self):
         github = FakeGitHub(
             [
@@ -62,10 +83,24 @@ class PullHeadSanitizationTests(unittest.TestCase):
         result = dashboard.snapshot(github)
         self.assertEqual(
             result["pulls"]["data"],
-            [{"number": 1, "title": "PR 1", "draft": False, "head_sha": SHA, "issue_numbers": [76]}],
+            [
+                {
+                    "number": 1,
+                    "title": "PR 1",
+                    "draft": False,
+                    "head_sha": SHA,
+                    "issue_numbers": [],
+                    "created_at": None,
+                }
+            ],
         )
         serialized = json.dumps(result["pulls"])
-        for private in ("factory/issue-76", "private/fork", "private-user", "private-label"):
+        for private in (
+            "factory/issue-76",
+            "private/fork",
+            "private-user",
+            "private-label",
+        ):
             self.assertNotIn(private, serialized)
 
     def test_invalid_head_values_become_unavailable(self):
@@ -85,13 +120,13 @@ class PullHeadSanitizationTests(unittest.TestCase):
             [None] * len(cases),
         )
 
-    def test_check_fetch_count_and_limit_are_unchanged(self):
+    def test_check_fetch_does_not_drop_heads_after_twenty(self):
         pulls = [pull(number, {"sha": SHA}) for number in range(1, 26)]
         github = FakeGitHub(pulls)
         result = dashboard.snapshot(github)
         check_paths = [p for p in github.paths if p.startswith("/commits/")]
-        self.assertEqual(len(check_paths), 20)
-        self.assertTrue(result["checks_limit_reached"])
+        self.assertEqual(len(check_paths), 25)
+        self.assertFalse(result["checks_limit_reached"])
 
 
 if __name__ == "__main__":

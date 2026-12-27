@@ -1,4 +1,5 @@
 import copy
+import json
 import unittest
 from unittest.mock import Mock, patch
 
@@ -77,14 +78,80 @@ class SelectionTests(unittest.TestCase):
         row = Mock()
         row.metadata = {"etag": "etag"}
         state.read = Mock(return_value=(row, {"operation": {"claim": state.claim}}))
-        value = {"operation": {"claim": state.claim}, "verified": {"source_sha": "a"}}
+        value = {
+            "operation": {"claim": state.claim},
+            "verified": {
+                "source_sha": "a" * 40,
+                "publication_run_id": 23,
+                "publication_run_attempt": 2,
+                "verified_at": 123456.0,
+                "manifest_digest": "sha256:" + "b" * 64,
+                "configuration": {"private": True},
+                "revisions": {
+                    "relay": {"name": "ready", "image": "image", "fqdn": "private"}
+                },
+            },
+        }
         state.save(value, event_at=123456.0)
         operations = state.table.submit_transaction.call_args.args[0]
         self.assertEqual([item[0] for item in operations], ["update", "create"])
         self.assertEqual(operations[0][1]["PartitionKey"], "relay")
         self.assertEqual(operations[1][1]["PartitionKey"], "relay")
         self.assertEqual(operations[1][1]["verified_at"], 123456.0)
+        event = json.loads(operations[1][1]["receipt"])
+        self.assertEqual(event["publication_run_attempt"], 2)
+        self.assertEqual(event["source_sha"], "a" * 40)
+        self.assertEqual(
+            event["revisions"]["relay"], {"name": "ready", "image": "image"}
+        )
+        self.assertNotIn("configuration", event)
         self.assertEqual(operations[0][2]["etag"], "etag")
+
+    def test_verified_noop_is_atomic_but_outside_deployment_history(self):
+        state = deploy.State.__new__(deploy.State)
+        state.component = "relay"
+        state.claim = "12345678-1234-1234-1234-123456789abc"
+        state.table = Mock()
+        row = Mock()
+        row.metadata = {"etag": "etag"}
+        state.read = Mock(return_value=(row, {"operation": {"claim": state.claim}}))
+        value = {
+            "operation": {"claim": state.claim},
+            "verified": {
+                "source_sha": "a" * 40,
+                "fingerprint": "same",
+                "configuration": {"private": True},
+            },
+            "desired": {
+                "source_sha": "b" * 40,
+                "manifest_digest": "sha256:" + "c" * 64,
+                "fingerprint": "same",
+                "outcome": "unchanged",
+            },
+            "watermark_publication": {
+                "source_sha": "b" * 40,
+                "publication_run_id": 23,
+                "publication_run_attempt": 2,
+            },
+        }
+        state.save(value, finish=True, unchanged_at=123456.0)
+        operations = state.table.submit_transaction.call_args.args[0]
+        self.assertEqual([op[0] for op in operations], ["update", "create"])
+        self.assertEqual(operations[0][2]["etag"], "etag")
+        saved = json.loads(operations[0][1]["payload"])
+        self.assertNotIn("operation", saved)
+        self.assertEqual(saved["verified"], value["verified"])
+        marker = operations[1][1]
+        self.assertTrue(marker["RowKey"].startswith("unchanged:"))
+        self.assertEqual(marker["verified_at"], 123456.0)
+        self.assertNotIn("private", marker["receipt"])
+        receipt = json.loads(marker["receipt"])
+        self.assertEqual(receipt["source_sha"], "b" * 40)
+        self.assertEqual(receipt["serving_sha"], "a" * 40)
+        value["desired"]["fingerprint"] = "changed"
+        with self.assertRaises(ValueError):
+            state.save(value, finish=True, unchanged_at=123456.0)
+        state.table.submit_transaction.assert_called_once()
 
     def test_docs_and_unrelated_components_do_not_restart_a_component(self):
         config, published = configuration(), release()
@@ -631,6 +698,28 @@ class RolloutTests(unittest.TestCase):
         self.assertTrue(self.saved[-1][1]["finish"])
         self.assertEqual(self.saved[-1][0]["watermark"], self.release["source_sha"])
         self.assertFalse(any(item[1].get("event_at") for item in self.saved))
+        self.assertGreater(self.saved[-1][1]["unchanged_at"], 0)
+
+    def test_failed_smoke_never_settles_an_unchanged_release(self):
+        self.store.acquire.return_value = {
+            "verified": {
+                "source_sha": "b" * 40,
+                "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+                "revisions": {"relay": {"name": "old"}},
+            }
+        }
+        self.apps.return_value = self.relay_app("old")
+        with patch.object(
+            deploy, "public_smoke", side_effect=RuntimeError("failed smoke")
+        ):
+            with self.assertRaisesRegex(RuntimeError, "failed smoke"):
+                deploy.deploy(self.config, self.release, "relay")
+        self.assertFalse(
+            any(
+                opts.get("unchanged_at") or opts.get("event_at")
+                for _, opts in self.saved
+            )
+        )
 
     def test_recovery_restages_verified_configuration_instead_of_accepting_same_image(
         self,

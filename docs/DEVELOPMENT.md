@@ -135,9 +135,9 @@ uv run --project src/factory --locked python src/factory/dashboard/server.py
 Preview uses the same ASGI runtime, binds only to loopback and disables all
 Azure integrations even with ambient cloud settings. `--port` selects its exact
 loopback port. Use the tenant-authenticated hosted dashboard for application
-health and the cloud app to generate requests. The dashboard rail displays
-request rate, 5xx error rate and p95 latency; follow its Azure links to inspect
-traces and logs.
+health and the cloud app to generate requests. See the
+[dashboard guide](../src/factory/dashboard/README.md) for Flow, Focus, Age,
+health windows and local fixtures. Inspect traces and logs in Azure.
 Readiness/liveness probes are excluded from HTTP telemetry. An explicit
 readiness-failure warning is still exported without its exception details.
 Authentication, ownership checks, CORS,
@@ -162,10 +162,9 @@ allowlisted logs retain their correlation. The cloud Collector uses managed
 identity and verified per-signal native Azure endpoints. There is one native
 histogram path and no maintained local-store compatibility bridge.
 
-The Azure dashboard queries native `OTelSpans`, `OTelLogs`, resource attributes
-and native histogram windows through its managed identity. It preserves
-partial/stale results, bounded queries and aggregate metrics independent of
-trace selection. An Application Insights connection string is not an OTLP URL.
+The dashboard queries native histogram windows through its managed identity.
+The browser receives projected metrics, never a log or trace query interface.
+An Application Insights connection string is not an OTLP URL.
 No Azure credentials or direct Azure exporters enter app instrumentation.
 See the [verified schema and ingestion record](AZURE.md#verification-record)
 and [acceptance gate](AZURE.md#acceptance-activation-and-webhook-cutover).
@@ -176,6 +175,48 @@ dedicated `DATABASE_MANAGED_IDENTITY_CLIENT_ID` and a password-free
 Local PostgreSQL keeps the default `DATABASE_AUTH_MODE=password`; ordinary
 development and disposable CI need no Azure identity. Cloud templates always
 use Entra application authentication, never `AUTH_MODE=local`.
+
+## Factory HUD development
+
+`src/factory/dashboard/hosted.py` serves the same-origin, read-only contract.
+Static resources are `/`, `/app.js` and `/style.css`. Only `/health/live` is
+exempt from hosted sign-in. The fragment selects the view, stage, issue and
+filter locally. Do not put credentials in URLs or browser storage.
+
+| Request | Consumer and result |
+| --- | --- |
+| `GET /api/snapshot` | Cached GitHub projections, `flow` schema 1, usage, component counts, serving revisions, relay and resource links. |
+| `GET /api/run-phases?run=ID:ATTEMPT` | Focus jobs for up to five observed workflow attempts; repeat `run` per attempt. |
+| `GET /api/observe?source=metrics&window=15m` | Application rate, errors and latency. Use `source=factory` for dashboard and relay. Both accept `15m`, `1h` or `24h`. |
+| `GET /api/learn` | Recent verified finding references, collection and learner runs. |
+
+Flow and Age group the same issue records. Focus pages them locally. GitHub
+issue/PR/check reads follow continuation up to ten pages of 100 under a shared
+snapshot budget. A missing link, partial source or stale checkpoint must never
+create an approval or a deployment. Check the GitHub source, permissions and
+collector checkpoint before interpreting an empty queue. Unconfigured preview
+has no durable ages or cycles. [Azure activation](AZURE.md#factory-lineage-cutover)
+is a separate operator step.
+
+To refresh the three guide screenshots from the repository root, use
+`npm run --prefix src/app/frontend capture:ux -- --dashboard-docs` with
+the frontend dependencies and pinned Chromium installed. This local mode
+uses synthetic data at 1440×900, writes only the guide PNGs and leaves the
+reference concepts and the CI artifact manifest alone.
+
+### Dashboard retirement inventory
+
+| Removed or replaced | Current owner |
+| --- | --- |
+| Seven-stage navigation, duplicate draft lists, title matching, old selectors, placeholder cycle and publication counts | `lineage.py` and the three views; component events alone supply deployments. |
+| `/api/runs` and `/api/publication-runs`, their caches and paging controls | Activity and Deployments link to GitHub history; Focus loads observed jobs only. Retired routes return 404. |
+| `trace_id`, log/trace proxy, workspace ID input and dashboard log-reader declaration | Metrics-only Observe; follow resource links to Azure. Unsupported selectors return 400. Validation keeps its own log access. |
+| Per-refresh agent artifact totals when tracking is active | Collected usage; bounded direct read remains for unconfigured preview. |
+| Old screenshots and fixture-specific stage tests | Synthetic integrated captures, issue-based tests and unchanged protected security assertions. |
+
+Relay, deployment and smoke checks still use all original Azure Tables.
+There is no HUD-owned PostgreSQL schema. See the [operator checklist](AZURE.md#factory-lineage-cutover)
+before removing any live grant or resource.
 
 ## Local container deployment
 

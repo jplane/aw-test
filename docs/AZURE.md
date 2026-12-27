@@ -143,8 +143,9 @@ Configure main-only federation after the foundation and identity setup:
 python3 scripts/azure_oidc.py --configuration "$AZURE_CONFIGURATION_FILE"
 ```
 
-This verifies exact `main` branch policies on the three component environments
-and `aw-test-dev-validation` **before** creating federation. It refuses wildcard
+This verifies exact `main` branch policies on the three component environments,
+`aw-test-dev-validation` and, with the new foundation, `aw-test-dev-lineage`
+**before** creating federation. It refuses wildcard
 or tag policies and preserves existing reviewer/wait protections. The deployers
 have their own resource group, required identity assignment rights and only
 their own deployment-state table. The validation identity has read-only rights,
@@ -160,13 +161,120 @@ inconsistent subject settings before creating federation. Existing credentials
 with different subjects are still rejected, not silently rewritten.
 
 For an existing legacy installation, inspect the default subject settings with
-`gh api repos/jplane/aw-test/actions/oidc/customization/sub` and confirm all four
+`gh api repos/jplane/aw-test/actions/oidc/customization/sub` and confirm all
 environment policies still allow only the `main` branch. Explicitly migrate
 each existing `github-main-environment` credential's subject to the verified
 ID-bound prefix and its own environment, keeping its issuer and audience
 unchanged. Do not add a second, broader credential or disable immutable GitHub
 subjects to make login succeed. Then rerun the identity setup check and manual
 deployment. The setup helper does not perform this trust migration implicitly.
+
+## Factory lineage cutover
+
+**Separate rollout authorization required.** Publishing from `main` can
+automatically deploy all three components. Before a merge that could deploy,
+review the exact changes, inspect `AZURE_DEPLOY_ENABLED` on each component
+environment and pending publications, and record prior flags, serving revisions
+and rollback receipts. Coordinate an approved hold or protected environment
+gate. Do not activate the collector as a side effect of a foundation update.
+
+1. After approval, apply the reviewed foundation change and merge refreshed
+   outputs into the operator configuration. Check `infra/azure/state.bicep`:
+   `factorylineage` is a dedicated Azure Table. Only the `-lineage` identity
+   gets table-scoped write access for collection; it reads the three component
+   deployment tables. The dashboard gets read-only access. The agent, relay
+   and application get no new rights. Verify with isolated operator fixtures,
+   not the live delivery queue. Shared keys stay disabled.
+2. Run the main-only OIDC setup above. Verify `aw-test-dev-lineage` has
+   `LINEAGE_ENDPOINT` and the expected Azure client, tenant and subscription
+   identifiers. Leave the **repository** variable `FACTORY_LINEAGE_ENABLED`
+   absent or false until the reviewed workflow and producer versions are on
+   `main`. No secrets belong in variables. Inspect the updated dashboard
+   environment configuration before deploying via a verified publication.
+3. Verify that a changed component saves a schema-2 history event atomically
+   with its serving receipt. The event carries the source SHA, publication run
+   and attempt, manifest digest, revision names/images and verification time,
+   never the full controller state. Legacy rows still contribute to observed
+   component counts only. Rollbacks and no-ops generate no delivery events.
+   After an unchanged component passes revision and public smoke checks,
+   verify its separate `unchanged:` receipt and unchanged serving SHA.
+4. With operator authorization, set `FACTORY_LINEAGE_ENABLED=true` and run
+   [Factory lineage](../.github/workflows/factory-lineage.yml) from `main`.
+   Its first successful initialization creates the `control/current` UTC
+   cutover. Never reset that marker to manufacture history. Existing work
+   remains visible without invented timings. The workflow reconciles after
+   source workflows, on schedule and by manual dispatch. Inspect the control
+   row's `checked`, `writing` and `partial` fields via a scoped reader.
+5. Deploy the approved dashboard revision. Sign in as an intended tenant
+   user, run the existing smoke procedure and follow a separately approved
+   post-cutover issue through a real component release. Match the admission
+   receipt, safe-output PR, current-head review, merge SHA, verified revision
+   and first-ready time to Focus and the cycle drill-down. Reconcile totals
+   against usage artifacts. Check all three health windows, direct resource
+   links and Learn. Record live evidence or outstanding gaps in the diary.
+
+**Data and recovery.** The collector uses repository read permissions and
+Azure OIDC, not the worker's credentials. It reconciles changed issue events
+with an overlap, GitHub closing links, worker receipts, attempts and immutable
+deployment history. Run collection replays from the previous checkpoint with
+overlap, covering at least the current 24-hour reporting window since cutover.
+GitHub filters by original creation time, so collection also scans the
+30-day rerun horizon in bounded slices and refreshes unfinished attempts by
+ID. Only post-cutover attempts enter storage. An unreadable attempt leaves
+the checkpoint unchanged. Replay skips saved attempts but continues looking
+for missing earlier attempts within the recovery window. The merge commit
+must be the release source or its ancestor. The collector reads both
+`event:` (changed) and `unchanged:` (no-op) rows. The first verified outcome
+for each required component settles its wait. Only changed components
+contribute a deployment timestamp or increment the deployment count.
+
+Usage and admission are independent. The collector retries unreadable
+attempt-specific admission receipts even if spend was already recorded.
+On a rerun, run-wide artifacts cannot identify which attempt created a PR.
+After a verified admission, only a unique GitHub Actions bot PR created
+during that attempt from the same repository's `factory/issue-N` branch
+to `main` can supply the fallback link. Ambiguous matches remain unresolved.
+
+Each pass rechecks previously open PRs even if they disappeared from both
+GitHub listings. A confirmed move off `main` clears the active issue links
+without recording a closure or deployment. If the PR returns to `main`, the
+collector reads its links again. A failed lookup leaves the checkpoint in place.
+
+The collector scans paged Table records under its own deadline, independently
+of the dashboard's 5,000-row limit per partition. Above that limit the HUD
+reports partial coverage rather than calculating cycles from a truncated graph.
+Check the `control/current` checkpoint and let subsequent passes drain old
+records. If the active working set alone exceeds the limit, retain the
+evidence and review capacity rather than deleting active work.
+
+Cleanup prunes up to 100 old records per partition per pass.
+Issue-linked runs, closed PRs and
+delivered merges are eligible only after **every** linked issue has been
+closed for 30 days, with no active worker, open PR, incomplete rollout or
+delivery in that window. Unknown issue state preserves the evidence. Once no
+dependent rows remain, the collector saves the first-ready timestamp and event
+ID, when known, in `factorylineage`'s `anchors` partition before removing the
+old issue row. Reopened issues recover their anchor by issue number. The HUD
+does not scan this partition. Audit records and unlinked terminal runs age
+out after 30 days. Component history is pruned separately
+after seven days. A failed pass retains its checkpoint: fix access or input
+errors and rerun. A gap beyond available deployment history requires operator
+review. Do not convert missing evidence into a completion.
+
+**Rollback and retirement.** Disable the lineage repository switch, let any
+running collection finish, and restore the prior verified dashboard via
+[component rollback](#rollback-and-interrupted-deployment-recovery) if needed.
+Preserve the cutover and all evidence. Recheck scoped access and smoke before
+restoring approved flags. The new HUD uses metrics-only reads. Once the old
+dashboard is no longer a rollback target, verify and remove only its obsolete
+direct Log Analytics Reader grant on the logs workspace. Incremental Bicep
+does not remove previous grants. Keep the validation reader, metrics grants
+and Azure links. Check provider inventory and access logs against the
+[retirement inventory](DEVELOPMENT.md#dashboard-retirement-inventory).
+`deliveries`, `relaystatus` and `deployments{app,dashboard,relay}` remain
+active relay, smoke, deployment and rollback state. No application database
+migration or Table drop is part of this change. Any other orphaned storage
+requires named approval and a tested restore path before destructive cleanup.
 
 ## Publication and first deployment
 
@@ -241,8 +349,9 @@ The SHA watermark also records `watermark_publication` with the producer run
 ID and attempt. For the same source SHA, normal deployments are ordered by run
 ID first, then attempt; superseded generations are skipped, including manually
 requested normal deployments. Use an explicit recorded rollback to restore an
-older generation. Unchanged releases advance this generation evidence without
-rewriting the serving receipt, while changed releases save it before possible
+older generation. Unchanged releases atomically record the checked publication
+and its serving SHA alongside the watermark without rewriting the serving
+receipt. Changed releases save the watermark before possible
 Azure mutation. Rollback preserves both watermarks. Existing same-SHA verified
 and previous receipts provide a generation floor when reading legacy state.
 Unchanged inputs verify the existing serving revision without restarting it

@@ -38,6 +38,13 @@ repository guidance.
 
 ## 2. Observe and report
 
+The [issue-driven dashboard](../../src/factory/dashboard/README.md) uses
+Flow, Focus and Age. Its [lineage reconciliation](../AZURE.md#factory-lineage-cutover)
+is deterministic work: a trusted job joins existing GitHub decisions and
+verified Azure deployments, without model inference, review authority or
+application database access. Live activation and a qualifying post-cutover
+delivery are separate acceptance gates.
+
 Issue Researcher provides on-demand, comment-only research using approved
 public documentation; it does not create implementation issues automatically.
 See the [development guide](../DEVELOPMENT.md#issue-research). Learn separately
