@@ -36,10 +36,11 @@ This policy is documented in the [worker scope guide](factory/worker-scope.md).
 The supervised trial confirmed the emitted relationship and merge-time behavior.
 Worker [run 52141309952](https://github.com/jplane/aw-test/actions/runs/52141309952)
 created [PR #125](https://github.com/jplane/aw-test/pull/125) for disposable
-[issue #123](https://github.com/jplane/aw-test/issues/123), with `Closes #123`
-in its dedicated issue-relationships section; GitHub reported #123 as a closing
-reference. Merging PR #125 into `main` closed #123, and the issue retains
-`factory:ready` as historical approval metadata.
+[issue #123](https://github.com/jplane/aw-test/issues/123), with a native
+GitHub closing reference for #123 in its dedicated issue-relationships section.
+GitHub reported #123 as a closing reference. Merging PR #125 into `main`
+closed #123, and the issue retains `factory:ready` as historical approval
+metadata.
 
 Reapplying `factory:ready` to closed #123 triggered
 [run 52142554951](https://github.com/jplane/aw-test/actions/runs/52142554951).
