@@ -38,6 +38,11 @@ class WorkerIssueReferenceTests(unittest.TestCase):
         )
         self.assertIn("never in the title or narrative", PROMPT)
 
+    def test_negated_or_alternate_closing_phrases_are_forbidden(self):
+        self.assertIn(
+            "do not use negated or alternate closing-keyword phrases.", PROMPT
+        )
+
     def test_multiple_issues_are_classified_independently(self):
         self.assertIn(
             "For multiple issues, list one relationship per issue and close only "
