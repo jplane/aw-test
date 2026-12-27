@@ -65,8 +65,8 @@ one minute; automatic refresh starts off.
 - **Deployments:** verified changed components in 24 hours. Counts exclude
   publication alone, no-ops, rollbacks, skipped and failed deployments.
   A verified unchanged component clears its wait without adding a delivery
-  time. **Waiting to ship** keeps earlier pending PRs visible while a new
-  rework PR moves through validation and approval.
+  time. **Waiting to ship** lists each PR ready to merge or awaiting rollout,
+  even when another PR keeps the same issue in Validate or Approve.
 - **Service health:** select 15m, 1h or 24h. Application shows requests/s,
   5xx fraction and p95 latency. Dashboard and relay show operations/s,
   failure fraction and p95 duration. Use **Monitor**, **App Insights** or

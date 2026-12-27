@@ -284,6 +284,10 @@ def project(snapshot, history=None):
             for pr in prs:
                 result = checks.get(str(pr["number"]), {})
                 stage, status, job = pr_state(pr, result)
+                # Shipping readiness belongs to each PR; the lane belongs to the issue.
+                if stage == "delivery":
+                    pending.setdefault(number, []).append(pr["number"])
+                    continue
                 if status in ("Checks unknown", "Review unknown"):
                     attention_partial = True
                 if stage == "approve" or status in ("CI failed", "Changes requested"):
@@ -312,17 +316,16 @@ def project(snapshot, history=None):
                     elif "validation_at" in previous:
                         since = previous["validation_at"]
                 choices.append((stage, status, since, pr["number"]))
+            if not choices:
+                continue
             stage, status, since, details["pr"] = min(
                 choices,
                 key=lambda c: (
-                    ("validate", "approve", "delivery").index(c[0]),
+                    ("validate", "approve").index(c[0]),
                     c[2] or now,
                     c[3],
                 ),
             )
-            if stage == "delivery":
-                pending.setdefault(number, []).extend(details["prs"])
-                continue
         elif number in merged:
             continue
         elif (

@@ -412,6 +412,42 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["pending"], [{"issue": 7, "prs": [9]}])
         self.assertIsNone(result["median"])
 
+    def test_ready_pr_stays_pending_while_a_sibling_needs_validation_or_approval(self):
+        snap = fixture()
+        ready = {"number": 9, "issue_numbers": [7], "draft": False}
+        sibling = {"number": 10, "issue_numbers": [7], "draft": True}
+        snap["checks"] = {"9": evidence(), "10": evidence()}
+        gate = next(
+            c
+            for c in snap["checks"]["9"]["data"]["check_runs"]
+            if c["name"] == "factory-review"
+        )
+        gate.update(review_outcome="accepted", conclusion="success")
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "merges": [
+                {
+                    "pr": 8,
+                    "issues": [7],
+                    "merged": NOW - 600,
+                    "complete": True,
+                    "parts": {"app": None},
+                }
+            ],
+        }
+        for draft, stage in ((True, "validate"), (False, "approve")):
+            sibling["draft"] = draft
+            for order in ([ready, sibling], [sibling, ready]):
+                with self.subTest(stage=stage, first=order[0]["number"]):
+                    snap["pulls"]["data"] = order
+                    result = project(snap, history)
+                    self.assertEqual(result["pending"], [{"issue": 7, "prs": [8, 9]}])
+                    self.assertEqual(
+                        [(i["stage"], i["pr"]) for i in result["items"]], [(stage, 10)]
+                    )
+                    self.assertCountEqual(result["items"][0]["prs"], [9, 10])
+                    self.assertIsNone(result["median"])
+
     def test_verified_noop_clears_only_its_component_without_counting_as_deployment(
         self,
     ):
