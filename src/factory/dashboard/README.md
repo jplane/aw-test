@@ -105,6 +105,8 @@ was empty. `—` means a value is unknown. Check the
 [Azure runbook](../../../docs/AZURE.md#factory-lineage-cutover) for activation,
 permissions and recovery.
 
+<a id="loopback-preview"></a>
+
 ## Loopback preview (local only)
 
 Run from the repository root with Python 3.13 and the locked dependencies:
