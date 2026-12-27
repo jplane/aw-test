@@ -556,7 +556,7 @@ function pick(i) {
   navigate("focus", i.stage, i.number);
 }
 function card(i) {
-  return button(
+  const card = button(
     `card panel ${tone(i)}-edge`,
     `issue-${i.number}`,
     () => pick(i),
@@ -564,6 +564,19 @@ function card(i) {
     bold(i.title),
     span("row spread", tag(i), i.pr && small(`PR ${i.pr}`)),
   );
+  card.setAttribute("title", i.title);
+  return card;
+}
+function ageChip(i) {
+  const chip = button(
+    `chip ${tone(i) || "active"}`,
+    `issue-${i.number}`,
+    () => pick(i),
+    span("row meta", `#${i.number}`, gap(), tone(i) && icon(tone(i)), elapsed(ageOf(i))),
+    bold(i.title),
+  );
+  chip.setAttribute("title", i.title);
+  return chip;
 }
 function board() {
   return [
@@ -641,15 +654,7 @@ function ageMatrix() {
               "",
               cell
                 .slice(0, 3)
-                .map((i) =>
-                  button(
-                    `chip ${tone(i) || "active"}`,
-                    `issue-${i.number}`,
-                    () => pick(i),
-                    span("row meta", `#${i.number}`, gap(), tone(i) && icon(tone(i)), elapsed(ageOf(i))),
-                    bold(i.title),
-                  ),
-                ),
+                .map(ageChip),
               cell.length > 3 &&
                 button(
                   "link",
