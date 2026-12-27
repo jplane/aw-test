@@ -495,6 +495,99 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["status"], "Worker failed to start")
         self.assertEqual(result["attention"][0]["run"], 11)
 
+    def test_collector_lag_does_not_complete_an_issue_when_a_linked_pr_leaves_open_list(
+        self,
+    ):
+        snap = fixture()
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"7": {"first": NOW - 900}, "8": {"first": NOW - 800}},
+            "merges": [
+                {
+                    "pr": 10,
+                    "issues": [7, 8],
+                    "merged": NOW - 600,
+                    "complete": True,
+                    "parts": {"app": {"at": NOW - 300}},
+                }
+            ],
+            "pulls": {"11": {"pr": 11, "issues": [7], "open": True}},
+        }
+        result = project(snap, history)
+        self.assertEqual([cycle["issue"] for cycle in result["cycles"]], [8])
+        self.assertEqual(result["median"], 500)
+        self.assertTrue(result["cycle_partial"])
+        self.assertFalse(result["pending"])
+
+        history["pulls"]["11"].update(open=False, closed=NOW - 100)
+        history["merges"].append(
+            {
+                "pr": 11,
+                "issues": [7],
+                "merged": NOW - 100,
+                "complete": True,
+                "parts": {"relay": None},
+            }
+        )
+        waiting = project(snap, history)
+        self.assertEqual(waiting["pending"], [{"issue": 7, "prs": [11]}])
+        self.assertEqual(waiting["median"], 500)
+        history["merges"][1]["parts"]["relay"] = {"at": NOW - 50}
+        self.assertEqual(project(snap, history)["median"], 675)
+
+    def test_shipping_readiness_does_not_require_the_issue_to_still_be_open(self):
+        snap = fixture()
+        snap["pulls"]["data"] = [{"number": 9, "issue_numbers": [7, 8], "draft": False}]
+        checks = evidence()
+        snap["checks"]["9"] = checks
+        self.assertEqual({a["issue"] for a in project(snap)["attention"]}, {7, 8})
+        gate = next(
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+        )
+        gate.update(review_outcome="accepted", conclusion="success")
+        result = project(snap)
+        self.assertEqual(
+            result["pending"], [{"issue": 7, "prs": [9]}, {"issue": 8, "prs": [9]}]
+        )
+        self.assertFalse(result["items"])
+
+    def test_worker_timeout_is_actionable_before_and_after_reconciliation(self):
+        snap = fixture()
+        worker = {
+            "id": 11,
+            "attempt": 1,
+            "issue": 7,
+            "state": "in_progress",
+            "at": NOW - 900,
+        }
+        history = {"cutover": NOW - DAY, "runs": [worker]}
+        live = {
+            "id": 11,
+            "run_attempt": 1,
+            "status": "completed",
+            "conclusion": "timed_out",
+            "updated_at": "2024-12-31T23:59:00Z",
+        }
+        snap["runs"] = {"data": {"workflow_runs": [live]}}
+        for state in ("in_progress", "timed_out"):
+            if state == "timed_out":
+                worker.update(state=state, end=NOW - 60)
+                snap.pop("runs")
+            with self.subTest(state=state):
+                result = project(snap, history)
+                issue = result["items"][0]
+                self.assertEqual(
+                    (issue["stage"], issue["status"], issue["since"]),
+                    ("triage", "Worker timed out", NOW - 60),
+                )
+                self.assertEqual(
+                    result["attention"],
+                    [{"issue": 7, "run": 11, "action": "Worker timed out"}],
+                )
+        live.update(run_attempt=2, status="queued", conclusion=None)
+        snap["runs"] = {"data": {"workflow_runs": [live]}}
+        self.assertFalse(project(snap, history)["attention"])
+
     def test_unlinked_open_pr_suppresses_cycles_until_linkage_is_known(self):
         snap = fixture()
         snap["pulls"]["data"] = [{"number": 9, "issue_numbers": []}]

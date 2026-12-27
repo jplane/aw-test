@@ -192,6 +192,21 @@ test("a workflow startup failure links to the failed run even before worker admi
   assert.ok(linked.control("attention-436-0"));
 });
 
+test("a worker timeout links to the issue and does not duplicate the failed run", async () => {
+  const data = fixture();
+  const worker = data.flow.items.find((i) => i.number === 436);
+  worker.status = "Worker timed out";
+  data.flow.attention = [{ issue: worker.number, run: 11, action: worker.status }];
+  Object.assign(data.runs.data.workflow_runs[0], { status: "completed", conclusion: "timed_out" });
+  const ui = await setup(data);
+  assert.equal(ui.control("attention-11-0"), undefined);
+  const alert = ui.control("attention-436-0");
+  assert.match(alert.textContent, /Worker timed out/);
+  alert.click();
+  assert.equal(ui.control("issue-436").getAttribute("aria-pressed"), "true");
+  assert.match(text(ui), /Worker timed out/);
+});
+
 test("Learn decisions and workflow alerts are actionable without duplicating a worker failure", async () => {
   const data = fixture();
   data.runs.data.workflow_runs[0].status = "completed";

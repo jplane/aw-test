@@ -216,6 +216,8 @@ def project(snapshot, history=None):
 
     checks = snapshot.get("checks", {})
     links = defaultdict(list)
+    pr_states = {}
+    live_links = set()
     alerts = []
     attention_partial = bool(snapshot.get("admission_incomplete")) or any(
         run.get("admission_pending") for run in history.get("runs", [])
@@ -227,6 +229,7 @@ def project(snapshot, history=None):
     )
     for pr in data("pulls"):
         result = checks.get(str(pr["number"]), {})
+        pr_states[pr["number"]] = pr_state(pr, result)
         if (
             pr.get("review_unknown")
             or result.get("error")
@@ -235,30 +238,70 @@ def project(snapshot, history=None):
         ):
             attention_partial = True
         for number in pr["issue_numbers"]:
+            if (pr["number"], number) in live_links:
+                continue
             links[number].append(pr)
+            live_links.add((pr["number"], number))
         if not pr["issue_numbers"]:
             partial = True
             alerts.append({"pr": pr["number"], "action": "Link issue"})
+    # A PR disappearing from the live list does not tell us whether it merged.
+    awaiting_sync = {
+        number
+        for pull in history.get("pulls", {}).values()
+        if pull.get("open")
+        for number in pull["issues"]
+        if (pull["pr"], number) not in live_links
+    }
     workers = {}
     live = {r["id"]: r for r in (data("runs") or {}).get("workflow_runs", [])}
     for run in sorted(
         history.get("runs", []) + snapshot.get("admitted", []),
         key=lambda r: (r["at"], r["id"], r["attempt"]),
     ):
-        if (
-            run["state"] in ACTIVE
-            and run["id"] in live
-            and (
-                live[run["id"]]["status"] == "completed"
-                or live[run["id"]].get("run_attempt") != run["attempt"]
-            )
-        ):
+        current = live.get(run["id"])
+        if current and current.get("run_attempt") != run["attempt"]:
             continue
+        if current and run["state"] in ACTIVE and current["status"] == "completed":
+            conclusion = current.get("conclusion")
+            if conclusion not in (
+                "failure",
+                "timed_out",
+                "startup_failure",
+                "cancelled",
+            ):
+                continue
+            run = {
+                **run,
+                "state": conclusion,
+                "end": timestamp(current.get("updated_at")),
+            }
         if run.get("issue"):
             workers[run["issue"]] = run
-    pending, cycles, merged = deliveries(history, links, workers, now)
+    pending, cycles, merged = deliveries(
+        history, links.keys() | awaiting_sync, workers, now
+    )
     if partial or history.get("partial"):
         cycles = []
+    # The open-issues page can omit a closed issue that still has an open PR.
+    for number, prs in links.items():
+        for pr in prs:
+            stage, status, job = pr_states[pr["number"]]
+            if stage == "delivery":
+                waiting = pending.setdefault(number, [])
+                if pr["number"] not in waiting:
+                    waiting.append(pr["number"])
+            elif status in ("Checks unknown", "Review unknown"):
+                attention_partial = True
+            elif stage == "approve" or status in ("CI failed", "Changes requested"):
+                alerts.append(
+                    {
+                        "issue": number,
+                        "action": status,
+                        "pr": pr["number"],
+                        "check": job,
+                    }
+                )
     rows = []
     for issue in data("issues"):
         if issue.get("pull_request"):
@@ -283,22 +326,9 @@ def project(snapshot, history=None):
             choices = []
             for pr in prs:
                 result = checks.get(str(pr["number"]), {})
-                stage, status, job = pr_state(pr, result)
-                # Shipping readiness belongs to each PR; the lane belongs to the issue.
+                stage, status, _ = pr_states[pr["number"]]
                 if stage == "delivery":
-                    pending.setdefault(number, []).append(pr["number"])
                     continue
-                if status in ("Checks unknown", "Review unknown"):
-                    attention_partial = True
-                if stage == "approve" or status in ("CI failed", "Changes requested"):
-                    alerts.append(
-                        {
-                            "issue": number,
-                            "action": status,
-                            "pr": pr["number"],
-                            "check": job,
-                        }
-                    )
                 since = timestamp(pr.get("created_at"))
                 if stage == "approve":
                     completed = [
@@ -344,6 +374,7 @@ def project(snapshot, history=None):
                 in (
                     "blocked",
                     "failure",
+                    "timed_out",
                     "startup_failure",
                     "cancelled",
                     "noop",
@@ -354,6 +385,7 @@ def project(snapshot, history=None):
                     "noop": "No change",
                     "blocked": "Needs input",
                     "startup_failure": "Worker failed to start",
+                    "timed_out": "Worker timed out",
                     "unresolved": "Check worker result",
                 }.get(worker["state"], "Worker stopped")
                 alerts.append({"issue": number, "run": worker["id"], "action": status})
@@ -398,5 +430,5 @@ def project(snapshot, history=None):
         else None,
         "cycle_partial": not start
         or start > now - 7 * DAY
-        or bool(history.get("partial") or partial),
+        or bool(history.get("partial") or partial or awaiting_sync),
     }

@@ -31,6 +31,8 @@ such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
 coverage. Only a complete, current read shows **Nothing waiting**.
 **Failed to start** links directly to the workflow run, even when startup
 failed before a worker could be associated with an issue.
+**Worker timed out** opens the affected issue in Triage. A later attempt
+supersedes the earlier timeout.
 
 ![Focus on a failed check](../../../docs/images/factory-dashboard-focus.png)
 
@@ -60,13 +62,15 @@ one minute; automatic refresh starts off.
   component deployments. The seven-day window is by completion. No backfill:
   pre-cutover starts and non-deployable work are excluded. Reopened or
   requeued work returns to the board even if an earlier release is pending.
-  Its cycle stays open through rework. An unlinked open PR hides the median
-  until issue links are known.
+  Its cycle stays open through rework. When a known PR leaves GitHub's open
+  list, its issue stays out of the median until the collector confirms the
+  outcome. An unlinked open PR hides the median until issue links are known.
 - **Deployments:** verified changed components in 24 hours. Counts exclude
   publication alone, no-ops, rollbacks, skipped and failed deployments.
   A verified unchanged component clears its wait without adding a delivery
   time. **Waiting to ship** lists each PR ready to merge or awaiting rollout,
-  even when another PR keeps the same issue in Validate or Approve.
+  even when another PR keeps the same issue in Validate or Approve or the
+  linked issue has closed.
 - **Service health:** select 15m, 1h or 24h. Application shows requests/s,
   5xx fraction and p95 latency. Dashboard and relay show operations/s,
   failure fraction and p95 duration. Use **Monitor**, **App Insights** or

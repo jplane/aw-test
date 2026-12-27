@@ -117,7 +117,7 @@ const items = () =>
   );
 const list = (name) => items().filter((i) => i.stage === name);
 const tone = (i) =>
-  i.status.includes("failed") || i.status.includes("stopped")
+  i.status.includes("failed") || i.status.includes("stopped") || i.status.includes("timed out")
     ? "bad"
     : i.stage === "approve" || ["Needs input", "Changes requested", "Check worker result"].includes(i.status)
       ? "ask"
@@ -380,7 +380,9 @@ function alertButton(a) {
   };
   const type = a.action.includes("review")
     ? "review"
-    : a.action.toLowerCase().includes("failed") || a.reason === "failure"
+    : a.action.toLowerCase().includes("failed") ||
+        a.action.includes("timed out") ||
+        ["failure", "timed_out"].includes(a.reason)
       ? "bad"
       : "ask";
   const summary = [a.issue && `#${a.issue}`, a.pr && `PR ${a.pr}`, a.reason || (a.run && `Run ${a.run}`)]
@@ -727,7 +729,7 @@ function jobs(items, base) {
       const style =
         status === "success"
           ? "good"
-          : status === "failure" || status === "startup_failure"
+          : ["failure", "startup_failure", "timed_out"].includes(status)
             ? "bad"
             : status === "Owner review"
               ? "ask"

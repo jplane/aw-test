@@ -7,6 +7,18 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Reconcile missing PRs before counting a delivery
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6519098107)
+prompted a replay of GitHub and collector snapshots that disagreed. A PR
+leaving the open list could prematurely restore a previous cycle, while closing
+the issue could hide a still-open PR. Defer the affected sample until the
+collector confirms the PR outcome, and derive shipping readiness from PRs.
+Match worker timeouts to the admitted attempt rather than showing Ready.
+[Projection](../src/factory/dashboard/test_lineage.py) and
+[attention](../src/factory/dashboard/test_ui.cjs) tests cover these cases.
+Live acceptance remains pending rollout approval.
+
 ## 2026-12-26: Distinguish unchanged releases from pending work
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6519005993)

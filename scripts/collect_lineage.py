@@ -361,6 +361,7 @@ class Collector:
                     "noop",
                     "blocked",
                     "failure",
+                    "timed_out",
                     "startup_failure",
                 )
             ):
