@@ -99,8 +99,12 @@ it('uses the newly selected account for project requests', async () => {
     { homeAccountId: 'one', username: 'one@example.test' },
     { homeAccountId: 'two', username: 'two@example.test' },
   ];
-  auth.silent.mockResolvedValue({ accessToken: 'api-token' });
-  fetchMock.mockResolvedValue(Response.json([]));
+  auth.silent
+    .mockResolvedValueOnce({ accessToken: 'one-token' })
+    .mockResolvedValueOnce({ accessToken: 'two-token' });
+  fetchMock
+    .mockImplementationOnce(async () => Response.json([{ ...project, name: 'First account project' }]))
+    .mockImplementationOnce(async () => Response.json([{ ...project, name: 'Second account project' }]));
   const user = userEvent.setup();
   open();
 
@@ -109,9 +113,15 @@ it('uses the newly selected account for project requests', async () => {
   await waitFor(() => expect(auth.silent).toHaveBeenCalledWith({
     account: auth.accounts[0], scopes: ['api://id/access_as_user'],
   }));
+  expect(await screen.findByRole('heading', { name: 'First account project' })).toBeVisible();
   await user.selectOptions(screen.getByRole('combobox', { name: 'Account' }), 'two');
   await waitFor(() => expect(auth.silent).toHaveBeenCalledWith({
     account: auth.accounts[1], scopes: ['api://id/access_as_user'],
   }));
+  expect(await screen.findByRole('heading', { name: 'Second account project' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'First account project' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(fetchMock.mock.calls.map(([, request]) => new Headers(request?.headers).get('Authorization')))
+    .toEqual(['Bearer one-token', 'Bearer two-token']);
   expect(auth.setActive).toHaveBeenLastCalledWith(auth.accounts[1]);
 });
