@@ -114,9 +114,16 @@ def test_project_listing_link_headers(client, issue_token, settings):
         assert (
             links("?limit=2&offset=6") == f'<{PROJECTS}?limit=2&offset=4>; rel="prev"'
         )
+        assert links("?limit=2&offset=7") == ""
+        assert links("?limit=2&offset=2147483647") == ""
+        assert links("?limit=2&offset=1") == (
+            f'<{PROJECTS}?limit=2&offset=0>; rel="prev", '
+            f'<{PROJECTS}?limit=2&offset=3>; rel="next"'
+        )
         assert links("?limit=5") == ""
         # Another account's projects never make a page look non-empty.
         assert links("?limit=2&offset=0", headers=other) == ""
+        assert links("?limit=2&offset=1", headers=other) == ""
     finally:
         with client.app.state.session_factory() as session:
             session.execute(delete(Project).where(Project.owner_object_id == owner_id))

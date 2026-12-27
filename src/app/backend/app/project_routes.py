@@ -68,7 +68,8 @@ def list_projects(
     links = []
     if offset > 0:
         prev_offset = max(offset - limit, 0)
-        links.append(page_link(request.url.path, limit, prev_offset, "prev"))
+        if projects or session.scalar(query.offset(prev_offset).limit(1)) is not None:
+            links.append(page_link(request.url.path, limit, prev_offset, "prev"))
     next_offset = offset + limit
     if len(rows) > limit and next_offset <= MAX_OFFSET:
         links.append(page_link(request.url.path, limit, next_offset, "next"))
