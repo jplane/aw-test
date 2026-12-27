@@ -326,8 +326,12 @@ class Collector:
                     continue
                 number = run["id"]
                 for attempt in range(run["run_attempt"] - 1, 0, -1):
-                    if (number, attempt) in records:
-                        break
+                    # A failed pass may have saved newer attempts before a gap.
+                    stored_attempt = records.get((number, attempt))
+                    if stored_attempt is not None:
+                        if stored_attempt["at"] < since:
+                            break
+                        continue
                     if not observe(self.attempt(number, attempt), latest=False):
                         break
             end = start - 1

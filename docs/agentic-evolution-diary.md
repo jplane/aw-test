@@ -7,6 +7,17 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Recover attempt gaps and preserve review decisions
+
+[Interrupted collection](https://github.com/jplane/aw-test/pull/117#discussion_r5064188052)
+could leave a missing attempt behind a saved retry. Replay now continues
+past saved attempts within the recovery window. The HUD also uses each
+reviewer's [latest decisive review](https://github.com/jplane/aw-test/pull/117#discussion_r5064188063)
+before checking the approval SHA, so a push cannot hide requested changes.
+The independent review gate is unchanged. [Replay](../scripts/test_collect_lineage.py)
+and [review transitions](../src/factory/dashboard/test_lineage.py) are covered
+locally; live cutover remains pending.
+
 ## 2026-12-26: Keep issue evidence through resolution
 
 [Retention review](https://github.com/jplane/aw-test/pull/117#discussion_r5064141780)

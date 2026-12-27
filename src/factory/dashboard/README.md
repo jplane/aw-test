@@ -21,7 +21,9 @@ oldest known entrants appear first. Select a lane for its full queue.
 **Focus** opens when you select a card or issue alert. Select a different
 stage or page through its issues. Inspect each linked PR, check duration,
 current worker attempt and reported usage. Follow a failed check to GitHub,
-or **Changes** to review the diff. Automatic clearances bypass Approve.
+or **Changes** to review the diff. An outstanding change request keeps the
+issue in Validate across pushes. Only a reviewer's latest decision can count
+as approval, and it must match the current head. Automatic clearances bypass Approve.
 **Deployments** shows pending work, verified history, serving revisions and
 publication links. **Activity** opens relay, worker and workflow status.
 

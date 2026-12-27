@@ -72,6 +72,49 @@ class FlowTests(unittest.TestCase):
         reviews.append({**current, "state": "CHANGES_REQUESTED"})
         self.assertTrue(review_status(github, pr)["changes_requested"])
 
+    def test_latest_decision_precedes_head_matching_on_push_and_revert(self):
+        github = Mock()
+        head, other = "a" * 40, "b" * 40
+        pr = {
+            "number": 8,
+            "draft": False,
+            "head": {"sha": head, "ref": "factory/issue-7"},
+        }
+        reviewer = {"id": 3, "type": "User"}
+        reviews = [
+            {"id": 1, "user": reviewer, "commit_id": head, "state": "APPROVED"},
+            {
+                "id": 2,
+                "user": reviewer,
+                "commit_id": other,
+                "state": "CHANGES_REQUESTED",
+            },
+            {"id": 3, "user": reviewer, "commit_id": head, "state": "COMMENTED"},
+        ]
+        github.get.side_effect = lambda path: {"data": list(reversed(reviews))}
+        checks = evidence()
+        gate = next(
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+        )
+        gate.update(review_outcome="accepted", conclusion="success")
+
+        def stage():
+            return pr_state({**pr, **review_status(github, pr)}, checks)[0]
+
+        self.assertEqual(stage(), "validate")
+        reviews.append(
+            {"id": 4, "user": reviewer, "commit_id": other, "state": "APPROVED"}
+        )
+        self.assertEqual(stage(), "approve")
+        reviews.append(
+            {"id": 5, "user": reviewer, "commit_id": head, "state": "APPROVED"}
+        )
+        self.assertEqual(stage(), "delivery")
+        reviews.append(
+            {"id": 6, "user": reviewer, "commit_id": other, "state": "DISMISSED"}
+        )
+        self.assertEqual(stage(), "approve")
+
     def test_late_review_request_starts_approval_wait_after_checks(self):
         snap = fixture()
         checks = evidence()

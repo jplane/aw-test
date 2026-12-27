@@ -219,8 +219,11 @@ overlap, covering at least the current 24-hour reporting window since cutover.
 GitHub filters by original creation time, so collection also scans the
 30-day rerun horizon in bounded slices and refreshes unfinished attempts by
 ID. Only post-cutover attempts enter storage. An unreadable attempt leaves
-the checkpoint unchanged. The join requires the merge commit to be the deployed
-source or its ancestor. Cleanup retains readiness anchors and prunes up to
+the checkpoint unchanged. Replay skips saved attempts but continues looking
+for missing earlier attempts within the recovery window. The merge commit
+must be the deployed source or its ancestor.
+
+Cleanup retains readiness anchors and prunes up to
 100 old records per partition per pass. Issue-linked runs, closed PRs and
 delivered merges are eligible only after **every** linked issue has been
 closed for 30 days, with no active worker, open PR, incomplete rollout or

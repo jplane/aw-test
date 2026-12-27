@@ -249,6 +249,67 @@ class CollectorTests(unittest.TestCase):
         )
         self.assertEqual(usage.call_args.kwargs["cutoff"], collector.start)
 
+    def test_replay_recovers_earlier_attempt_after_interrupted_pass(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        now = 1735689600
+        table.create_entity(
+            {
+                "PartitionKey": "control",
+                "RowKey": "current",
+                "cutover": now - 600,
+                "checked": now - 400,
+                "partial": False,
+            }
+        )
+
+        def run(attempt):
+            return {
+                "id": 7,
+                "run_attempt": attempt,
+                "workflow_id": 12,
+                "path": ".github/workflows/factory-learn.lock.yml",
+                "repository": {"full_name": collect.REPO},
+                "head_repository": {"full_name": collect.REPO},
+                "head_branch": "main",
+                "created_at": collect.iso(now - 300),
+                "run_started_at": collect.iso(now - 360 + attempt * 60),
+                "status": "completed",
+                "conclusion": "failure",
+            }
+
+        fetched = []
+
+        def get(path, **kwargs):
+            if path.startswith("/actions/runs?"):
+                data = {"workflow_runs": runs_in_range(path, [run(3)])}
+            elif path.startswith("/actions/runs/7/attempts/"):
+                attempt = int(path.rsplit("/", 1)[1])
+                fetched.append(attempt)
+                data = None if fetched == [2, 1] else run(attempt)
+            else:
+                data = []
+            return {"data": data, "truncated": False}
+
+        github.get.side_effect = get
+        with patch.object(collect.time, "time", return_value=now):
+            with self.assertRaisesRegex(ValueError, "retain checkpoint"):
+                collect.Collector(service, github).reconcile()
+            self.assertEqual(
+                table.get_entity("control", "current")["checked"], now - 400
+            )
+            self.assertEqual(
+                {key for part, key in table.rows if part == "runs"}, {"7:2", "7:3"}
+            )
+            collect.Collector(service, github).reconcile()
+        self.assertEqual(fetched, [2, 1, 1])
+        self.assertEqual(
+            {r["attempt"] for r in collect.read_lineage(table)["runs"]}, {1, 2, 3}
+        )
+        self.assertEqual(table.get_entity("control", "current")["checked"], now)
+
     def test_failed_attempt_refresh_does_not_advance_checkpoint(self):
         table = Table()
         service = Mock()

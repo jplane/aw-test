@@ -1101,13 +1101,17 @@ def review_status(github, pr):
     ):
         user = review.get("user") or {}
         if (
-            review.get("commit_id") == head
-            and user.get("type") == "User"
+            user.get("type") == "User"
             and positive(user.get("id"))
             and user["id"] != author
             and review.get("state") in ("CHANGES_REQUESTED", "APPROVED", "DISMISSED")
         ):
-            latest[user["id"]] = review["state"]
+            latest[user["id"]] = review
+    # A push does not clear a change request or restore a superseded approval.
+    approved = head is not None and any(
+        review["state"] == "APPROVED" and review.get("commit_id") == head
+        for review in latest.values()
+    )
     requested = {
         ("requested_reviewer", user.get("id"))
         for user in pr.get("requested_reviewers") or []
@@ -1118,9 +1122,10 @@ def review_status(github, pr):
     )
     return {
         "review_unknown": data.get("data") is None or bool(data.get("truncated")),
-        "changes_requested": "CHANGES_REQUESTED" in latest.values(),
-        "review_required": bool(requested)
-        or (worker and "APPROVED" not in latest.values()),
+        "changes_requested": any(
+            review["state"] == "CHANGES_REQUESTED" for review in latest.values()
+        ),
+        "review_required": bool(requested) or (worker and not approved),
         "review_requested_at": review_request_time(github, number, requested),
     }
 
