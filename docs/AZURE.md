@@ -235,6 +235,11 @@ After a verified admission, only a unique GitHub Actions bot PR created
 during that attempt from the same repository's `factory/issue-N` branch
 to `main` can supply the fallback link. Ambiguous matches remain unresolved.
 
+Each pass rechecks previously open PRs even if they disappeared from both
+GitHub listings. A confirmed move off `main` clears the active issue links
+without recording a closure or deployment. If the PR returns to `main`, the
+collector reads its links again. A failed lookup leaves the checkpoint in place.
+
 The collector scans paged Table records under its own deadline, independently
 of the dashboard's 5,000-row limit per partition. Above that limit the HUD
 reports partial coverage rather than calculating cycles from a truncated graph.

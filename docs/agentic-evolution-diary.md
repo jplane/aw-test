@@ -7,6 +7,17 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Retire stale links when a PR leaves main
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521446513)
+identified a verified cycle that could stay hidden after a PR changed base.
+The collector now rechecks previously open PRs and clears active links on a
+confirmed move off `main`. The HUD excludes those PRs even if their head SHA
+is unchanged. [Collector](../scripts/test_collect_lineage.py) and
+[snapshot](../src/factory/dashboard/test_feature_heads.py) regressions cover
+missed updates, failed reads and a return to `main`. Live verification remains
+pending.
+
 ## 2026-12-27: Exclude dismissed change requests from approval wait
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521401587)

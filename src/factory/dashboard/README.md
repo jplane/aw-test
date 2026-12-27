@@ -68,9 +68,10 @@ one minute; automatic refresh starts off.
   component deployments. The seven-day window is by completion. No backfill:
   pre-cutover starts and non-deployable work are excluded. Reopened or
   requeued work returns to the board even if an earlier release is pending.
-  Its cycle stays open through rework. When a known PR leaves GitHub's open
-  list, its issue stays out of the median until the collector confirms the
-  outcome. An unlinked open PR hides the median until issue links are known.
+  Its cycle stays open through rework. Only PRs targeting `main` count.
+  When a known PR leaves that list, its issue stays out of the median until
+  the collector confirms a merge, closure or change of target branch.
+  An unlinked open PR targeting `main` hides the median until links are known.
 - **Deployments:** verified changed components in 24 hours. Counts exclude
   publication alone, no-ops, rollbacks, skipped and failed deployments.
   A later linked PR verified as unchanged clears its wait without changing

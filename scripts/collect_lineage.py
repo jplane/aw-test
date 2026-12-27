@@ -406,7 +406,32 @@ class Collector:
         pr = self.github.get(f"/pulls/{number}", deadline=self.deadline)["data"]
         if not pr:
             raise ValueError("Pull request evidence unavailable")
-        if pr["base"]["ref"] != "main" or pr["base"]["repo"]["full_name"] != REPO:
+        base = pr["base"]
+        if (
+            base["repo"]["full_name"] != REPO
+            or not isinstance(base["ref"], str)
+            or not base["ref"]
+        ):
+            raise ValueError("Invalid pull request base")
+        try:
+            previous = lineage_item(self.table.get_entity("pulls", str(number)))
+        except ResourceNotFoundError:
+            previous = {}
+        if base["ref"] != "main":
+            # Retargeting ends main's active link, not the PR itself. Do not
+            # invent a close time or carry the old validation age back to main.
+            if previous.get("open") or number in worker_links:
+                self.save(
+                    "pulls",
+                    number,
+                    {
+                        "pr": number,
+                        "issues": [],
+                        "open": False,
+                        "off_main": True,
+                        "validation_at": None,
+                    },
+                )
             return
         ids = closing_issues(number)
         worker = worker_links.get(number)
@@ -450,12 +475,6 @@ class Collector:
         if ids and (merged or item["open"]):
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
-            try:
-                previous = json.loads(
-                    self.table.get_entity("pulls", str(number))["payload"]
-                )
-            except ResourceNotFoundError:
-                previous = {}
             check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
             decisions = server.review_decisions(pr, reviews)
             stage, status, _ = pr_state({**pr, **decisions}, check_state)
@@ -548,14 +567,17 @@ class Collector:
         worker_links = {r["pr"]: r["issue"] for r in runs if r.get("pr")}
         pulls = set(worker_links)
         for _, pull in self.rows("pulls"):
-            if worker_links.get(pull["pr"]) in pull["issues"]:
+            # A previously open PR can leave both listings between passes.
+            if pull["open"]:
+                pulls.add(pull["pr"])
+            elif pull.get("off_main") or worker_links.get(pull["pr"]) in pull["issues"]:
                 pulls.discard(pull["pr"])
         for item in self.pages(f"/issues?state=all&since={iso(self.since)}"):
             if "pull_request" in item:
                 pulls.add(item["number"])
             else:
                 self.issue(item["number"])
-        pulls.update(p["number"] for p in self.pages("/pulls?state=open"))
+        pulls.update(p["number"] for p in self.pages("/pulls?state=open&base=main"))
         for number in sorted(pulls):
             self.pull(number, worker_links)
         releases = []

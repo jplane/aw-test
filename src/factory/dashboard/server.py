@@ -260,15 +260,21 @@ def _validated_head_sha(pull):
     return None
 
 
+def targets_main(pull):
+    base = pull.get("base") or {}
+    return (
+        base.get("ref") == "main"
+        and (base.get("repo") or {}).get("full_name") == FULL_REPO
+    )
+
+
 def factory_issue(pull):
     """Recognize the fixed same-repository branch contract, never PR text."""
     head = pull.get("head") or {}
-    base = pull.get("base") or {}
     if (
         not _validated_head_sha(pull)
         or (head.get("repo") or {}).get("full_name") != FULL_REPO
-        or (base.get("repo") or {}).get("full_name") != FULL_REPO
-        or base.get("ref") != "main"
+        or not targets_main(pull)
         or (pull.get("user") or {}).get("login") != "github-actions[bot]"
     ):
         return None
@@ -1240,6 +1246,11 @@ def snapshot(github, history=None):
     pulls = results["pulls"].get("data")
     checks = {}
     if pulls is not None:
+        pulls = [
+            pull
+            for pull in pulls
+            if (pull.get("base") or {}).get("ref") in (None, "main")
+        ]
         for pull in pulls:
             sha = _validated_head_sha(pull)
             if sha is not None:
@@ -1382,7 +1393,8 @@ def snapshot(github, history=None):
             link = history.get("pulls", {}).get(str(pull["number"]), {})
             issue_numbers = (
                 set(link.get("issues", []))
-                if _validated_head_sha(pull)
+                if targets_main(pull)
+                and _validated_head_sha(pull)
                 and link.get("head") == _validated_head_sha(pull)
                 and link.get("open")
                 else set()

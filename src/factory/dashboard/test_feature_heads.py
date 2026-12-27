@@ -44,6 +44,26 @@ _MISSING = object()
 
 
 class PullHeadSanitizationTests(unittest.TestCase):
+    def test_same_head_retargeted_away_from_main_cannot_reuse_collected_links(self):
+        pr = pull(12, {"sha": SHA})
+        pr["base"] = {"ref": "release", "repo": {"full_name": dashboard.FULL_REPO}}
+        github = FakeGitHub([pr])
+        history = {
+            "pulls": {"12": {"pr": 12, "head": SHA, "issues": [7], "open": True}}
+        }
+        github.responses["/pulls/12/reviews?per_page=100"] = []
+        result = dashboard.snapshot(github, history)
+        self.assertEqual(result["pulls"]["data"], [])
+        self.assertEqual(result["checks"], {})
+        self.assertFalse(result["flow"]["attention"])
+        self.assertFalse(result["flow"]["partial"])
+        self.assertNotIn("/pulls/12/reviews?per_page=100", github.paths)
+        pr["base"]["ref"] = "main"
+        self.assertEqual(
+            dashboard.snapshot(github, history)["pulls"]["data"][0]["issue_numbers"],
+            [7],
+        )
+
     def test_valid_sha_is_kept_and_head_object_is_not(self):
         github = FakeGitHub(
             [

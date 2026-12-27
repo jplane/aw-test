@@ -196,8 +196,24 @@ class CollectorTests(unittest.TestCase):
         service = Mock()
         service.get_table_client.side_effect = tables.__getitem__
         github = Mock()
+        head = "a" * 40
+        sources = {
+            "/actions/runs": {"workflow_runs": []},
+            "/pulls/7": {
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "head": {"ref": "topic", "sha": head},
+                "state": "open",
+                "created_at": collect.iso(old),
+            },
+            f"/commits/{head}/check-runs": {"check_runs": []},
+            "/issues/5": {
+                "created_at": collect.iso(old),
+                "closed_at": collect.iso(old + 100),
+            },
+            "/issues/5/events": [labeled(old)],
+        }
         github.get.side_effect = lambda path, **kwargs: {
-            "data": {"workflow_runs": []} if path.startswith("/actions/runs?") else [],
+            "data": sources.get(path.split("?")[0], []),
             "truncated": False,
         }
         with patch.object(collect.time, "time", return_value=old):
@@ -260,7 +276,10 @@ class CollectorTests(unittest.TestCase):
         )
         seed.save("pulls", 7, {"pr": 7, "issues": [5], "open": True})
         table.rows["control", "current"]["checked"] = now - 60
-        with patch.object(collect.time, "time", return_value=now):
+        with (
+            patch.object(collect.time, "time", return_value=now),
+            patch.object(collect, "closing_issues", return_value={5}),
+        ):
             collect.Collector(service, github).reconcile()
         history = read_lineage(table)
         self.assertEqual({m["pr"] for m in history["merges"]}, {4, 5, 6})
@@ -651,6 +670,91 @@ class CollectorTests(unittest.TestCase):
         saved = json.loads(table.get_entity("pulls", "72")["payload"])
         self.assertFalse(saved["at_gate"])
         self.assertEqual(saved["validation_at"], collector.now - 30)
+
+    def test_retargeted_pr_releases_verified_cycle_only_after_confirmed_base_change(
+        self,
+    ):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        now = collector.now
+        table.rows["control", "current"].update(
+            cutover=now - 8 * collect.DAY, checked=now - 60, partial=False
+        )
+        collector.save("issues", 71, {"first": now - 900})
+        collector.save(
+            "merges",
+            70,
+            {
+                "pr": 70,
+                "issues": [71],
+                "merged": now - 600,
+                "complete": True,
+                "parts": {"app": {"at": now - 300}},
+            },
+        )
+        collector.save(
+            "pulls", 72, {"pr": 72, "issues": [71], "head": "a" * 40, "open": True}
+        )
+        snap = {"generated_at": collect.iso(now)}
+        self.assertIsNone(project(snap, read_lineage(table))["median"])
+
+        # The PR was retargeted and closed before the incremental scan window.
+        sources = {
+            "/actions/runs": {"workflow_runs": []},
+            "/issues": [],
+            "/pulls": [],
+            "/pulls/72": None,
+        }
+        github.get.side_effect = lambda path, **kwargs: {
+            "data": sources[path.split("?")[0]],
+            "truncated": False,
+        }
+        with self.assertRaisesRegex(ValueError, "Pull request evidence unavailable"):
+            collect.Collector(service, github).reconcile()
+        self.assertTrue(json.loads(table.get_entity("pulls", "72")["payload"])["open"])
+        sources["/pulls/72"] = {
+            "state": "closed",
+            "base": {"ref": "release", "repo": {"full_name": collect.REPO}},
+        }
+        for _ in range(2):
+            collect.Collector(service, github).reconcile()
+            result = project(snap, read_lineage(table))
+            self.assertFalse(result["cycle_partial"])
+            self.assertEqual(result["median"], 600)
+            self.assertEqual(result["cycles"][0]["prs"], [70])
+
+    def test_open_pr_returning_to_main_refreshes_links_without_reusing_old_age(self):
+        service = Mock()
+        table = Table()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        pr = {
+            "state": "open",
+            "head": {"ref": "topic", "sha": "a" * 40},
+            "base": {"ref": "release", "repo": {"full_name": collect.REPO}},
+            "created_at": collect.iso(collector.now - 900),
+        }
+        github.get.return_value = {"data": pr}
+        collector.save("pulls", 72, {"pr": 72, "open": True, "issues": [71]})
+        collector.pull(72, {})
+        off_main = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertFalse(off_main["open"])
+        self.assertNotIn("closed", off_main)
+        pr["base"]["ref"] = "main"
+        with (
+            patch.object(collect, "closing_issues", return_value={73}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", return_value=[]),
+        ):
+            collector.pull(72, {})
+        restored = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertTrue(restored["open"])
+        self.assertEqual(restored["issues"], [73])
+        self.assertIsNone(restored["validation_at"])
 
     def test_recovered_admission_revisits_a_closed_pr_with_missing_link(self):
         service = Mock()
