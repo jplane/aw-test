@@ -42,7 +42,11 @@ jobs:
           github-token: ${{ github.token }}
           script: |
             const path = require("node:path");
-            const { classifyUxScope, hasCompleteFileList } = require(path.join(
+            const {
+              classifyUxScope,
+              hasCompleteFileList,
+              isEligiblePullRequest,
+            } = require(path.join(
               process.env.GITHUB_WORKSPACE,
               ".github/aw/ux_screenshot_scope.cjs",
             ));
@@ -61,9 +65,9 @@ jobs:
             const { data: pr } = await github.rest.pulls.get({
               ...context.repo, pull_number: pullNumber,
             });
-            if (pr.state !== "open" || pr.base.ref !== "main"
-              || pr.head.repo?.full_name !== repository) {
-              throw new Error("Screenshot publication requires an open same-repository PR targeting main.");
+            if (!isEligiblePullRequest(pr, repository)) {
+              core.setOutput("relevant", "false");
+              return;
             }
             const files = await github.paginate(github.rest.pulls.listFiles, {
               ...context.repo, pull_number: pullNumber, per_page: 100,

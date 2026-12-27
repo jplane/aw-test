@@ -7,6 +7,18 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Treat a merged PR as a UX publication no-op
+
+[Issue #120](https://github.com/jplane/aw-test/issues/120) reported a
+pre-agent failure in the UX screenshot publisher. Its capture run succeeded,
+but PR #119 merged while publication was starting, so the trusted validator
+rejected the now-closed PR instead of emitting the configured no-op. The
+[validator](../.github/aw/ux_artifact_validation.cjs) now returns no-op for a
+PR that is no longer eligible, and the [publisher classifier](../.github/workflows/ux-screenshot-publish.yml)
+skips closed or otherwise ineligible PRs. Publication remains limited to open,
+same-repository PRs targeting `main`; live verification on a later capture
+remains unverified.
+
 ## 2026-12-27: Keep requeued issues out of completed cycles
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521663795)

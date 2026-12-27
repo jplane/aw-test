@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { isEligiblePullRequest } = require("./ux_screenshot_scope.cjs");
 
 const repositoryNamePattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -19,11 +20,10 @@ function assertCaptureContext({ repository, captureRunId, pullRequestNumber, ass
     || !Number.isSafeInteger(captureRunId) || captureRunId <= 0
     || !Number.isSafeInteger(pullRequestNumber) || pullRequestNumber <= 0
     || !shaPattern.test(associatedHeadSha)
-    || pr?.state !== "open" || pr.base?.ref !== "main"
+    || !pr || typeof pr !== "object"
     || !shaPattern.test(pr.base?.sha)
-    || !shaPattern.test(pr.head?.sha)
-    || pr.head.repo?.full_name !== repository) {
-    throw new Error("Capture run does not match one current same-repository PR targeting main.");
+    || !shaPattern.test(pr.head?.sha)) {
+    throw new Error("Capture run does not match a valid associated PR revision.");
   }
 }
 
@@ -64,6 +64,29 @@ function readScreenshot(root, metadata) {
 
 function validateCapture({ root, repository, captureRunId, pullRequestNumber, associatedHeadSha, pr }) {
   assertCaptureContext({ repository, captureRunId, pullRequestNumber, associatedHeadSha, pr });
+
+  if (!isEligiblePullRequest(pr, repository)) {
+    const runUrl = `https://github.com/${repository}/actions/runs/${captureRunId}`;
+    return {
+      context: {
+        status: "noop",
+        reason: "pull_request_no_longer_eligible",
+        pull_request_number: pullRequestNumber,
+        head_sha: pr.head.sha,
+        attachments: [],
+      },
+      report: [
+        "# UX screenshot evidence",
+        "",
+        `- Pull request: #${pullRequestNumber}`,
+        `- PR head: \`${pr.head.sha}\``,
+        `- Capture run: [View full-size screenshots and capture logs](${runUrl})`,
+        "",
+        "No current screenshots are published because the pull request is no longer eligible for publication.",
+        "",
+      ].join("\n"),
+    };
+  }
 
   const manifest = readManifest(root);
   const actualFiles = fs.readdirSync(root).sort();
