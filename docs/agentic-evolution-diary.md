@@ -7,6 +7,27 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Separate app responsibilities and expand reviewed worker drafts
+
+The coding worker could not complete [issue #130](https://github.com/jplane/aw-test/issues/130):
+[run 52158151629](https://github.com/jplane/aw-test/actions/runs/52158151629)
+reported that presenting an already selected account required a protected app
+shell file. The app shell and project request construction now have feature
+boundaries, while sign-in, authenticated transport, and owner/tenant filtering
+remain protected responsibilities. Security regressions remain outside the
+worker allowlist, including paginated cross-owner and cross-tenant checks.
+
+The worker can propose non-security changes to `App.tsx`, `api.ts`, and
+`project_routes.py` as elevated drafts. The trusted review classifier requires
+designated-owner approval on the current head; a path gate cannot determine
+whether an allowed edit changes security behavior, so the owner must review
+that invariant. Standard-scope human review remains a working agreement, not
+an enforced branch-protection requirement. A policy-blocked agent now requests
+an issue comment and reports incomplete, subject to detection and issue recheck.
+The [scope guide](factory/worker-scope.md) records the boundaries and the
+limitations of this handoff. Live verification on separate post-merge issues,
+including the elevated approval and blocked-comment path, remains planned.
+
 ## 2026-12-27: Close only explicitly resolved worker issues
 
 Run [52134967141](https://github.com/jplane/aw-test/actions/runs/52134967141)

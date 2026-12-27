@@ -50,8 +50,9 @@
   [worker scope](docs/factory/worker-scope.md), not directory creation alone.
 - Pass narrow operations into features. Keep credentials, sign-in, token
   handling, ownership filters and security regressions protected. Models,
-  server data plumbing and new route modules can receive elevated-scope draft
-  proposals with designated-owner review; this does not authorize changes
+  server data plumbing, new route modules and non-security changes to the mixed
+  `App.tsx`, `api.ts`, and `project_routes.py` files can receive elevated-scope
+  draft proposals with designated-owner review; this does not authorize changes
   to authentication, authorization or credential handling. Never move a sensitive
   responsibility or its tests into a feature just to make a change fit.
 - Dashboard workers can propose UI, HTML, documentation and shared UI-test

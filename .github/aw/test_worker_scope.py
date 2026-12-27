@@ -34,21 +34,50 @@ class WorkerScopeTest(unittest.TestCase):
         paths = [
             "src/app/frontend/src/projects/Projects.tsx",
             "src/app/frontend/src/projects/Projects.test.tsx",
-            "src/app/frontend/src/App.test.tsx",
+            "src/app/frontend/src/App.security.test.tsx",
         ]
         self.assertEqual(
-            list(blocked_paths(LOCK, paths)), ["src/app/frontend/src/App.test.tsx"]
+            list(blocked_paths(LOCK, paths)), ["src/app/frontend/src/App.security.test.tsx"]
         )
+
+    def test_ux_scenarios_fit_the_published_boundaries(self):
+        scenarios = {
+            "form feedback #128": [
+                "src/app/frontend/src/projects/Projects.tsx",
+                "src/app/frontend/src/projects/Projects.test.tsx",
+                "src/app/frontend/src/projects/api.ts",
+            ],
+            "list discovery #129": [
+                "src/app/frontend/src/projects/Projects.tsx",
+                "src/app/backend/app/projects/__init__.py",
+                "src/app/backend/app/project_routes.py",
+            ],
+            "app shell #130": [
+                "src/app/frontend/src/shell/AppShell.tsx",
+                "src/app/frontend/src/shell/AppShell.test.tsx",
+                "src/app/frontend/src/App.tsx",
+            ],
+            "delete dialog #131": [
+                "src/app/frontend/src/projects/Projects.tsx",
+                "src/app/frontend/src/projects/Projects.test.tsx",
+            ],
+        }
+        for scenario, paths in scenarios.items():
+            with self.subTest(scenario=scenario):
+                self.assertEqual(list(blocked_paths(LOCK, paths)), [])
 
     def test_tier_one_and_two_files_are_publishable(self):
         paths = [
             "src/app/frontend/src/components/Widget.tsx",
             "src/app/frontend/src/projects/global.css",
+            "src/app/frontend/src/App.tsx",
+            "src/app/frontend/src/api.ts",
             "src/app/frontend/index.html",
             "src/app/frontend/package.json",
             "src/app/frontend/package-lock.json",
             "src/app/backend/app/main.py",
             "src/app/backend/app/project_model.py",
+            "src/app/backend/app/project_routes.py",
             "src/app/backend/app/reports/routes.py",
             "src/app/backend/tests/test_feature_reports.py",
             "src/app/backend/migrations/versions/0002_reports.py",
@@ -66,10 +95,11 @@ class WorkerScopeTest(unittest.TestCase):
 
     def test_auth_security_and_automation_stay_out(self):
         paths = [
-            "src/app/frontend/src/api.ts",
             "src/app/frontend/src/main.tsx",
-            "src/app/frontend/src/App.tsx",
             "src/app/frontend/src/App.test.tsx",
+            "src/app/frontend/src/App.security.test.tsx",
+            "src/app/frontend/src/api.security.test.ts",
+            "src/app/frontend/src/AppRoot.test.tsx",
             "src/app/frontend/public/auth-popup.html",
             "src/app/frontend/src/projects/package.json",
             "src/app/frontend/vite.config.ts",
@@ -77,7 +107,6 @@ class WorkerScopeTest(unittest.TestCase):
             "src/app/backend/app/auth.py",
             "src/app/backend/app/config.py",
             "src/app/backend/app/db.py",
-            "src/app/backend/app/project_routes.py",
             "src/app/backend/tests/test_auth.py",
             "src/app/backend/tests/test_project_access.py",
             "src/app/backend/tests/conftest.py",
@@ -117,6 +146,27 @@ class WorkerScopeTest(unittest.TestCase):
         self.assertNotIn("FACTORY_TIERED_SCOPE_ENABLED", LOCK)
         self.assertIn("vars.FACTORY_CODING_WORKER_ENABLED == 'true'", LOCK)
         self.assertEqual(LOCK.count('process.env.FACTORY_WORKER_ENABLED !== "true"'), 2)
+
+    def test_scope_handoff_uses_guarded_triggering_issue_comment(self):
+        key = "GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG:"
+        config = next(
+            line.strip().removeprefix(key).strip()
+            for line in LOCK.splitlines()
+            if line.strip().startswith(key)
+        )
+        handlers = json.loads(json.loads(config))
+        comment = handlers["add_comment"]
+        self.assertEqual(comment["target"], "triggering")
+        self.assertEqual(comment["max"], 1)
+        self.assertTrue(comment["hide_older_comments"])
+        self.assertIn("report_incomplete", handlers)
+        recheck = LOCK.split("\n  recheck_issue:\n", 1)[1].split(
+            "\n  safe_outputs:\n", 1
+        )[0]
+        self.assertIn("needs.detection.outputs.detection_success == 'true'", recheck)
+        safe_outputs = LOCK.split("\n  safe_outputs:\n", 1)[1]
+        self.assertIn("needs.recheck_issue.outputs.issue_ready == 'true'", safe_outputs)
+        self.assertIn("needs.recheck_issue.outputs.run_attempt == github.run_attempt", safe_outputs)
 
     def test_eligibility_requires_open_issue_and_current_ready_label(self):
         steps = LOCK.split("      - name: Check issue eligibility\n")[1:]

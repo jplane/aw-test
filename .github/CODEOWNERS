@@ -9,7 +9,9 @@
 /src/app/backend/tests/test_database_identity.py @jplane
 /src/app/frontend/src/main.tsx    @jplane
 /src/app/frontend/src/App.tsx     @jplane
-/src/app/frontend/src/App.test.tsx @jplane
+/src/app/frontend/src/App.security.test.tsx @jplane
+/src/app/frontend/src/api.security.test.ts @jplane
+/src/app/frontend/src/AppRoot.test.tsx @jplane
 /src/app/frontend/src/api.ts      @jplane
 /src/app/frontend/public/auth-popup.html @jplane
 /src/app/frontend/public/runtime-config.js @jplane

@@ -5,6 +5,7 @@ const { execFileSync } = require("node:child_process");
 const sensitive = [
   /^(?:src\/factory\/dashboard|factory-dashboard)\/(?:server\.py|index\.html|ui_test_helpers\.cjs)$/,
   /^(?:src\/app\/)?frontend\/index\.html$/,
+  /^(?:src\/app\/)?frontend\/src\/(?:App\.tsx|api\.ts)$/,
   /^(?:src\/app\/)?backend\/app\/(?!projects\/__init__\.py$)/,
   /^(?:src\/app\/)?backend\/migrations\//,
   /^(?:src\/app\/)?(?:frontend\/package(?:-lock)?\.json|backend\/(?:pyproject\.toml|uv\.lock))$/,

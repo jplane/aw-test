@@ -10,8 +10,10 @@ from .project_model import Project
 from .projects import (
     ProjectInput,
     ProjectLimit,
+    ProjectListOptions,
     ProjectOffset,
     ProjectOutput,
+    project_list_filters,
     project_order,
 )
 
@@ -42,7 +44,13 @@ def list_projects(
     limit: ProjectLimit = 25,
     offset: ProjectOffset = 0,
 ) -> list[Project]:
-    query = for_owner(owner).order_by(*project_order())
+    options = ProjectListOptions(limit=limit, offset=offset)
+    query = (
+        select(Project)
+        .where(*project_list_filters(options))
+        .order_by(*project_order(options))
+        .where(*owner_filters(owner))
+    )
     return list(session.scalars(query.offset(offset).limit(limit)))
 
 

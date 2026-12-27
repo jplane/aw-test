@@ -407,6 +407,14 @@ node --test .github/aw/test_factory_review.cjs
 node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
 ```
 
+The coding worker can propose non-security changes to selected mixed app files
+as elevated drafts; the [worker scope guide](factory/worker-scope.md) describes
+the current-head owner review and protected responsibilities. If policy blocks
+a task, the worker reports an incomplete run and requests an issue comment with
+the blocked path and maintainer handoff. Comments depend on successful threat
+detection and the unchanged-issue recheck; an early failure may only have a run
+diagnostic.
+
 Dashboard CI covers native Azure query schemas, safe projection, timeouts,
 partial failures, preview isolation and request security without cloud
 credentials. Backend CI retains telemetry sanitization and unavailable-exporter

@@ -27,6 +27,7 @@ test("standard feature changes are standard scope; mixed and renamed elevated ch
     { filename: "src/factory/dashboard/README.md" }]), "standard");
   assert.equal(classifyWorkerScope([{ filename: "src/app/backend/app/projects/__init__.py" }]), "standard");
   for (const filename of ["src/factory/dashboard/server.py", "src/app/backend/app/main.py",
+    "src/app/frontend/src/App.tsx", "src/app/frontend/src/api.ts", "src/app/backend/app/project_routes.py",
     "src/app/backend/app/reports/routes.py", "src/app/backend/app/project_model.py",
     "src/app/backend/app/projects/routes.py", "src/app/backend/app/projects/models.py",
     "src/app/backend/app/projects/validation.py", "src/app/backend/app/projects/nested/routes.py",
@@ -39,11 +40,27 @@ test("standard feature changes are standard scope; mixed and renamed elevated ch
 test("legacy paths retain the same worker scope classification after relocation", () => {
   assert.equal(classifyWorkerScope([{ filename: "backend/app/projects/__init__.py" }]), "standard");
   for (const filename of ["factory-dashboard/server.py", "factory-dashboard/index.html",
+    "frontend/src/App.tsx", "frontend/src/api.ts", "backend/app/project_routes.py",
     "factory-dashboard/ui_test_helpers.cjs", "frontend/index.html", "backend/app/main.py",
     "backend/app/projects/routes.py", "backend/migrations/versions/0002.py",
     "frontend/package.json", "frontend/package-lock.json", "backend/pyproject.toml", "backend/uv.lock"]) {
     assert.equal(classifyWorkerScope([{ filename }]), "elevated");
     assert.equal(classifyWorkerScope([{ filename: "docs/old.md", previous_filename: filename }]), "elevated");
+  }
+});
+
+test("UX scenario fixtures distinguish standard features from mixed integration edits", () => {
+  for (const files of [
+    ["src/app/frontend/src/projects/Projects.tsx", "src/app/frontend/src/projects/api.ts"],
+    ["src/app/frontend/src/projects/Projects.tsx", "src/app/frontend/src/projects/Projects.test.tsx"],
+  ]) {
+    assert.equal(classifyWorkerScope(files.map(filename => ({ filename }))), "standard");
+  }
+  for (const files of [
+    ["src/app/frontend/src/projects/Projects.tsx", "src/app/backend/app/project_routes.py"],
+    ["src/app/frontend/src/shell/AppShell.tsx", "src/app/frontend/src/App.tsx"],
+  ]) {
+    assert.equal(classifyWorkerScope(files.map(filename => ({ filename }))), "elevated");
   }
 });
 

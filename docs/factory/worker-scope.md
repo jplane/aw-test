@@ -10,7 +10,7 @@ protected responsibilities.
 | Scope | Examples | Required review and checks |
 | --- | --- | --- |
 | Standard worker scope | Frontend feature/components and styles, backend feature logic, dashboard presentation, documentation, non-security tests | Normal required CI and independent human review |
-| Elevated worker scope | Dashboard server/data acquisition, HTML shell and shared UI fixture, backend composition/new route modules/models, migration versions, dependency manifests and lockfiles | Standard requirements plus designated-owner approval on the current PR head and risk-specific regressions |
+| Elevated worker scope | Non-security changes to frontend `App.tsx` and `api.ts` and backend `project_routes.py`; dashboard server/data acquisition, HTML shell and shared UI fixture, backend composition/new route modules/models, migration versions, dependency manifests and lockfiles | Standard requirements plus designated-owner approval on the current PR head and risk-specific regressions |
 | Maintainer-only scope | Workflows, ownership, worker policy, agent instructions, authentication/authorization, token transport, owner/tenant isolation, credential handling, security regressions, validation gates | Maintainer work; no worker publication |
 
 Independent human review remains a working agreement, but the solo-maintainer
@@ -62,14 +62,19 @@ remain subject to the same checks.
 ## Boundaries
 
 - Frontend: feature directories under `src/`, styles, HTML shell, and
-  package manifest/lockfile. Existing `App.tsx`, `App.test.tsx`, `main.tsx`,
-  `api.ts`, auth popup, test setup and lint/build/coverage configuration remain
-  protected. New directories do not authorize authentication code.
+  package manifest/lockfile. `App.tsx` and `api.ts` are elevated for
+  non-security changes, not for changing authentication, token transport, or
+  credentials. The app shell receives account display data and callbacks;
+  project request construction uses an injected operation, not a token.
+  `App.security.test.tsx`, `api.security.test.ts`, `AppRoot.test.tsx`,
+  `main.tsx`, auth popup, test setup and lint/build/coverage configuration
+  remain protected. New directories do not authorize authentication code.
 - Backend: feature modules, `main.py` composition, `project_model.py`,
   project tests and new `test_feature_*.py` modules, migration versions,
-  manifest/lockfile. Existing auth/config/database dependencies, ownership
-  routes, shared root fixtures, auth/access regressions and migration setup
-  remain protected. Changes to `main.py` or models must not change token
+  manifest/lockfile. `project_routes.py` is elevated for non-security changes;
+  owner and tenant filters remain protected responsibilities. Existing
+  auth/config/database dependencies, shared root fixtures, auth/access
+  regressions and migration setup remain protected. Changes to `main.py` or models must not change token
   validation, CORS security, authorization or owner/tenant isolation.
   Only the existing `src/app/backend/app/projects/__init__.py` routine-logic module
   is standard scope; all other backend application modules, including new
@@ -114,6 +119,13 @@ checks, or change credential handling through an allowed file. A file policy
 cannot mechanically detect every indirect security effect; owner review is
 essential. Report genuinely protected requirements with a concrete handoff,
 not a partial PR claiming completion.
+
+For a policy-blocked task, the worker requests a comment on the triggering
+issue explaining the blocked path or responsibility and a maintainer next step,
+and reports the task incomplete in the run. Comment publication still requires
+successful threat detection and the unchanged-issue recheck. An agent startup
+failure or rejected output cannot guarantee an issue comment; inspect the run
+summary and logs in that case. No pre-dispatch prediction is performed.
 
 ## Activation and enforcement
 
