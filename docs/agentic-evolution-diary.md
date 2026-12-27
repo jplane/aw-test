@@ -7,6 +7,23 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Close only explicitly resolved worker issues
+
+Run [52134967141](https://github.com/jplane/aw-test/actions/runs/52134967141)
+correctly reported incomplete work on [issue #68](https://github.com/jplane/aw-test/issues/68)
+because the requested change touched protected worker policy and tests; no PR
+was created. The worker's generic `Refs` body text could not close completed
+issues, while enabling automatic closure would also close issues left open by
+partial or research-only work. Keep `auto-close-issue: false` and require a
+dedicated relationship section: `Closes #N` only for issues fully resolved by
+the PR, `Related to #N` for unresolved related issues, and no relationship for
+incidental mentions. Closing references stay out of narrative text because
+even a negated closing phrase can close an issue; [PR #77](https://github.com/jplane/aw-test/pull/77)
+demonstrated that failure mode. Focused prompt-contract regressions cover
+resolved, partial/research, incidental, and multiple-issue cases. GitHub's
+actual closure behavior remains unverified until a PR with a closing reference
+is merged into the default branch.
+
 ## 2026-12-27: Treat a merged PR as a UX publication no-op
 
 [Issue #120](https://github.com/jplane/aw-test/issues/120) reported a
