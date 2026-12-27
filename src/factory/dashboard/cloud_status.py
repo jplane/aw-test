@@ -44,18 +44,46 @@ def receipt(row, component):
     }
 
 
-def read_lineage(table, *, collecting=False):
+def lineage_item(row):
+    if row["schema"] != 1 or row["repo"] != "jplane/aw-test":
+        raise ValueError("Unexpected lifecycle record")
+    item = json.loads(row["payload"])
+    if not isinstance(item, dict):
+        raise ValueError("Invalid projection")
+    return item
+
+
+def lineage_rows(table, partition, deadline, *, before=None):
+    """Iterate validated records one Table page at a time."""
+    query = "PartitionKey eq @part"
+    parameters = {"part": partition}
+    if before is not None:
+        query += " and ingested lt @before"
+        parameters["before"] = before
+    rows = table.query_entities(
+        query_filter=query,
+        parameters=parameters,
+        results_per_page=250,
+    )
+    for row in rows:
+        if time.monotonic() > deadline:
+            raise TimeoutError("Lineage read budget exhausted")
+        yield row, lineage_item(row)
+
+
+def read_lineage(table):
     """Bound the read and never return a half-loaded merge graph as a cycle."""
     try:
         state = table.get_entity("control", "current")
     except ResourceNotFoundError:
         return {}
-    if not collecting and state.get("writing"):
-        return {
-            "partial": True,
-            "cutover": state["cutover"],
-            "checked": state["checked"],
-        }
+    partial = {
+        "partial": True,
+        "cutover": state["cutover"],
+        "checked": state["checked"],
+    }
+    if state.get("writing"):
+        return partial
     result = {
         "cutover": state["cutover"],
         "checked": state["checked"],
@@ -67,36 +95,18 @@ def read_lineage(table, *, collecting=False):
     }
     deadline = time.monotonic() + 8
     for partition in ("issues", "pulls", "merges", "runs"):
-        rows = table.query_entities(
-            query_filter="PartitionKey eq @part",
-            parameters={"part": partition},
-            results_per_page=250,
-        )
-        for index, row in enumerate(rows):
-            if (
-                index >= 5000
-                or time.monotonic() > deadline
-                or row["schema"] != 1
-                or row["repo"] != "jplane/aw-test"
-            ):
-                raise ValueError("Incomplete lifecycle read")
-            item = json.loads(row["payload"])
-            if not isinstance(item, dict):
-                raise ValueError("Invalid projection")
+        for index, (row, item) in enumerate(lineage_rows(table, partition, deadline)):
+            if index >= 5000:
+                return partial
             if partition in ("issues", "pulls"):
                 result[partition][row["RowKey"]] = item
             else:
                 result[partition].append(item)
     if (
-        not collecting
-        and state.metadata["etag"]
+        state.metadata["etag"]
         != table.get_entity("control", "current").metadata["etag"]
     ):
-        return {
-            "partial": True,
-            "cutover": state["cutover"],
-            "checked": state["checked"],
-        }
+        return partial
     return result
 
 

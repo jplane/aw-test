@@ -17,7 +17,7 @@ from azure.identity import AzureCliCredential
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/factory/dashboard"))
 import server
 from build_release import COMMON_INPUTS, INPUTS
-from cloud_status import COMPONENTS, read_lineage, receipt
+from cloud_status import COMPONENTS, lineage_item, lineage_rows, receipt
 from lineage import (
     ACTIVE,
     DAY,
@@ -61,6 +61,7 @@ def components(files):
 
 
 def confirm(merge, releases, compare):
+    changed = False
     for release in sorted(releases, key=lambda r: r["at"]):
         component = release["component"]
         if component not in merge["parts"] or release["at"] < merge["merged"]:
@@ -73,6 +74,8 @@ def confirm(merge, releases, compare):
             or compare(merge["sha"], release["sha"]) == "ahead"
         ):
             merge["parts"][component] = release
+            changed = True
+    return changed
 
 
 def issue_times(events, created, cutover):
@@ -149,6 +152,9 @@ class Collector:
         self.start = state["cutover"]
         self.since = max(self.start, state["checked"] - 3600)
         self.state = state
+
+    def rows(self, partition, *, before=None):
+        return lineage_rows(self.table, partition, self.deadline, before=before)
 
     def save(self, part, key, item):
         payload = json.dumps(
@@ -287,11 +293,19 @@ class Collector:
         return run
 
     def runs(self, stored):
-        records = {(r["id"], r["attempt"]): r for r in stored}
-        unfinished = {key for key, r in records.items() if r["state"] in ACTIVE}
         # Keep looking for late artifacts during the reporting window, but
         # never move the recovery boundary forward past an older checkpoint.
         since = max(self.start, min(self.since, self.now - DAY))
+        records = {}
+        outside_window = set()
+        for run in stored:
+            key = run["id"], run["attempt"]
+            if run["at"] < since and run["state"] not in ACTIVE and not run.get("pr"):
+                # Retain the replay boundary, not the entire old usage payload.
+                outside_window.add(key)
+            else:
+                records[key] = run
+        unfinished = {key for key, r in records.items() if r["state"] in ACTIVE}
 
         def observe(run, *, latest):
             key = (run["id"], run["run_attempt"])
@@ -327,6 +341,8 @@ class Collector:
                 number = run["id"]
                 for attempt in range(run["run_attempt"] - 1, 0, -1):
                     # A failed pass may have saved newer attempts before a gap.
+                    if (number, attempt) in outside_window:
+                        break
                     stored_attempt = records.get((number, attempt))
                     if stored_attempt is not None:
                         if stored_attempt["at"] < since:
@@ -458,6 +474,14 @@ class Collector:
                     {"issue": number, "at": at, "kind": event["event"]},
                 )
         info = issue_times(events, timestamp(item["created_at"]), self.start)
+        try:
+            anchor = lineage_item(self.table.get_entity("anchors", str(number)))
+        except ResourceNotFoundError:
+            pass
+        else:
+            if not info["first"] or anchor["first"] < info["first"]:
+                info["first"] = anchor["first"]
+                info["event"] = anchor.get("event")
         info["closed"] = timestamp(item.get("closed_at"))
         self.save("issues", number, info)
         self.seen.add(number)
@@ -472,10 +496,11 @@ class Collector:
             match_condition=MatchConditions.IfNotModified,
         )
         self.state = self.table.get_entity("control", "current")
-        history = read_lineage(self.table, collecting=True)
-        runs = self.runs(history["runs"])
+        runs = self.runs(run for _, run in self.rows("runs"))
         worker_links = {r["pr"]: r["issue"] for r in runs if r.get("pr")}
-        pulls = {pr for pr in worker_links if str(pr) not in history["pulls"]}
+        pulls = set(worker_links)
+        for _, pull in self.rows("pulls"):
+            pulls.discard(pull["pr"])
         for item in self.pages(f"/issues?state=all&since={iso(self.since)}"):
             if "pull_request" in item:
                 pulls.add(item["number"])
@@ -512,11 +537,10 @@ class Collector:
                 raise ValueError("Missing release comparison")
             return result["data"]["status"]
 
-        history = read_lineage(self.table, collecting=True)
-        for merge in history["merges"]:
-            confirm(merge, releases, compare)
-            self.save("merges", merge["pr"], merge)
-        self.prune(history)
+        for _, merge in self.rows("merges"):
+            if confirm(merge, releases, compare):
+                self.save("merges", merge["pr"], merge)
+        self.prune()
         self.state.update(
             checked=self.now,
             writing=False,
@@ -529,50 +553,56 @@ class Collector:
             match_condition=MatchConditions.IfNotModified,
         )
 
-    def prune(self, history):
+    def prune(self):
         before = self.now - 30 * DAY
         # A closed issue can still have another PR, worker or component in flight.
         # Only release its dependencies once the entire issue has aged out.
         resolved = {
-            int(number)
-            for number, issue in history["issues"].items()
+            int(row["RowKey"])
+            for row, issue in self.rows("issues")
             if issue.get("closed") and issue["closed"] < before
         }
-        for run in history["runs"]:
+        for _, run in self.rows("runs"):
             if run["state"] in ACTIVE:
                 resolved.discard(run.get("issue"))
-        for pull in history["pulls"].values():
+        for _, pull in self.rows("pulls"):
             if pull["open"]:
                 resolved.difference_update(pull["issues"])
-        for merge in history["merges"]:
+        for _, merge in self.rows("merges"):
             if not merge["complete"] or any(
                 not part or part["at"] >= before for part in merge["parts"].values()
             ):
                 resolved.difference_update(merge["issues"])
 
-        for part in ("runs", "audit", "pulls", "merges"):
+        # An issue remains hot until every dependent row has actually gone,
+        # including rows deferred by this pass's deletion limit.
+        unreferenced = resolved.copy()
+        for part in ("runs", "pulls", "merges", "issues", "audit"):
             deleted = 0
-            for row in self.table.query_entities(
-                query_filter="PartitionKey eq @part and ingested lt @before",
-                parameters={"part": part, "before": before},
-                results_per_page=50,
-            ):
-                item = json.loads(row["payload"])
-                if part == "runs" and (
-                    item["state"] in ACTIVE
-                    or (item.get("issue") and item["issue"] not in resolved)
-                ):
+            cutoff = before if part in ("issues", "audit") else None
+            for row, item in self.rows(part, before=cutoff):
+                linked = item.get("issues", [])
+                if part == "runs" and item.get("issue"):
+                    linked = [item["issue"]]
+                eligible = row["ingested"] < before and deleted < 100
+                if part == "runs":
+                    eligible &= item["state"] not in ACTIVE
+                elif part == "pulls":
+                    eligible &= not item["open"]
+                elif part == "merges":
+                    eligible &= item["complete"] and all(item["parts"].values())
+                elif part == "issues":
+                    eligible &= int(row["RowKey"]) in unreferenced
+                if not eligible or not resolved.issuperset(linked):
+                    unreferenced.difference_update(linked)
                     continue
-                if part in ("pulls", "merges") and not resolved.issuperset(
-                    item["issues"]
-                ):
-                    continue
-                if part == "pulls" and item["open"]:
-                    continue
-                if part == "merges" and (
-                    not item["complete"] or not all(item["parts"].values())
-                ):
-                    continue
+                if part == "issues" and item.get("first"):
+                    # Persist before deleting: a failed deletion can be replayed.
+                    self.save(
+                        "anchors",
+                        row["RowKey"],
+                        {"first": item["first"], "event": item.get("event")},
+                    )
                 self.table.delete_entity(
                     part,
                     row["RowKey"],
@@ -580,7 +610,7 @@ class Collector:
                     match_condition=MatchConditions.IfNotModified,
                 )
                 deleted += 1
-                if deleted == 100:
+                if deleted == 100 and part in ("issues", "audit"):
                     break
 
 

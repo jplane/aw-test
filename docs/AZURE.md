@@ -223,12 +223,23 @@ the checkpoint unchanged. Replay skips saved attempts but continues looking
 for missing earlier attempts within the recovery window. The merge commit
 must be the deployed source or its ancestor.
 
-Cleanup retains readiness anchors and prunes up to
-100 old records per partition per pass. Issue-linked runs, closed PRs and
+The collector scans paged Table records under its own deadline, independently
+of the dashboard's 5,000-row limit per partition. Above that limit the HUD
+reports partial coverage rather than calculating cycles from a truncated graph.
+Check the `control/current` checkpoint and let subsequent passes drain old
+records. If the active working set alone exceeds the limit, retain the
+evidence and review capacity rather than deleting active work.
+
+Cleanup prunes up to 100 old records per partition per pass.
+Issue-linked runs, closed PRs and
 delivered merges are eligible only after **every** linked issue has been
 closed for 30 days, with no active worker, open PR, incomplete rollout or
-delivery in that window. Unknown issue state preserves the evidence. Audit
-records and unlinked terminal runs age out after 30 days. Component history is pruned separately
+delivery in that window. Unknown issue state preserves the evidence. Once no
+dependent rows remain, the collector saves the first-ready timestamp and event
+ID, when known, in `factorylineage`'s `anchors` partition before removing the
+old issue row. Reopened issues recover their anchor by issue number. The HUD
+does not scan this partition. Audit records and unlinked terminal runs age
+out after 30 days. Component history is pruned separately
 after seven days. A failed pass retains its checkpoint: fix access or input
 errors and rerun. A gap beyond available deployment history requires operator
 review. Do not convert missing evidence into a completion.

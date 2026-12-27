@@ -7,6 +7,17 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Keep lineage maintenance independent of HUD limits
+
+[Review of #117](https://github.com/jplane/aw-test/pull/117#discussion_r5064231669)
+identified a recovery loop: the dashboard read limit stopped the collector
+before it could prune records or clear the writing flag. The collector now
+pages through evidence under its own deadline and archives first-ready
+anchors before retiring resolved issue rows. The HUD keeps its read limit
+and suppresses incomplete cycles. [Local regressions](../scripts/test_collect_lineage.py)
+exercise oversized partitions, interrupted cleanup and reopening. Live
+Table behavior remains pending the [approved cutover](AZURE.md#factory-lineage-cutover).
+
 ## 2026-12-26: Recover attempt gaps and preserve review decisions
 
 [Interrupted collection](https://github.com/jplane/aw-test/pull/117#discussion_r5064188052)

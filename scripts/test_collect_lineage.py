@@ -5,6 +5,7 @@ from urllib.parse import parse_qs
 
 import collect_lineage as collect
 from azure.core.exceptions import ResourceNotFoundError
+from cloud_status import read_lineage
 from lineage import project
 
 
@@ -60,6 +61,125 @@ def runs_in_range(path, runs):
 
 
 class CollectorTests(unittest.TestCase):
+    def test_oversized_partitions_recover_without_losing_active_evidence(self):
+        now = 1735689600
+        old = now - 45 * collect.DAY
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        github.get.side_effect = lambda path, **kwargs: {
+            "data": {"workflow_runs": []} if path.startswith("/actions/runs?") else [],
+            "truncated": False,
+        }
+        with patch.object(collect.time, "time", return_value=old):
+            seed = collect.Collector(service, github)
+        for n in range(1, 5102):
+            seed.save(
+                "issues",
+                n,
+                {"first": old, "event": n, "closed": old + 20 if n != 1 else None},
+            )
+            seed.save(
+                "runs",
+                f"{n}:1",
+                {
+                    "id": n,
+                    "attempt": 1,
+                    "at": old,
+                    "state": "blocked" if n == 1 else "success",
+                    "issue": n,
+                },
+            )
+            seed.save(
+                "pulls", n, {"pr": n, "open": False, "issues": [n], "closed": old + 10}
+            )
+            seed.save(
+                "merges",
+                n,
+                {
+                    "pr": n,
+                    "issues": [n, 3] if n == 5101 else [n],
+                    "complete": True,
+                    "merged": old + 10,
+                    "parts": {"app": None if n in (1, 5101) else {"at": old + 15}},
+                },
+            )
+        table.rows["control", "current"].update(checked=now - 60, writing=True)
+        with patch.object(collect.time, "time", return_value=now):
+            collect.Collector(service, github).reconcile()
+            state = table.get_entity("control", "current")
+            self.assertFalse(state["writing"])
+            self.assertEqual(state["checked"], now)
+            self.assertEqual(sum(p == "runs" for p, k in table.rows), 5001)
+            partial = read_lineage(table)
+            self.assertTrue(partial["partial"])
+            self.assertNotIn("merges", partial)
+            collect.Collector(service, github).reconcile()
+        history = read_lineage(table)
+        self.assertFalse(history["partial"])
+        self.assertEqual(history["issues"]["1"]["first"], old)
+        self.assertIn("1", history["pulls"])
+        self.assertTrue(
+            any(r["issue"] == 1 and r["state"] == "blocked" for r in history["runs"])
+        )
+        self.assertTrue(
+            any(m["pr"] == 1 and m["parts"]["app"] is None for m in history["merges"])
+        )
+        self.assertNotIn("2", history["issues"])
+        # A pending dependency past the HUD cap protects an earlier row.
+        self.assertIn("3", history["issues"])
+        self.assertTrue(any(m["pr"] == 3 for m in history["merges"]))
+
+        # Reopening an archived issue must not restart its first-ready clock.
+        def reopened(path, **kwargs):
+            responses = {
+                "/actions/runs": {"workflow_runs": []},
+                "/pulls": [],
+                "/issues": [{"number": 2}],
+                "/issues/2": {"created_at": collect.iso(old)},
+                "/issues/2/events": [
+                    {
+                        "event": "reopened",
+                        "created_at": collect.iso(now - 1),
+                        "id": 9999,
+                    },
+                    labeled(now),
+                ],
+            }
+            return {"data": responses[path.split("?")[0]], "truncated": False}
+
+        github.get.side_effect = reopened
+        with patch.object(collect.time, "time", return_value=now):
+            collect.Collector(service, github).reconcile()
+        restored = read_lineage(table)["issues"]["2"]
+        self.assertEqual(
+            (restored["first"], restored["event"], restored["ready"]), (old, 2, now)
+        )
+
+    def test_compaction_persists_first_ready_before_removing_the_live_row(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        old = 1735689600
+        with patch.object(collect.time, "time", return_value=old):
+            collect.Collector(service, Mock()).save(
+                "issues", 8, {"first": old, "event": 15, "closed": old + 60}
+            )
+        with patch.object(collect.time, "time", return_value=old + 45 * collect.DAY):
+            collector = collect.Collector(service, Mock())
+        with patch.object(
+            table, "delete_entity", side_effect=RuntimeError("interrupted")
+        ):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                collector.prune()
+        self.assertIn(("issues", "8"), table.rows)
+        anchor = table.get_entity("anchors", "8")
+        self.assertEqual(json.loads(anchor["payload"]), {"first": old, "event": 15})
+        collector.prune()
+        self.assertNotIn(("issues", "8"), table.rows)
+        self.assertEqual(table.get_entity("anchors", "8"), anchor)
+
     def test_retention_preserves_unresolved_issue_evidence_only(self):
         now = 1735689600
         old = now - 45 * collect.DAY
@@ -142,7 +262,7 @@ class CollectorTests(unittest.TestCase):
         table.rows["control", "current"]["checked"] = now - 60
         with patch.object(collect.time, "time", return_value=now):
             collect.Collector(service, github).reconcile()
-        history = collect.read_lineage(table)
+        history = read_lineage(table)
         self.assertEqual({m["pr"] for m in history["merges"]}, {4, 5, 6})
         self.assertEqual(set(history["pulls"]), {"1", "2", "7"})
         self.assertEqual({r["id"] for r in history["runs"]}, {1, 2})
@@ -237,7 +357,7 @@ class CollectorTests(unittest.TestCase):
             collect.server, "gh_aw_usage", return_value={"runs": []}
         ) as usage:
             collector.reconcile()
-        rows = collect.read_lineage(table)["runs"]
+        rows = read_lineage(table)["runs"]
         self.assertEqual(
             {(r["id"], r["attempt"]) for r in rows},
             {(1, 1), (1, 2), (2, 1), (2, 2), (2, 3), (3, 1), (4, 1)},
@@ -305,9 +425,7 @@ class CollectorTests(unittest.TestCase):
             )
             collect.Collector(service, github).reconcile()
         self.assertEqual(fetched, [2, 1, 1])
-        self.assertEqual(
-            {r["attempt"] for r in collect.read_lineage(table)["runs"]}, {1, 2, 3}
-        )
+        self.assertEqual({r["attempt"] for r in read_lineage(table)["runs"]}, {1, 2, 3})
         self.assertEqual(table.get_entity("control", "current")["checked"], now)
 
     def test_failed_attempt_refresh_does_not_advance_checkpoint(self):
@@ -330,7 +448,7 @@ class CollectorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "retain checkpoint"):
             collector.reconcile()
         self.assertEqual(table.get_entity("control", "current")["checked"], 0)
-        self.assertTrue(collect.read_lineage(table)["partial"])
+        self.assertTrue(read_lineage(table)["partial"])
 
     def test_retry_after_cutover_never_imports_the_original_run_or_its_usage(self):
         table = Table()
@@ -377,7 +495,7 @@ class CollectorTests(unittest.TestCase):
         github.get.return_value = {"data": None}
         with self.assertRaisesRegex(ValueError, "retain checkpoint"):
             collect.Collector(service, github).reconcile()
-        result = collect.read_lineage(table)
+        result = read_lineage(table)
         self.assertTrue(result["partial"])
         self.assertNotIn("merges", result)
         self.assertEqual(result["checked"], 0)
@@ -539,7 +657,7 @@ class CollectorTests(unittest.TestCase):
         ):
             for _ in range(2):
                 collect.Collector(service, github).reconcile()
-        history = collect.read_lineage(table)
+        history = read_lineage(table)
         result = project({"generated_at": collect.iso(now)}, history)
         self.assertEqual(result["median"], 290)
         self.assertEqual(len(result["cycles"]), 1)
