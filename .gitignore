@@ -13,3 +13,4 @@ coverage/
 /src/factory/dashboard/start.local.sh
 /factory-dashboard/start.local.sh
 /.factory-relay/
+/.github/aw/logs/
