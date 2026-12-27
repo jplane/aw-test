@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Preserve blockers during partial reads
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521333650)
+prompted tests where incomplete check results hid a known failure or a
+reviewer's change request. Both remain visible without advancing the PR.
+Explicit owner requests now affect the wait clock, and a prior review round
+cannot supply a new request's age. [Projection](../src/factory/dashboard/test_lineage.py)
+and [Focus](../src/factory/dashboard/test_ui.cjs) regressions cover these
+cases. The review gate is unchanged; live acceptance remains pending.
+
 ## 2026-12-27: Reconcile human decisions and newer worker attempts
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521271644)

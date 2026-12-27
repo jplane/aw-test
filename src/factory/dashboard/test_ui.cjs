@@ -37,6 +37,17 @@ test("direct issue bookmark, check names and GitHub job links are head scoped an
   assert.equal(ui.elements["issue-flows"].querySelectorAll("em").length, 4);
 });
 
+test("Focus keeps review and CI blockers visible together when checks are partial", async () => {
+  const data = fixture();
+  data.pulls.data.find((pr) => pr.number === 445).changes_requested = true;
+  data.checks["445"].error = "Interrupted read";
+  data.flow.attention[0].reason = "Changes requested";
+  data.flow.attention_partial = true;
+  const ui = await setup(data, { hash: "#view=focus&issue=433" });
+  assert.match(ui.control("attention-433-445").textContent, /CI failed.*Changes requested/);
+  assert.match(text(ui), /PR 445.*Changes requested.*backend.*failure.*Partial/);
+});
+
 test("age excludes untracked work from time buckets but keeps it accessible", async () => {
   const data = fixture();
   data.flow.items[0].since = null;

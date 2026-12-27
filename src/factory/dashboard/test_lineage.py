@@ -171,6 +171,55 @@ class FlowTests(unittest.TestCase):
                     self.assertEqual(item["stage"], "approve")
                     self.assertEqual(item["since"], expected)
 
+    def test_owner_gate_respects_a_later_explicit_request_or_unknown_request_time(self):
+        snap = fixture()
+        snap["checks"]["9"] = evidence()
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "draft": False,
+            "review_required": True,
+        }
+        snap["pulls"]["data"] = [pr]
+        for requested, expected in (
+            (NOW - 10, NOW - 10),
+            (NOW - 90, NOW - 60),
+            (None, None),
+        ):
+            with self.subTest(requested=requested):
+                pr["review_requested_at"] = requested
+                item = project(snap, {"cutover": NOW - DAY})["items"][0]
+                self.assertEqual(item["status"], "Owner review")
+                self.assertEqual(item["since"], expected)
+
+    def test_a_pending_reviewer_cannot_inherit_a_previous_rounds_request_time(self):
+        github = Mock()
+        user = {"id": 3, "type": "User"}
+        pr = {
+            "number": 9,
+            "head": {"sha": "a" * 40, "ref": "topic"},
+            "requested_reviewers": [user],
+        }
+        review = {
+            "user": user,
+            "state": "APPROVED",
+            "commit_id": "a" * 40,
+            "submitted_at": "2024-12-31T23:59:30Z",
+        }
+        events = [
+            {
+                "event": "review_requested",
+                "requested_reviewer": user,
+                "created_at": "2024-12-31T23:58:00Z",
+            }
+        ]
+        github.get.side_effect = lambda path: {
+            "data": events if path.startswith("/issues/") else [review]
+        }
+        self.assertIsNone(review_status(github, pr)["review_requested_at"])
+        events.append({**events[0], "created_at": "2024-12-31T23:59:50Z"})
+        self.assertEqual(review_status(github, pr)["review_requested_at"], NOW - 10)
+
     def test_implicit_worker_review_wait_starts_at_checks_without_a_request_event(self):
         snap = fixture()
         pr = {
@@ -413,6 +462,47 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(
             lane("validate", 300)["attention"][0]["action"], "Changes requested"
         )
+
+    def test_partial_checks_preserve_observed_blockers_without_clearing_work(self):
+        snap = fixture()
+        pr = {"number": 9, "issue_numbers": [7], "draft": False}
+        snap["pulls"]["data"] = [pr]
+        failed = {
+            "name": "frontend",
+            "id": 42,
+            "status": "completed",
+            "conclusion": "failure",
+        }
+        for source, changes, action in (
+            ({"data": {"check_runs": [failed]}, "truncated": True}, False, "CI failed"),
+            ({"data": {"check_runs": [failed]}, "truncated": True}, True, "CI failed"),
+            (
+                {"data": {"check_runs": [failed]}, "error": "incomplete"},
+                False,
+                "CI failed",
+            ),
+            ({"data": None, "error": "unavailable"}, True, "Changes requested"),
+            ({"data": {"check_runs": []}}, True, "Changes requested"),
+            ({**evidence(), "truncated": True}, True, "Changes requested"),
+            ({**evidence(), "truncated": True}, False, None),
+        ):
+            with self.subTest(source=source, changes=changes):
+                snap["checks"]["9"] = source
+                pr["changes_requested"] = changes
+                result = project(snap)
+                self.assertEqual(result["items"][0]["stage"], "validate")
+                self.assertFalse(result["pending"])
+                self.assertTrue(result["attention_partial"])
+                self.assertEqual(
+                    [a["action"] for a in result["attention"]],
+                    [action] if action else [],
+                )
+                if action == "CI failed":
+                    self.assertEqual(result["attention"][0]["check"], 42)
+                    if changes:
+                        self.assertEqual(
+                            result["attention"][0]["reason"], "Changes requested"
+                        )
 
     def test_missing_checks_or_untrusted_gate_never_clear_work(self):
         pr = {"draft": False}

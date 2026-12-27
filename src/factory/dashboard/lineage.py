@@ -80,9 +80,8 @@ def admission(github, run, items, deadline):
 
 def pr_state(pr, result):
     """Classify only the current head. Passing publisher jobs are not approvals."""
-    checks = (result.get("data") or {}).get("check_runs", [])
-    if result.get("error") or result.get("truncated") or not checks:
-        return "validate", "Checks unknown", None
+    checks = (result.get("data") or {}).get("check_runs") or []
+    # Partial evidence can establish a blocker, never readiness.
     failed = [
         c
         for c in checks
@@ -92,10 +91,12 @@ def pr_state(pr, result):
     ]
     if failed:
         return "validate", "CI failed", failed[0].get("id")
-    if pr.get("draft") is not False:
-        return "validate", "Draft", None
     if pr.get("changes_requested"):
         return "validate", "Changes requested", None
+    if result.get("error") or result.get("truncated") or not checks:
+        return "validate", "Checks unknown", None
+    if pr.get("draft") is not False:
+        return "validate", "Draft", None
     if any(c.get("status") != "completed" for c in checks):
         return "validate", "CI running", None
     required = [c for c in checks if c.get("name") in REQUIRED]
@@ -315,14 +316,15 @@ def project(snapshot, history=None):
             elif status in ("Checks unknown", "Review unknown"):
                 attention_partial = True
             elif stage == "approve" or status in ("CI failed", "Changes requested"):
-                alerts.append(
-                    {
-                        "issue": number,
-                        "action": status,
-                        "pr": pr["number"],
-                        "check": job,
-                    }
-                )
+                alert = {
+                    "issue": number,
+                    "action": status,
+                    "pr": pr["number"],
+                    "check": job,
+                }
+                if status == "CI failed" and pr.get("changes_requested"):
+                    alert["reason"] = "Changes requested"
+                alerts.append(alert)
     rows = []
     for issue in data("issues"):
         if issue.get("pull_request"):
@@ -357,8 +359,8 @@ def project(snapshot, history=None):
                         for c in result["data"]["check_runs"]
                         if c["name"] in REQUIRED
                     ]
-                    if status == "Review requested" and "review_requested_at" in pr:
-                        completed.append(pr.get("review_requested_at"))
+                    if "review_requested_at" in pr:
+                        completed.append(pr["review_requested_at"])
                     if "review_resumed_at" in pr:
                         completed.append(pr["review_resumed_at"])
                     since = max(completed) if all(completed) else None

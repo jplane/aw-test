@@ -793,6 +793,7 @@ function inspector(i) {
       row(
         prLink(id),
         pr?.draft && small("Draft"),
+        pr?.changes_requested && small("Changes requested"),
         pr?.title,
         gap(),
         gh("Changes", `pull/${id}/files`),
@@ -800,7 +801,7 @@ function inspector(i) {
       ),
       checks.length ? jobs(checks, `pull/${id}/checks?check_run_id=`) : small("Checks unavailable"),
     );
-    if (result?.truncated) panel.append(small("Partial"));
+    if (result?.truncated || (result?.error && checks.length)) panel.append(small("Partial"));
   }
   if (i.merged?.length) panel.append(row("Merged", i.merged.map(prLink)));
   if (valid(i.run) && valid(i.attempt)) panel.append(runDetails(i.run, i.attempt));

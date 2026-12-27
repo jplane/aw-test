@@ -1078,7 +1078,7 @@ def pages(github, path, key=None):
     return result
 
 
-def review_request_time(github, number, requested):
+def review_request_time(github, number, requested, reviews):
     """Find the earliest still-outstanding request, not an earlier review round."""
     if not requested or any(not positive(target) for _, target in requested):
         return None
@@ -1103,7 +1103,16 @@ def review_request_time(github, number, requested):
         kind != "review_requested" for _, kind in latest.values()
     ):
         return None
-    return min(order[0] for order, _ in latest.values())
+    request_times = {target: order[0] for target, (order, _) in latest.items()}
+    # The events feed can lag the current reviewer list after a re-request.
+    for review in reviews:
+        target = ("requested_reviewer", (review.get("user") or {}).get("id"))
+        if target not in requested or review.get("state") == "PENDING":
+            continue
+        submitted = timestamp(review.get("submitted_at"))
+        if submitted is None or submitted >= request_times[target]:
+            return None
+    return min(request_times.values())
 
 
 def review_decisions(pr, reviews):
@@ -1158,7 +1167,8 @@ def review_decisions(pr, reviews):
 def review_status(github, pr):
     number = pr["number"]
     data = pages(github, f"/pulls/{number}/reviews?per_page=100")
-    decisions = review_decisions(pr, data.get("data") or [])
+    reviews = data.get("data") or []
+    decisions = review_decisions(pr, reviews)
     requested = {
         ("requested_reviewer", user.get("id"))
         for user in pr.get("requested_reviewers") or []
@@ -1173,7 +1183,7 @@ def review_status(github, pr):
     if requested:
         decisions["review_required"] = True
         decisions["review_requested_at"] = review_request_time(
-            github, number, requested
+            github, number, requested, reviews
         )
     return decisions
 
