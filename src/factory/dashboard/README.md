@@ -74,7 +74,10 @@ one minute; automatic refresh starts off.
   component deployments. The seven-day window is by completion. No backfill:
   pre-cutover starts and non-deployable work are excluded. Reopened or
   requeued work returns to the board even if an earlier release is pending.
-  Its cycle stays open through rework. Only PRs targeting `main` count.
+  Removing `factory:ready` from an open issue after merge returns it to
+  Backlog. If GitHub shows a reopen or label change before the collector
+  catches up, the lane updates immediately but the age stays unknown.
+  The original cycle stays open through rework. Only PRs targeting `main` count.
   When a known PR leaves that list, its issue stays out of the median until
   the collector confirms a merge, closure or change of target branch.
   An unlinked open PR targeting `main` hides the median until links are known.

@@ -213,7 +213,12 @@ def deliveries(history, open_links, workers, now):
             continue
         info = history.get("issues", {}).get(str(number), {})
         # An earlier rollout may still be pending when a new work interval starts.
+        backlog = info.get("backlog") or 0
+        if info.get("closed") and backlog >= info["closed"]:
+            # Removing the label from a closed issue is not a return to Backlog.
+            backlog = 0
         reentry = max(
+            backlog,
             info.get("reopened") or 0,
             info.get("ready") or 0,
             workers.get(number, {}).get("at", 0),
@@ -337,6 +342,25 @@ def project(snapshot, history=None):
         for number in pull["issues"]
         if (pull["pr"], number) not in live_links
     }
+    # The open-issues read can lead the collector by a close/reopen or label
+    # transition. Keep the live lane, but not the old age or completion.
+    issues = [issue for issue in data("issues") if not issue.get("pull_request")]
+    ready_issues = {
+        issue["number"]
+        for issue in issues
+        if any(label["name"] == "factory:ready" for label in issue["labels"])
+    }
+    stale_issues = set()
+    for issue in issues:
+        number = issue["number"]
+        info = history.get("issues", {}).get(str(number), {})
+        if info.get("closed") or (
+            "ready" in info
+            and (info.get("ready") or info.get("first"))
+            and bool(info["ready"]) != (number in ready_issues)
+        ):
+            stale_issues.add(number)
+    awaiting_sync.update(stale_issues)
     workers = {}
     superseded = set()
     live = {r["id"]: r for r in (data("runs") or {}).get("workflow_runs", [])}
@@ -394,14 +418,12 @@ def project(snapshot, history=None):
                     alert["reason"] = "Changes requested"
                 alerts.append(alert)
     rows = []
-    for issue in data("issues"):
-        if issue.get("pull_request"):
-            continue
+    for issue in issues:
         number = issue["number"]
         info = history.get("issues", {}).get(str(number), {})
         prs = links.get(number, [])
         worker = workers.get(number)
-        ready = any(label["name"] == "factory:ready" for label in issue["labels"])
+        ready = number in ready_issues
         details = {
             "number": number,
             "title": issue["title"],
@@ -482,7 +504,11 @@ def project(snapshot, history=None):
                 ),
                 default=0,
             )
-            since = max(since or 0, last_exit, info.get("reopened") or 0)
+            since = (
+                None
+                if number in stale_issues
+                else max(since or 0, last_exit, info.get("reopened") or 0)
+            )
         details.update(
             stage=stage,
             status=status,

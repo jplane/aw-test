@@ -7,6 +7,17 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Keep requeued issues out of completed cycles
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521663795)
+identified two ways an old merge could hide active work. The HUD now checks
+the return to Backlog as well as ready and reopen times. When live GitHub
+state contradicts the collector, the issue stays visible without a stale
+age or cycle sample. [Projection](../src/factory/dashboard/test_lineage.py)
+and [event replay](../scripts/test_collect_lineage.py) tests cover collector
+lag, pending rollouts, label cleanup after closure and delivery of rework.
+Live verification remains pending.
+
 ## 2026-12-27: Exclude closed PR intervals and cover keyboard refresh
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521607329)

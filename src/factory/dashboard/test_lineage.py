@@ -848,6 +848,52 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(delivered["median"], 850)
         self.assertEqual(delivered["cycles"][0]["prs"], [8, 9])
 
+    def test_live_reopen_or_label_change_awaits_issue_sync_without_hiding_other_cycles(
+        self,
+    ):
+        snap = fixture()
+        issue = snap["issues"]["data"][0]
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"8": {"first": NOW - 800}},
+            "merges": [
+                {
+                    "pr": 9,
+                    "issues": [7, 8],
+                    "merged": NOW - 600,
+                    "complete": True,
+                    "parts": {"app": {"at": NOW - 300}},
+                }
+            ],
+        }
+        for stored, stage in (
+            ({"closed": NOW - 600, "ready": None}, "backlog"),
+            ({"closed": NOW - 600, "ready": NOW - 900}, "triage"),
+            ({"ready": NOW - 900}, "backlog"),
+            ({"first": None, "ready": NOW - 900}, "backlog"),
+            ({"ready": None, "backlog": NOW - 700}, "triage"),
+        ):
+            with self.subTest(stored=stored, stage=stage):
+                issue["labels"] = (
+                    [] if stage == "backlog" else [{"name": "factory:ready"}]
+                )
+                history["issues"]["7"] = {"first": NOW - 900, **stored}
+                result = project(snap, history)
+                self.assertEqual(
+                    [(i["number"], i["stage"], i["since"]) for i in result["items"]],
+                    [(7, stage, None)],
+                )
+                self.assertEqual([c["issue"] for c in result["cycles"]], [8])
+                self.assertEqual(result["median"], 500)
+                self.assertTrue(result["cycle_partial"])
+
+        issue["labels"] = []
+        history["issues"]["7"] = {"first": NOW - 900, "closed": NOW - 600}
+        history["merges"][0]["parts"]["app"] = None
+        awaiting = project(snap, history)
+        self.assertEqual(awaiting["items"][0]["stage"], "backlog")
+        self.assertIn({"issue": 7, "prs": [9]}, awaiting["pending"])
+
     def test_open_rework_does_not_hide_or_replace_a_pending_rollout(self):
         snap = fixture()
         history = {

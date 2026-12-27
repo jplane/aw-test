@@ -937,6 +937,55 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(collect.issue_times(order, 10, 50)["ready"], 300)
             self.assertIsNone(collect.issue_times(order, 10, 150)["first"])
 
+    def test_return_to_backlog_after_merge_excludes_old_delivery_until_rework_ships(
+        self,
+    ):
+        now = 1735689600
+        cutover = now - 8 * collect.DAY
+        snap = {
+            "generated_at": collect.iso(now),
+            "issues": {"data": [{"number": 7, "title": "Rework", "labels": []}]},
+        }
+        first = {
+            "issues": [7],
+            "pr": 8,
+            "merged": now - 600,
+            "complete": True,
+            "parts": {"app": {"at": now - 300}},
+        }
+        events = [labeled(now - 900), labeled(now - 400, "unlabeled")]
+        for extra in ([], [labeled(now - 500, "unlabeled"), labeled(now - 450)]):
+            info = collect.issue_times(events + extra, now - 1000, cutover)
+            history = {"cutover": cutover, "issues": {"7": info}, "merges": [first]}
+            result = project(snap, history)
+            self.assertEqual(
+                [(i["stage"], i["since"]) for i in result["items"]],
+                [("backlog", now - 400)],
+            )
+            self.assertFalse(result["cycles"])
+            self.assertIsNone(result["median"])
+            self.assertFalse(result["cycle_partial"])
+            history["merges"].append(
+                {
+                    **first,
+                    "pr": 9,
+                    "merged": now - 200,
+                    "parts": {"app": {"at": now - 50}},
+                }
+            )
+            shipped = project(snap, history)
+            self.assertFalse(shipped["items"])
+            self.assertEqual(shipped["median"], 850)
+
+        # Removing a leftover label after closure does not reopen the work.
+        closed = collect.issue_times(events, now - 1000, cutover)
+        closed["closed"] = now - 600
+        result = project(
+            {"generated_at": collect.iso(now)},
+            {"cutover": cutover, "issues": {"7": closed}, "merges": [first]},
+        )
+        self.assertEqual(result["median"], 600)
+
     def test_changed_inputs_and_first_verified_descendant(self):
         files = [
             {
