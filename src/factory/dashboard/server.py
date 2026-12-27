@@ -22,7 +22,15 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
 from http_reads import DeadlineHTTPSHandler, read_bytes, remaining
-from lineage import ACTIVE, WORKER, admission, positive, project, timestamp
+from lineage import (
+    ACTIVE,
+    WORKER,
+    admission,
+    positive,
+    project,
+    pull_reopening,
+    timestamp,
+)
 from lineage import REPO as FULL_REPO
 from release_registry import SHA, fetch_release
 
@@ -1211,7 +1219,7 @@ def review_decisions(pr, reviews, events=()):
     }
 
 
-def review_status(github, pr):
+def review_status(github, pr, previous=None):
     number = pr["number"]
     data = pages(github, f"/pulls/{number}/reviews?per_page=100")
     reviews = data.get("data") or []
@@ -1223,19 +1231,19 @@ def review_status(github, pr):
     requested.update(
         ("requested_team", team.get("id")) for team in pr.get("requested_teams") or []
     )
-    events = []
-    if requested or any(r.get("state") == "DISMISSED" for r in reviews):
-        source = pages(github, f"/issues/{number}/events?per_page=100")
-        if not source.get("error") and not source.get("truncated"):
-            events = source.get("data") or []
-    decisions = review_decisions(pr, reviews, events)
+    source = pages(github, f"/issues/{number}/events?per_page=100")
+    events = (
+        None if source.get("error") or source.get("truncated") else source.get("data")
+    )
+    decisions = review_decisions(pr, reviews, events or [])
+    decisions.update(pull_reopening(events, previous or {}))
     decisions["review_unknown"] = data.get("data") is None or bool(
         data.get("truncated")
     )
     if requested:
         decisions["review_required"] = True
         decisions["review_requested_at"] = review_request_time(
-            events, requested, reviews
+            events or [], requested, reviews
         )
     return decisions
 
@@ -1433,7 +1441,7 @@ def snapshot(github, history=None):
                     "head_sha": _validated_head_sha(pull),
                     "issue_numbers": sorted(issue_numbers),
                     "created_at": pull.get("created_at"),
-                    **(review_status(github, pull) if issue_numbers else {}),
+                    **(review_status(github, pull, link) if issue_numbers else {}),
                 }
             )
         results["pulls"]["data"] = sanitized_pulls

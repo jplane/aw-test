@@ -664,7 +664,7 @@ class CollectorTests(unittest.TestCase):
         with (
             patch.object(collect, "closing_issues", return_value={71}),
             patch.object(collector, "issue"),
-            patch.object(collector, "pages", side_effect=[checks, [review]]),
+            patch.object(collector, "pages", side_effect=[checks, [review], []]),
         ):
             collector.pull(72, {})
         saved = json.loads(table.get_entity("pulls", "72")["payload"])
@@ -685,7 +685,9 @@ class CollectorTests(unittest.TestCase):
             patch.object(collect, "closing_issues", return_value={71}),
             patch.object(collector, "issue"),
             patch.object(
-                collector, "pages", side_effect=[checks, [review, approval, renewed]]
+                collector,
+                "pages",
+                side_effect=[checks, [review, approval, renewed], []],
             ),
         ):
             collector.pull(72, {})
@@ -771,6 +773,57 @@ class CollectorTests(unittest.TestCase):
             self.assertFalse(result["cycle_partial"])
             self.assertEqual(result["median"], 600)
             self.assertEqual(result["cycles"][0]["prs"], [70])
+
+    def test_reopening_restarts_collected_validation_even_if_closure_was_missed(self):
+        service = Mock()
+        table = Table()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        now = collector.now
+        head = "a" * 40
+        github.get.return_value = {
+            "data": {
+                "state": "open",
+                "draft": True,
+                "head": {"ref": "topic", "sha": head},
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "created_at": collect.iso(now - 900),
+            }
+        }
+        events = [
+            {"event": "closed", "created_at": collect.iso(now - 100)},
+            {"event": "reopened", "created_at": collect.iso(now - 10)},
+        ]
+
+        def refresh(history):
+            with (
+                patch.object(collect, "closing_issues", return_value={71}),
+                patch.object(collector, "issue"),
+                patch.object(
+                    collector,
+                    "pages",
+                    side_effect=lambda path, *args: (
+                        history if path == "/issues/72/events" else []
+                    ),
+                ),
+            ):
+                collector.pull(72, {})
+            return json.loads(table.get_entity("pulls", "72")["payload"])
+
+        collector.save(
+            "pulls", 72, {"pr": 72, "head": head, "open": False, "closed": now - 100}
+        )
+        self.assertIsNone(refresh([])["validation_at"])
+        older = [{"event": "reopened", "created_at": collect.iso(now - 200)}]
+        self.assertIsNone(refresh(older)["validation_at"])
+        self.assertEqual(refresh(events)["validation_at"], now - 10)
+        collector.save(
+            "pulls",
+            72,
+            {"pr": 72, "head": head, "open": True, "validation_at": now - 400},
+        )
+        self.assertEqual(refresh(events)["validation_at"], now - 10)
 
     def test_open_pr_returning_to_main_refreshes_links_without_reusing_old_age(self):
         service = Mock()

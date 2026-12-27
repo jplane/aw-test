@@ -119,6 +119,48 @@ def pr_state(pr, result):
     return "delivery", "Awaiting merge", None
 
 
+def pull_reopening(events, previous):
+    """Bound an open PR's wait by its last confirmed return from closed."""
+    closed = previous.get("closed") or previous.get("last_closed_at") or 0
+    reopened = 0
+    incomplete = events is None
+    for event in events or ():
+        kind = event.get("event")
+        if kind not in ("closed", "reopened"):
+            continue
+        at = timestamp(event.get("created_at"))
+        if at is None:
+            incomplete = True
+        elif kind == "closed":
+            closed = max(closed, at)
+        else:
+            reopened = max(reopened, at)
+    was_closed = previous.get("open") is False and not previous.get("off_main")
+    if (
+        not incomplete
+        and not reopened
+        and not closed
+        and not was_closed
+        and "reopened_at" not in previous
+    ):
+        return {}
+    if (
+        incomplete
+        or reopened <= closed
+        or reopened < (previous.get("reopened_at") or 0)
+    ):
+        # Preserve the closure across polls while GitHub's event feed catches up.
+        return {"reopened_at": None, "last_closed_at": closed or None}
+    return {"reopened_at": reopened}
+
+
+def open_wait_start(since, pr):
+    if "reopened_at" not in pr:
+        return since
+    reopened = pr["reopened_at"]
+    return max(since, reopened) if since and reopened else None
+
+
 def validation_start(pr, result, previous, status):
     """Recover a same-head return to Validate even if no poll saw the gate."""
     same_head = pr.get("head_sha") and previous.get("head") == pr["head_sha"]
@@ -129,6 +171,9 @@ def validation_start(pr, result, previous, status):
         return requested if same_head else None
 
     since = previous.get("validation_at", timestamp(pr.get("created_at")))
+    if "reopened_at" in previous and previous["reopened_at"] is None:
+        # A delayed reopen event can resolve an earlier unknown wait.
+        since = pr.get("reopened_at")
     if not same_head or not requested or (since and requested <= since):
         return since
     # A request did not restart validation if the PR was still waiting on CI.
@@ -389,7 +434,9 @@ def project(snapshot, history=None):
                 else:
                     previous = history.get("pulls", {}).get(str(pr["number"]), {})
                     since = validation_start(pr, result, previous, status)
-                choices.append((stage, status, since, pr["number"]))
+                choices.append(
+                    (stage, status, open_wait_start(since, pr), pr["number"])
+                )
             if not choices:
                 continue
             stage, status, since, details["pr"] = min(

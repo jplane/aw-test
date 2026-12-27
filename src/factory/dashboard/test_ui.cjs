@@ -82,6 +82,41 @@ test("paging a busy queue changes the inspector and preserves selection after re
   assert.ok(ui.control("issue-428"));
 });
 
+test("automatic refresh restores keyboard focus to replacement controls and links", async () => {
+  const ui = await setup(fixture(), { hash: "#view=focus&issue=433" });
+  ui.elements.interval.value = "30";
+  ui.elements.interval.events.change();
+  const main = ui.elements["issue-flows"];
+  for (const find of [
+    () => ui.control("issue-438"),
+    () => main.querySelectorAll("select")[0],
+    () => Array.from(main.querySelectorAll("a")).find((a) => a.href.endsWith("/pull/445/files")),
+  ]) {
+    const before = find();
+    before.focus();
+    await ui.intervals[0].fn();
+    await tick();
+    assert.ok(!main.contains(before));
+    assert.ok(ui.document.activeElement === find(), "focus should follow the replacement element");
+  }
+});
+
+test("refresh falls back to the issue panel only when its focused item disappears", async () => {
+  const data = fixture();
+  const ui = await setup(data);
+  ui.elements.interval.value = "30";
+  ui.elements.interval.events.change();
+  ui.control("issue-428").focus();
+  data.flow.items = data.flow.items.filter((item) => item.number !== 428);
+  await ui.intervals[0].fn();
+  await tick();
+  assert.ok(ui.document.activeElement === ui.elements["issue-flows"]);
+  ui.elements.filter.focus();
+  await ui.intervals[0].fn();
+  await tick();
+  assert.ok(ui.document.activeElement === ui.elements.filter);
+});
+
 test("partial spend, missing values and empty deployment reads never imply zeros", async () => {
   const data = fixture();
   data.ai_usage.incomplete = true;

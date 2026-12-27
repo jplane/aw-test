@@ -588,6 +588,47 @@ class FlowTests(unittest.TestCase):
         reviews.pop(1)
         self.assertEqual(age_start(), NOW - 50)
 
+    def test_reopened_pr_waits_exclude_closed_time_without_hiding_later_checks(self):
+        snap = fixture()
+        snap["checks"]["9"] = evidence()
+        history = {"cutover": NOW - DAY}
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "head": {"sha": "a" * 40, "ref": "topic"},
+            "created_at": "2024-12-31T23:50:00Z",
+        }
+        events = [
+            {"event": "reopened", "created_at": "2024-12-31T23:59:40Z"},
+            {"event": "closed", "created_at": "2024-12-31T23:59:10Z"},
+            {"event": "reopened", "created_at": "2024-12-31T23:58:00Z"},
+        ]
+        github = Mock()
+        for source, expected in (
+            ({"data": events}, NOW - 20),
+            ({"data": events[1:]}, None),
+            ({"data": events, "truncated": True}, None),
+            ({"data": None, "error": "unavailable"}, None),
+        ):
+            github.get.side_effect = lambda path: (
+                source if path.startswith("/issues/") else {"data": []}
+            )
+            for draft, stage in ((True, "validate"), (False, "approve")):
+                with self.subTest(stage=stage, source=source):
+                    snap["pulls"]["data"] = [
+                        {**pr, "draft": draft, **review_status(github, pr)}
+                    ]
+                    item = project(snap, history)["items"][0]
+                    self.assertEqual(item["stage"], stage)
+                    self.assertEqual(item["since"], expected)
+
+        github.get.side_effect = [{"data": []}, {"data": events}]
+        snap["pulls"]["data"] = [{**pr, "draft": False, **review_status(github, pr)}]
+        snap["checks"]["9"]["data"]["check_runs"][0]["completed_at"] = (
+            "2024-12-31T23:59:50Z"
+        )
+        self.assertEqual(project(snap, history)["items"][0]["since"], NOW - 10)
+
     def test_new_head_after_approval_does_not_reuse_the_original_validation_age(self):
         snap = fixture()
         snap["pulls"]["data"] = [

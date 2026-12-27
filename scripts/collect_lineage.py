@@ -25,8 +25,10 @@ from lineage import (
     WORKER,
     admission,
     artifact,
+    open_wait_start,
     positive,
     pr_state,
+    pull_reopening,
     timestamp,
     validation_start,
 )
@@ -477,15 +479,14 @@ class Collector:
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
             check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
-            dismissal_events = ()
-            if (
-                previous.get("head") == head
-                and any(r.get("state") == "CHANGES_REQUESTED" for r in reviews)
-                and any(r.get("state") == "DISMISSED" for r in reviews)
-            ):
-                dismissal_events = self.pages(f"/issues/{number}/events")
-            decisions = server.review_decisions(pr, reviews, dismissal_events)
-            reviewed = {**pr, **decisions, "head_sha": head}
+            events = []
+            reopening = {}
+            if item["open"]:
+                events = list(self.pages(f"/issues/{number}/events"))
+                reopening = pull_reopening(events, previous)
+                item.update(reopening)
+            decisions = server.review_decisions(pr, reviews, events)
+            reviewed = {**pr, **decisions, **reopening, "head_sha": head}
             stage, status, _ = pr_state(reviewed, check_state)
             item["at_gate"] = stage in ("approve", "delivery")
             if not item["at_gate"]:
@@ -497,13 +498,10 @@ class Collector:
                         for c in checks
                         if c.get("started_at")
                     ]
-                    item["validation_at"] = (
-                        min(starts) if starts and all(starts) else None
-                    )
+                    since = min(starts) if starts and all(starts) else None
                 else:
-                    item["validation_at"] = validation_start(
-                        reviewed, check_state, previous, status
-                    )
+                    since = validation_start(reviewed, check_state, previous, status)
+                item["validation_at"] = open_wait_start(since, item)
             for kind, events, time_key in (
                 ("check", checks, "completed_at"),
                 ("review", reviews, "submitted_at"),

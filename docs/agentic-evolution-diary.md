@@ -7,6 +7,20 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Exclude closed PR intervals and cover keyboard refresh
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521607329)
+identified waits that could include time when a PR was closed. The
+[collector](../scripts/test_collect_lineage.py) and
+[HUD](../src/factory/dashboard/test_lineage.py) now read event history for
+each linked open PR and use the latest confirmed reopen as the earliest
+possible stage start. Live event timing remains unverified.
+
+The [UI tests](../src/factory/dashboard/test_ui.cjs) now exercise focus
+restoration across automatic refresh. Chromium confirmed that the existing
+UI focuses replacement controls and links, falls back to the panel when a
+control disappears, and leaves focus outside the panel alone.
+
 ## 2026-12-27: Recover review rounds between collector passes
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521551324)

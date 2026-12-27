@@ -50,7 +50,9 @@ count as one block. Dismissing a request already cleared by a newer approval
 does not restart the wait. If changes are requested again after checks clear
 and the previous block ends, Validate starts at the new request even when
 both decisions arrived between refreshes. If GitHub omits the dismissal event
-or only shows a previous request round, the age stays unknown.
+or only shows a previous request round, the age stays unknown. After a PR
+reopens, neither Validate nor Approve counts time before the latest reopening.
+Incomplete PR event history leaves the wait unknown.
 Issues with no reliable start are listed separately.
 
 ![Age matrix](../../../docs/images/factory-dashboard-age.png)

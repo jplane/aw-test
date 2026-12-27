@@ -52,6 +52,7 @@ class PullHeadSanitizationTests(unittest.TestCase):
             "pulls": {"12": {"pr": 12, "head": SHA, "issues": [7], "open": True}}
         }
         github.responses["/pulls/12/reviews?per_page=100"] = []
+        github.responses["/issues/12/events?per_page=100"] = []
         result = dashboard.snapshot(github, history)
         self.assertEqual(result["pulls"]["data"], [])
         self.assertEqual(result["checks"], {})

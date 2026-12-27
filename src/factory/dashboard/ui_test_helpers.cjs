@@ -48,6 +48,8 @@ class Element {
     this.children.push(...children);
   }
   replaceChildren(...children) {
+    const active = this.ownerDocument.activeElement;
+    if (active && active !== this && this.contains(active)) this.ownerDocument.activeElement = null;
     this.text = "";
     this.children = children;
   }
@@ -57,11 +59,13 @@ class Element {
   contains(node) {
     return this === node || this.children.some((child) => child.contains(node));
   }
-  querySelectorAll(tag) {
+  querySelectorAll(selector) {
+    const selectors = selector.split(",").map((part) => part.trim());
     const matches = [];
     for (const child of this.children) {
-      if (child.tag === tag) matches.push(child);
-      matches.push(...child.querySelectorAll(tag));
+      if (selectors.includes(child.tag) || (selectors.includes("[data-key]") && "key" in child.dataset))
+        matches.push(child);
+      matches.push(...child.querySelectorAll(selector));
     }
     return nodeList(matches);
   }
