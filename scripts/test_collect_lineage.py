@@ -671,6 +671,27 @@ class CollectorTests(unittest.TestCase):
         self.assertFalse(saved["at_gate"])
         self.assertEqual(saved["validation_at"], collector.now - 30)
 
+        # Both the clearance and a new request arrived between passes.
+        for check in checks:
+            check["completed_at"] = collect.iso(collector.now - 60)
+        approval = {
+            **review,
+            "id": 32,
+            "state": "APPROVED",
+            "submitted_at": collect.iso(collector.now - 20),
+        }
+        renewed = {**review, "id": 33, "submitted_at": collect.iso(collector.now - 10)}
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(
+                collector, "pages", side_effect=[checks, [review, approval, renewed]]
+            ),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["validation_at"], collector.now - 10)
+
         # A dismissed request overlapped the one still blocking this PR.
         dismissed = {
             **review,

@@ -536,6 +536,58 @@ class FlowTests(unittest.TestCase):
         }
         self.assertEqual(project(snap, history)["items"][0]["stage"], "triage")
 
+    def test_same_head_review_round_between_polls_restarts_only_after_checks_clear(
+        self,
+    ):
+        snap = fixture()
+        head = "a" * 40
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "head": {"sha": head, "ref": "topic"},
+            "head_sha": head,
+            "draft": False,
+        }
+        previous = {"head": head, "at_gate": False, "validation_at": NOW - 50}
+        history = {"cutover": NOW - DAY, "pulls": {"9": previous}}
+        github = Mock()
+        reviews = [
+            {
+                "user": {"type": "User", "id": 1},
+                "state": state,
+                "commit_id": head,
+                "submitted_at": f"2024-12-31T23:59:{second}Z",
+            }
+            for state, second in (
+                ("CHANGES_REQUESTED", 10),
+                ("APPROVED", 30),
+                ("CHANGES_REQUESTED", 50),
+            )
+        ]
+        github.get.return_value = {"data": reviews}
+
+        def age_start():
+            snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+            item = project(snap, history)["items"][0]
+            self.assertEqual(item["stage"], "validate")
+            return item["since"]
+
+        checks = snap["checks"]["9"] = evidence()
+        self.assertEqual(age_start(), NOW - 10)
+        checks["truncated"] = True
+        self.assertEqual(age_start(), NOW - 50)
+        checks["truncated"] = False
+        check = checks["data"]["check_runs"][0]
+        for completed in (None, "2024-12-31T23:59:55Z"):
+            check["completed_at"] = completed
+            self.assertEqual(age_start(), NOW - 50)
+        snap["checks"]["9"] = evidence()
+        pr["draft"] = True
+        self.assertEqual(age_start(), NOW - 50)
+        pr["draft"] = False
+        reviews.pop(1)
+        self.assertEqual(age_start(), NOW - 50)
+
     def test_new_head_after_approval_does_not_reuse_the_original_validation_age(self):
         snap = fixture()
         snap["pulls"]["data"] = [

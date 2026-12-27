@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Recover review rounds between collector passes
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521551324)
+identified a stale Validate age when approval and a renewed change request
+arrived between polls on the same head. The HUD and collector now use the
+new block's start when checks had already cleared. [Projection](../src/factory/dashboard/test_lineage.py)
+and [collector](../scripts/test_collect_lineage.py) regressions cover the
+missed round without resetting continuous waits. Review policy is unchanged;
+live verification remains pending.
+
 ## 2026-12-27: Keep overlapping review waits continuous
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521486755)

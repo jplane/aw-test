@@ -119,6 +119,29 @@ def pr_state(pr, result):
     return "delivery", "Awaiting merge", None
 
 
+def validation_start(pr, result, previous, status):
+    """Recover a same-head return to Validate even if no poll saw the gate."""
+    same_head = pr.get("head_sha") and previous.get("head") == pr["head_sha"]
+    requested = (
+        pr.get("changes_requested_at") if status == "Changes requested" else None
+    )
+    if previous.get("at_gate"):
+        return requested if same_head else None
+
+    since = previous.get("validation_at", timestamp(pr.get("created_at")))
+    if not same_head or not requested or (since and requested <= since):
+        return since
+    # A request did not restart validation if the PR was still waiting on CI.
+    stage, _, _ = pr_state({**pr, "changes_requested": False}, result)
+    if stage == "validate":
+        return since
+    for check in result["data"]["check_runs"]:
+        completed = timestamp(check.get("completed_at"))
+        if completed is None or completed >= requested:
+            return since
+    return requested
+
+
 def deliveries(history, open_links, workers, now):
     """One completion per issue, after the last required PR and component."""
     grouped = defaultdict(list)
@@ -352,7 +375,6 @@ def project(snapshot, history=None):
                 stage, status, _ = pr_states[pr["number"]]
                 if stage == "delivery":
                     continue
-                since = timestamp(pr.get("created_at"))
                 if stage == "approve":
                     completed = [
                         timestamp(c.get("completed_at"))
@@ -364,18 +386,9 @@ def project(snapshot, history=None):
                     if "review_resumed_at" in pr:
                         completed.append(pr["review_resumed_at"])
                     since = max(completed) if all(completed) else None
-                elif stage == "validate":
+                else:
                     previous = history.get("pulls", {}).get(str(pr["number"]), {})
-                    if previous.get("at_gate"):
-                        since = None
-                        if (
-                            status == "Changes requested"
-                            and pr.get("head_sha")
-                            and previous.get("head") == pr["head_sha"]
-                        ):
-                            since = pr.get("changes_requested_at")
-                    elif "validation_at" in previous:
-                        since = previous["validation_at"]
+                    since = validation_start(pr, result, previous, status)
                 choices.append((stage, status, since, pr["number"]))
             if not choices:
                 continue

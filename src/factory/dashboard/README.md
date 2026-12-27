@@ -47,8 +47,10 @@ including owner reviews, use the later of check completion and the current
 request. Requested changes return work to Validate; the approval wait resumes
 when the last change request is approved or dismissed. Overlapping requests
 count as one block. Dismissing a request already cleared by a newer approval
-does not restart the wait. If GitHub omits the dismissal event or only shows
-a previous request round, the age stays unknown.
+does not restart the wait. If changes are requested again after checks clear
+and the previous block ends, Validate starts at the new request even when
+both decisions arrived between refreshes. If GitHub omits the dismissal event
+or only shows a previous request round, the age stays unknown.
 Issues with no reliable start are listed separately.
 
 ![Age matrix](../../../docs/images/factory-dashboard-age.png)

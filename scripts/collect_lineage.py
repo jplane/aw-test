@@ -28,6 +28,7 @@ from lineage import (
     positive,
     pr_state,
     timestamp,
+    validation_start,
 )
 
 
@@ -478,34 +479,30 @@ class Collector:
             check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
             dismissal_events = ()
             if (
-                previous.get("at_gate")
-                and previous["head"] == head
+                previous.get("head") == head
                 and any(r.get("state") == "CHANGES_REQUESTED" for r in reviews)
                 and any(r.get("state") == "DISMISSED" for r in reviews)
             ):
                 dismissal_events = self.pages(f"/issues/{number}/events")
             decisions = server.review_decisions(pr, reviews, dismissal_events)
-            stage, status, _ = pr_state({**pr, **decisions}, check_state)
+            reviewed = {**pr, **decisions, "head_sha": head}
+            stage, status, _ = pr_state(reviewed, check_state)
             item["at_gate"] = stage in ("approve", "delivery")
             if not item["at_gate"]:
                 # A changed head after review is a new validation interval. Only
                 # use a source event; polling time would understate the wait.
-                if previous.get("at_gate"):
+                if previous.get("at_gate") and previous["head"] != head:
                     starts = [
                         timestamp(c.get("started_at"))
                         for c in checks
                         if c.get("started_at")
                     ]
                     item["validation_at"] = (
-                        min(starts)
-                        if previous["head"] != head and starts and all(starts)
-                        else None
+                        min(starts) if starts and all(starts) else None
                     )
-                    if previous["head"] == head and status == "Changes requested":
-                        item["validation_at"] = decisions["changes_requested_at"]
                 else:
-                    item["validation_at"] = previous.get(
-                        "validation_at", item["created"]
+                    item["validation_at"] = validation_start(
+                        reviewed, check_state, previous, status
                     )
             for kind, events, time_key in (
                 ("check", checks, "completed_at"),
