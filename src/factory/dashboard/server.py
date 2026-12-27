@@ -1078,15 +1078,12 @@ def pages(github, path, key=None):
     return result
 
 
-def review_request_time(github, number, requested, reviews):
+def review_request_time(events, requested, reviews):
     """Find the earliest still-outstanding request, not an earlier review round."""
     if not requested or any(not positive(target) for _, target in requested):
         return None
-    events = pages(github, f"/issues/{number}/events?per_page=100")
-    if events.get("error") or events.get("truncated") or not events.get("data"):
-        return None
     latest = {}
-    for event in events["data"]:
+    for event in events:
         if event.get("event") not in ("review_requested", "review_request_removed"):
             continue
         for field in ("requested_reviewer", "requested_team"):
@@ -1115,12 +1112,26 @@ def review_request_time(github, number, requested, reviews):
     return min(request_times.values())
 
 
-def review_decisions(pr, reviews):
+def review_decisions(pr, reviews, events=()):
     """Apply the same human review decisions to live and collected PRs."""
     head = _validated_head_sha(pr)
     latest = {}
     blockers = set()
     timing = {}
+    resumptions = []
+    # GitHub rewrites the original review in place. Only the event identifies
+    # its former state and when the dismissal actually happened.
+    dismissals = {}
+    for event in events:
+        if event.get("event") != "review_dismissed":
+            continue
+        detail = event.get("dismissed_review") or {}
+        review_id = str(detail.get("review_id"))
+        if review_id.isdecimal():
+            dismissals[review_id] = (
+                detail.get("state"),
+                timestamp(event.get("created_at")),
+            )
     author = (pr.get("user") or {}).get("id")
     worker = bool(
         re.fullmatch(r"factory/issue-[1-9][0-9]*", pr["head"].get("ref") or "")
@@ -1143,15 +1154,22 @@ def review_decisions(pr, reviews):
                         review.get("submitted_at")
                     )
                 blockers.add(user["id"])
+            elif review["state"] == "DISMISSED":
+                prior, at = dismissals.get(str(review.get("id")), (None, None))
+                submitted = timestamp(review.get("submitted_at"))
+                if prior == "changes_requested":
+                    resumptions.append(
+                        at if submitted and at and at >= submitted else None
+                    )
+                elif prior not in ("approved", "commented") or user["id"] in blockers:
+                    resumptions.append(None)
+                blockers.discard(user["id"])
             elif user["id"] in blockers:
                 blockers.remove(user["id"])
                 if not blockers:
-                    # A dismissed review's submission is not its dismissal time.
-                    timing["review_resumed_at"] = (
-                        timestamp(review.get("submitted_at"))
-                        if review["state"] == "APPROVED"
-                        else None
-                    )
+                    resumptions.append(timestamp(review.get("submitted_at")))
+    if resumptions:
+        timing["review_resumed_at"] = max(resumptions) if all(resumptions) else None
     # A push does not clear a change request or restore a superseded approval.
     approved = head is not None and any(
         review["state"] == "APPROVED" and review.get("commit_id") == head
@@ -1168,7 +1186,6 @@ def review_status(github, pr):
     number = pr["number"]
     data = pages(github, f"/pulls/{number}/reviews?per_page=100")
     reviews = data.get("data") or []
-    decisions = review_decisions(pr, reviews)
     requested = {
         ("requested_reviewer", user.get("id"))
         for user in pr.get("requested_reviewers") or []
@@ -1177,13 +1194,19 @@ def review_status(github, pr):
     requested.update(
         ("requested_team", team.get("id")) for team in pr.get("requested_teams") or []
     )
+    events = []
+    if requested or any(r.get("state") == "DISMISSED" for r in reviews):
+        source = pages(github, f"/issues/{number}/events?per_page=100")
+        if not source.get("error") and not source.get("truncated"):
+            events = source.get("data") or []
+    decisions = review_decisions(pr, reviews, events)
     decisions["review_unknown"] = data.get("data") is None or bool(
         data.get("truncated")
     )
     if requested:
         decisions["review_required"] = True
         decisions["review_requested_at"] = review_request_time(
-            github, number, requested, reviews
+            events, requested, reviews
         )
     return decisions
 

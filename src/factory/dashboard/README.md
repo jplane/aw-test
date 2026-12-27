@@ -45,9 +45,9 @@ Select a tile to return to Focus. Mandatory worker review starts when the
 required checks clear, even without a named reviewer. Explicit requests,
 including owner reviews, use the later of check completion and the current
 request. Requested changes return work to Validate; the approval wait resumes
-only after the last blocker clears. If request history is incomplete or shows
-only a previous round, the age stays unknown. Issues with no reliable start
-are listed separately.
+when the last change request is approved or dismissed. If GitHub omits the
+dismissal event or only shows a previous request round, the age stays unknown.
+Issues with no reliable start are listed separately.
 
 ![Age matrix](../../../docs/images/factory-dashboard-age.png)
 

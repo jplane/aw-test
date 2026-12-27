@@ -7,6 +7,17 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Exclude dismissed change requests from approval wait
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521401587)
+identified an inflated wait when GitHub replaced a sole change request with
+`DISMISSED`. The HUD now matches the review ID to the
+[dismissal event](https://docs.github.com/en/rest/using-the-rest-api/issue-event-types#review_dismissed)
+and uses the last blocker clearance, or shows an unknown age if evidence is
+incomplete. [Regression cases](../src/factory/dashboard/test_lineage.py)
+cover sole and overlapping blockers. Review policy is unchanged; live
+dismissal timing remains unverified.
+
 ## 2026-12-27: Preserve blockers during partial reads
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521333650)

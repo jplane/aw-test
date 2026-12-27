@@ -273,6 +273,91 @@ class FlowTests(unittest.TestCase):
             self.assertEqual(item["stage"], "validate" if second < 40 else "approve")
         self.assertEqual(item["since"], NOW - 20)
 
+    def test_dismissed_change_request_uses_the_dismissal_not_the_submission(self):
+        snap = fixture()
+        snap["checks"]["9"] = evidence()
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "head": {"sha": "a" * 40, "ref": "topic"},
+            "draft": False,
+        }
+        review = {
+            "id": 42,
+            "user": {"type": "User", "id": 3},
+            "state": "DISMISSED",
+            "submitted_at": "2024-12-31T23:59:10Z",
+        }
+        dismissal = {
+            "event": "review_dismissed",
+            "dismissed_review": {"review_id": 42, "state": "changes_requested"},
+            "created_at": "2024-12-31T23:59:40Z",
+        }
+        approved = {
+            **dismissal,
+            "dismissed_review": {"review_id": 42, "state": "approved"},
+        }
+        other = {
+            **dismissal,
+            "dismissed_review": {"review_id": 43, "state": "changes_requested"},
+        }
+        early = {**dismissal, "created_at": "2024-12-31T23:59:01Z"}
+        for source, expected in (
+            ({"data": [dismissal]}, NOW - 20),
+            ({"data": [other]}, None),
+            ({"data": [dismissal], "truncated": True}, None),
+            ({"data": None, "error": "unavailable"}, None),
+            ({"data": [early]}, None),
+            ({"data": [approved]}, NOW - 60),
+        ):
+            with self.subTest(source=source):
+                github = Mock()
+                github.get.side_effect = lambda path: (
+                    source
+                    if path.startswith("/issues/9/events?")
+                    else {"data": [review]}
+                )
+                snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+                item = project(snap, {"cutover": NOW - DAY})["items"][0]
+                self.assertEqual(item["stage"], "approve")
+                self.assertEqual(item["since"], expected)
+
+    def test_dismissal_and_approval_use_the_last_clearance_in_either_order(self):
+        pr = {"number": 9, "head": {"sha": "a" * 40, "ref": "topic"}}
+        change = {
+            "user": {"type": "User", "id": 1},
+            "state": "CHANGES_REQUESTED",
+            "submitted_at": "2024-12-31T23:59:10Z",
+        }
+        dismissed = {
+            **change,
+            "id": 42,
+            "user": {"type": "User", "id": 2},
+            "state": "DISMISSED",
+        }
+        reviews = [dismissed, change]
+        event = {
+            "event": "review_dismissed",
+            "dismissed_review": {"review_id": "42", "state": "changes_requested"},
+            "created_at": "2024-12-31T23:59:40Z",
+        }
+        github = Mock()
+        github.get.side_effect = lambda path: {
+            "data": [event] if path.startswith("/issues/") else reviews
+        }
+        self.assertTrue(review_status(github, pr)["changes_requested"])
+        for second, expected in ((30, NOW - 20), (50, NOW - 10)):
+            reviews[2:] = [
+                {
+                    **change,
+                    "state": "APPROVED",
+                    "submitted_at": f"2024-12-31T23:59:{second}Z",
+                }
+            ]
+            status = review_status(github, pr)
+            self.assertFalse(status["changes_requested"])
+            self.assertEqual(status["review_resumed_at"], expected)
+
     def test_worker_finished_between_passes_uses_its_own_admission(self):
         snap = fixture()
         github = Mock(token=None)
