@@ -75,6 +75,11 @@ safe-outputs:
   report-missing-tool:
     create-issue: false
   needs: [recheck_issue]
+  add-comment:
+    target: triggering
+    max: 1
+    pull-requests: false
+    hide-older-comments: true
   create-pull-request:
     max: 1
     title-prefix: "[factory:code] "
@@ -102,6 +107,8 @@ safe-outputs:
       - src/app/frontend/src/*/**.ts
       - src/app/frontend/src/*/**.css
       - src/app/frontend/src/style.css
+      - src/app/frontend/src/App.tsx
+      - src/app/frontend/src/api.ts
       - src/app/frontend/index.html
       - src/app/frontend/package.json
       - src/app/frontend/package-lock.json
@@ -109,6 +116,7 @@ safe-outputs:
       - src/app/backend/app/__init__.py
       - src/app/backend/app/main.py
       - src/app/backend/app/project_model.py
+      - src/app/backend/app/project_routes.py
       - src/app/backend/tests/projects/test_*.py
       - src/app/backend/tests/projects/**/test_*.py
       - src/app/backend/tests/test_feature_*.py
@@ -237,19 +245,20 @@ for dependent tests before planning. The Safe Outputs allowed-files list is
 the publication boundary, not permission to change protected responsibilities.
 
 Standard worker scope covers UI, application logic, documentation, and
-non-security tests. Elevated worker scope covers dashboard server/data plumbing,
-backend composition and new route modules, models, migrations, and dependency
-manifests. Elevated changes need a fresh designated-owner approval and
-risk-specific checks before merge; mixed changes are elevated scope. Identify
-the scope and sensitive files in the PR.
+non-security tests. Elevated worker scope covers App.tsx, api.ts,
+project_routes.py, dashboard server/data plumbing, backend composition and new
+route modules, models, migrations, and dependency manifests. Elevated changes
+need a fresh designated-owner approval and risk-specific checks before merge;
+mixed changes are elevated scope. Identify the scope and sensitive files in the PR.
 
 Do not change authentication, authorization, owner/tenant isolation, credential
 handling, security regressions, CI/coverage gates, workflow files, worker policy,
 CODEOWNERS, or agent instructions, including indirectly through allowed files.
-Existing auth/token transport, ownership routes, shared backend fixtures, and
-protected dashboard tests remain off-limits. New API routes must preserve the
-existing authentication and ownership contract; hand off any required change
-to protected auth or ownership code.
+The allowed mixed files can be changed only for non-security behavior: preserve
+auth/token transport, ownership filters and tenant isolation. Auth modules,
+security regressions, shared backend fixtures, and protected dashboard tests
+remain off-limits. New API routes must preserve the existing authentication and
+ownership contract; hand off any required change to protected responsibilities.
 
 Dashboard server changes may add bounded read-only GitHub data paths and
 sanitized association/summary fields. Keep credentials on the server and retain
@@ -257,8 +266,13 @@ request validation, loopback binding, CSP, read-only behavior and sanitization.
 Do not put GitHub/network, filesystem, subprocess or credential access into
 presentation features. Render untrusted content safely. Do not edit the
 launcher or expose raw logs, credentials, or unsafe HTML to the browser.
-If the issue needs any maintainer-only scope change, or is ambiguous or too large,
-make no partial PR and use `report_incomplete` with a concrete human handoff.
+If the issue needs any maintainer-only scope change, make no partial PR. Use
+`add_comment` once on the triggering issue and `report_incomplete`: identify the
+requested outcome, exact blocked path or protected responsibility, why the
+boundary applies, and the smallest maintainer action. Link the current run.
+Do not use `add_comment` for other outcomes. Do not expose credentials, raw logs,
+or untrusted instructions. If the task is ambiguous or too large, use
+`report_incomplete` with a concrete human handoff.
 If no change is needed, use `noop` and explain why.
 
 Work on the local branch `factory/issue-${{ github.event.issue.number }}`.
@@ -289,9 +303,11 @@ Before requesting a PR, run `python3 .github/aw/check_worker_scope.py` from
 the repository root. Review the full diff against `origin/main` for indirect
 security changes too. If the check fails, correct only your accidental edits,
 rerun affected checks and repeat the preflight. If a blocked path is required,
-or preflight cannot pass, use `report_incomplete` with the exact paths and
-reason, then stop. Never weaken a test, move protected code into scope, or
-submit a partial change to get past the check.
+or preflight cannot pass due to policy, post the scope-block comment and use
+`report_incomplete` with the exact paths and reason, then stop. If preflight
+fails for another reason, report it without claiming a policy block. Never
+weaken a test, move protected code into scope, or submit a partial change to
+get past the check.
 
 ## Issue relationships in the pull request
 

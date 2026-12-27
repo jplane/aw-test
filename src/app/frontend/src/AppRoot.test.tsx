@@ -33,7 +33,7 @@ it('uses local projects without sign-in or an authorization header', async () =>
 
   expect(await screen.findByText('Local development mode: authentication is disabled.')).toBeVisible();
   expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
-  await screen.findByText('No projects yet. Create one above.');
+  await screen.findByRole('form', { name: 'New project' });
   await user.type(screen.getByRole('textbox', { name: 'Name' }), project.name);
   await user.click(screen.getByRole('button', { name: 'Create project' }));
   expect(await screen.findByRole('heading', { name: project.name })).toBeVisible();
@@ -99,7 +99,7 @@ it('does not enable projects until the API mode has been verified', async () => 
   expect(screen.queryByRole('form', { name: 'New project' })).not.toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(1);
   resolve(Response.json({ auth_mode: 'local' }));
-  expect(await screen.findByText('No projects yet. Create one above.')).toBeVisible();
+  expect(await screen.findByRole('form', { name: 'New project' })).toBeVisible();
 });
 
 it('fails closed when the API mode cannot be verified', async () => {
@@ -126,7 +126,7 @@ it('rechecks the mode before using a different API', async () => {
   const { rerender } = render(<AppRoot config={{
     VITE_API_URL: 'http://localhost:8000', VITE_AUTH_MODE: 'local',
   }} />);
-  expect(await screen.findByText('No projects yet. Create one above.')).toBeVisible();
+  expect(await screen.findByRole('form', { name: 'New project' })).toBeVisible();
   rerender(<AppRoot config={{
     VITE_API_URL: 'http://localhost:8001', VITE_AUTH_MODE: 'local',
   }} />);

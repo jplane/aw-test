@@ -3,6 +3,7 @@ import { useMsal } from '@azure/msal-react';
 import { useMemo, useState } from 'react';
 import { projectsApi } from './api';
 import { Projects } from './projects/Projects';
+import { AppShell } from './shell/AppShell';
 
 export function App({ apiUrl, scope }: { apiUrl: string; scope: string }) {
   const { instance, accounts, inProgress } = useMsal();
@@ -54,35 +55,20 @@ export function App({ apiUrl, scope }: { apiUrl: string; scope: string }) {
 
   const busy = inProgress !== InteractionStatus.None;
   return (
-    <main>
-      <header>
-        <h1>Projects</h1>
-        {account && <button disabled={busy} onClick={signOut}>Sign out</button>}
-      </header>
-      {error && <p role="alert">{error}</p>}
-      {accounts.length > 1 && (
-        <label>Account
-          <select value={account?.homeAccountId ?? ''} disabled={busy} onChange={(event) => {
-            const next = accounts.find(({ homeAccountId }) => homeAccountId === event.target.value);
-            if (next) {
-              instance.setActiveAccount(next);
-              setSelected(next.homeAccountId);
-              setError('');
-            }
-          }}>
-            {!account && <option value="" disabled>Select an account</option>}
-            {accounts.map((entry) => (
-              <option key={entry.homeAccountId} value={entry.homeAccountId}>{entry.username}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      {account ? (
+    <AppShell accounts={accounts.map(({ homeAccountId, username }) => ({ id: homeAccountId, username }))}
+      selectedAccount={account?.homeAccountId} busy={busy} error={error}
+      onSignIn={signIn} onSignOut={signOut} onSelectAccount={(id) => {
+        const next = accounts.find(({ homeAccountId }) => homeAccountId === id);
+        if (next) {
+          instance.setActiveAccount(next);
+          setSelected(next.homeAccountId);
+          setError('');
+        }
+      }}>
+      {account && (
         <Projects key={account.homeAccountId} api={api} reconnect={reconnect} sessionRevision={revision}
           authBusy={busy} interactionRequired={(cause) => cause instanceof InteractionRequiredAuthError} />
-      ) : accounts.length < 2 && (
-        <button disabled={busy} onClick={signIn}>Sign in with Microsoft</button>
       )}
-    </main>
+    </AppShell>
   );
 }

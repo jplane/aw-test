@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError, projectsApi, type Project } from '../api';
+import { ApiError, makeProjectsApi, type Project } from './api';
 import styles from './Projects.module.css';
 
 const pageSize = 25;
@@ -15,7 +15,7 @@ function message(cause: unknown) {
 }
 
 export function Projects({ api, reconnect, authBusy, interactionRequired, sessionRevision, allowReconnect = true }: {
-  api: ReturnType<typeof projectsApi>;
+  api: ReturnType<typeof makeProjectsApi>;
   reconnect: () => Promise<void>;
   authBusy: boolean;
   interactionRequired: (cause: unknown) => boolean;

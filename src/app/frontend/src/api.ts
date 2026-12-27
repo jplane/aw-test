@@ -1,27 +1,31 @@
-export type ProjectInput = { name: string; description: string | null };
-export type Project = ProjectInput & { id: string; created_at: string; updated_at: string };
+import { ApiError, makeProjectsApi, type ProjectRequest } from './projects/api';
 
-export class ApiError extends Error {
-  constructor(readonly status: number) {
-    super(`API request failed (${status})`);
-  }
-}
+export { ApiError } from './projects/api';
+export type { Project, ProjectInput } from './projects/api';
 
 export function projectsApi(base: string, getToken: () => Promise<string>) {
-  return makeProjectsApi(base, getToken);
+  return makeProjectsApi(projectTransport(base, getToken));
 }
 
 export function localProjectsApi(base: string) {
-  return makeProjectsApi(base);
+  return makeProjectsApi(projectTransport(base));
 }
 
-function makeProjectsApi(base: string, getToken?: () => Promise<string>) {
-  async function send(
-    path: string,
-    method: string,
-    body?: ProjectInput,
-    signal?: AbortSignal,
-  ): Promise<Response> {
+function projectTransport(base: string, getToken?: () => Promise<string>): ProjectRequest {
+  return async (path, method, body, signal) => {
+    if (path && !path.startsWith('?')) {
+      const segment = path.startsWith('/') ? path.slice(1) : '';
+      let decoded = '';
+      try {
+        decoded = decodeURIComponent(segment);
+      } catch {
+        throw new Error('Invalid project path');
+      }
+      if (!segment || decoded === '.' || decoded === '..' || /[/\\?#]/.test(decoded)) {
+        throw new Error('Invalid project path');
+      }
+    }
+    if (path.startsWith('?') && path.includes('#')) throw new Error('Invalid project path');
     const headers = new Headers();
     if (getToken) headers.set('Authorization', `Bearer ${await getToken()}`);
     if (body) headers.set('Content-Type', 'application/json');
@@ -30,17 +34,5 @@ function makeProjectsApi(base: string, getToken?: () => Promise<string>) {
     });
     if (!response.ok) throw new ApiError(response.status);
     return response;
-  }
-
-  return {
-    async list(offset: number, limit: number, signal: AbortSignal): Promise<Project[]> {
-      return (await send(`?offset=${offset}&limit=${limit}`, 'GET', undefined, signal)).json();
-    },
-    async save(project: ProjectInput, id?: string): Promise<void> {
-      await send(id ? `/${encodeURIComponent(id)}` : '', id ? 'PUT' : 'POST', project);
-    },
-    async remove(id: string): Promise<void> {
-      await send(`/${encodeURIComponent(id)}`, 'DELETE');
-    },
   };
 }

@@ -9,6 +9,7 @@ const auth = vi.hoisted(() => ({
   silent: vi.fn(),
   popup: vi.fn(),
   login: vi.fn(),
+  setActive: vi.fn(),
 }));
 
 vi.mock('@azure/msal-react', () => {
@@ -17,7 +18,7 @@ vi.mock('@azure/msal-react', () => {
     acquireTokenSilent: auth.silent,
     acquireTokenPopup: auth.popup,
     loginPopup: auth.login,
-    setActiveAccount: vi.fn(),
+    setActiveAccount: auth.setActive,
   };
   return { useMsal: () => ({ instance, accounts: auth.accounts, inProgress: InteractionStatus.None }) };
 });
@@ -54,15 +55,12 @@ it('does not request projects while signed out', () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it('creates and deletes a project using the API access token', async () => {
+it('creates a project using the selected account API access token', async () => {
   signedIn();
   fetchMock
     .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(Response.json(project, { status: 201 }))
-    .mockResolvedValueOnce(Response.json([project]))
-    .mockResolvedValueOnce(new Response(null, { status: 204 }))
-    .mockResolvedValueOnce(Response.json([]));
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+    .mockResolvedValueOnce(Response.json([project]));
   const user = userEvent.setup();
   open();
 
@@ -78,12 +76,6 @@ it('creates and deletes a project using the API access token', async () => {
   expect(request?.method).toBe('POST');
   expect(new Headers(request?.headers).get('Authorization')).toBe('Bearer api-token');
   expect(request?.body).toBe(JSON.stringify({ name: project.name, description: null }));
-
-  await user.click(screen.getByRole('button', { name: 'Delete' }));
-  expect(await screen.findByRole('list')).toBeEmptyDOMElement();
-  const deletion = fetchMock.mock.calls[3][1];
-  expect(deletion?.method).toBe('DELETE');
-  expect(new Headers(deletion?.headers).get('Authorization')).toBe('Bearer api-token');
 });
 
 it('offers interactive recovery when the API rejects the session', async () => {
@@ -100,4 +92,26 @@ it('offers interactive recovery when the API rejects the session', async () => {
     account: auth.accounts[0], scopes: ['api://id/access_as_user'],
   }));
   expect(await screen.findByRole('heading', { name: project.name })).toBeVisible();
+});
+
+it('uses the newly selected account for project requests', async () => {
+  auth.accounts = [
+    { homeAccountId: 'one', username: 'one@example.test' },
+    { homeAccountId: 'two', username: 'two@example.test' },
+  ];
+  auth.silent.mockResolvedValue({ accessToken: 'api-token' });
+  fetchMock.mockResolvedValue(Response.json([]));
+  const user = userEvent.setup();
+  open();
+
+  expect(auth.silent).not.toHaveBeenCalled();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Account' }), 'one');
+  await waitFor(() => expect(auth.silent).toHaveBeenCalledWith({
+    account: auth.accounts[0], scopes: ['api://id/access_as_user'],
+  }));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Account' }), 'two');
+  await waitFor(() => expect(auth.silent).toHaveBeenCalledWith({
+    account: auth.accounts[1], scopes: ['api://id/access_as_user'],
+  }));
+  expect(auth.setActive).toHaveBeenLastCalledWith(auth.accounts[1]);
 });

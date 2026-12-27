@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -40,5 +41,19 @@ class ProjectOutput(ProjectFields):
     updated_at: datetime
 
 
-def project_order() -> tuple[ColumnElement[datetime], ColumnElement[UUID]]:
+@dataclass(frozen=True)
+class ProjectListOptions:
+    limit: int
+    offset: int
+
+
+def project_list_filters(
+    _options: ProjectListOptions,
+) -> tuple[ColumnElement[bool], ...]:
+    return ()
+
+
+def project_order(
+    _options: ProjectListOptions,
+) -> tuple[ColumnElement[datetime], ColumnElement[UUID]]:
     return Project.created_at.desc(), Project.id.desc()
