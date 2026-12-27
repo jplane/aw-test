@@ -1106,17 +1106,18 @@ def review_request_time(github, number, requested):
     return min(order[0] for order, _ in latest.values())
 
 
-def review_status(github, pr):
-    number = pr["number"]
-    data = pages(github, f"/pulls/{number}/reviews?per_page=100")
+def review_decisions(pr, reviews):
+    """Apply the same human review decisions to live and collected PRs."""
     head = _validated_head_sha(pr)
     latest = {}
+    blockers = set()
+    timing = {}
     author = (pr.get("user") or {}).get("id")
     worker = bool(
         re.fullmatch(r"factory/issue-[1-9][0-9]*", pr["head"].get("ref") or "")
     )
     for review in sorted(
-        data.get("data") or [],
+        reviews,
         key=lambda r: (r.get("submitted_at") or "", r.get("id", 0)),
     ):
         user = review.get("user") or {}
@@ -1127,11 +1128,37 @@ def review_status(github, pr):
             and review.get("state") in ("CHANGES_REQUESTED", "APPROVED", "DISMISSED")
         ):
             latest[user["id"]] = review
+            if review["state"] == "CHANGES_REQUESTED":
+                if not blockers:
+                    timing["changes_requested_at"] = timestamp(
+                        review.get("submitted_at")
+                    )
+                blockers.add(user["id"])
+            elif user["id"] in blockers:
+                blockers.remove(user["id"])
+                if not blockers:
+                    # A dismissed review's submission is not its dismissal time.
+                    timing["review_resumed_at"] = (
+                        timestamp(review.get("submitted_at"))
+                        if review["state"] == "APPROVED"
+                        else None
+                    )
     # A push does not clear a change request or restore a superseded approval.
     approved = head is not None and any(
         review["state"] == "APPROVED" and review.get("commit_id") == head
         for review in latest.values()
     )
+    return {
+        **timing,
+        "changes_requested": bool(blockers),
+        "review_required": worker and not approved,
+    }
+
+
+def review_status(github, pr):
+    number = pr["number"]
+    data = pages(github, f"/pulls/{number}/reviews?per_page=100")
+    decisions = review_decisions(pr, data.get("data") or [])
     requested = {
         ("requested_reviewer", user.get("id"))
         for user in pr.get("requested_reviewers") or []
@@ -1140,14 +1167,15 @@ def review_status(github, pr):
     requested.update(
         ("requested_team", team.get("id")) for team in pr.get("requested_teams") or []
     )
-    return {
-        "review_unknown": data.get("data") is None or bool(data.get("truncated")),
-        "changes_requested": any(
-            review["state"] == "CHANGES_REQUESTED" for review in latest.values()
-        ),
-        "review_required": bool(requested) or (worker and not approved),
-        "review_requested_at": review_request_time(github, number, requested),
-    }
+    decisions["review_unknown"] = data.get("data") is None or bool(
+        data.get("truncated")
+    )
+    if requested:
+        decisions["review_required"] = True
+        decisions["review_requested_at"] = review_request_time(
+            github, number, requested
+        )
+    return decisions
 
 
 def snapshot(github, history=None):
@@ -1200,6 +1228,9 @@ def snapshot(github, history=None):
         }
     results["admitted"] = []
     deadline = time.monotonic() + 4
+    collected = {
+        (r["id"], r["attempt"]) for r in history.get("runs", []) if r.get("issue")
+    }
     for run in (results["runs"].get("data") or {}).get("workflow_runs", []):
         if (
             run.get("path") != WORKER
@@ -1207,10 +1238,23 @@ def snapshot(github, history=None):
             or run.get("head_branch") != "main"
             or (run.get("head_repository") or {}).get("full_name") != FULL_REPO
             or (run.get("repository") or {}).get("full_name") != FULL_REPO
-            or run.get("status") not in ACTIVE
             or not positive(run.get("run_attempt"))
             or not positive(run.get("id"))
         ):
+            continue
+        at = timestamp(run.get("run_started_at"))
+        completed = run.get("status") == "completed"
+        if completed:
+            # Short workers can start and finish entirely between collector passes.
+            if (
+                not history.get("cutover")
+                or not at
+                or at < max(history["cutover"], history.get("checked", 0))
+                or run.get("conclusion") == "skipped"
+                or (run["id"], run["run_attempt"]) in collected
+            ):
+                continue
+        elif run.get("status") not in ACTIVE:
             continue
         listing = github.get(
             f"/actions/runs/{run['id']}/artifacts?per_page=100", deadline=deadline
@@ -1218,14 +1262,14 @@ def snapshot(github, history=None):
         number = admission(
             github, run, (listing.get("data") or {}).get("artifacts", []), deadline
         )
-        at = timestamp(run.get("run_started_at"))
         if number and at and not listing.get("truncated"):
             results["admitted"].append(
                 {
                     "id": run["id"],
                     "attempt": run["run_attempt"],
                     "issue": number,
-                    "state": run["status"],
+                    "state": run.get("conclusion") or run["status"],
+                    "end": timestamp(run.get("updated_at")) if completed else None,
                     "at": at,
                 }
             )

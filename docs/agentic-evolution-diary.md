@@ -7,6 +7,18 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-27: Reconcile human decisions and newer worker attempts
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6521271644)
+prompted tests of a human requesting changes after checks passed and a
+newer worker finishing between polls. The collector and HUD now use the
+same human decisions. The HUD distinguishes mandatory waits from explicit
+requests and suppresses superseded failures only for matching admissions.
+The review gate and worker permissions are unchanged. See the
+[collector](../scripts/test_collect_lineage.py), [projection](../src/factory/dashboard/test_lineage.py)
+and [attention](../src/factory/dashboard/test_ui.cjs) regressions. Live
+verification remains pending rollout approval.
+
 ## 2026-12-26: Reconcile missing PRs before counting a delivery
 
 The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6519098107)

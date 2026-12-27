@@ -5,7 +5,7 @@ import zipfile
 from unittest.mock import Mock
 
 from lineage import DAY, REQUIRED, admission, pr_state, project, usage_window
-from server import pages, review_status
+from server import WORKER, pages, review_status, snapshot
 
 NOW = 1735689600
 
@@ -170,6 +170,161 @@ class FlowTests(unittest.TestCase):
                     item = project(snap, history)["items"][0]
                     self.assertEqual(item["stage"], "approve")
                     self.assertEqual(item["since"], expected)
+
+    def test_implicit_worker_review_wait_starts_at_checks_without_a_request_event(self):
+        snap = fixture()
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "draft": False,
+            "head": {"sha": "a" * 40, "ref": "factory/issue-7"},
+            "user": {"id": 1},
+        }
+        github = Mock()
+        github.get.return_value = {"data": []}
+        snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+        checks = evidence()
+        gate = next(
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+        )
+        gate.update(review_outcome="accepted", conclusion="success")
+        snap["checks"]["9"] = checks
+        result = project(snap, {"cutover": NOW - DAY})
+        self.assertEqual(result["items"][0]["stage"], "approve")
+        self.assertEqual(result["items"][0]["since"], NOW - 60)
+
+    def test_wait_resumes_only_after_the_last_change_request_clears(self):
+        snap = fixture()
+        snap["checks"]["9"] = evidence()
+        pr = {
+            "number": 9,
+            "issue_numbers": [7],
+            "head": {"sha": "a" * 40, "ref": "topic"},
+            "draft": False,
+        }
+        github = Mock()
+        reviews = []
+        github.get.side_effect = lambda path: {"data": reviews}
+        for user, state, second in [
+            (1, "CHANGES_REQUESTED", 10),
+            (2, "CHANGES_REQUESTED", 20),
+            (2, "APPROVED", 30),
+            (1, "APPROVED", 40),
+        ]:
+            reviews.append(
+                {
+                    "user": {"type": "User", "id": user},
+                    "state": state,
+                    "commit_id": "a" * 40,
+                    "submitted_at": f"2024-12-31T23:59:{second}Z",
+                }
+            )
+            snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+            item = project(snap, {"cutover": NOW - DAY})["items"][0]
+            self.assertEqual(item["stage"], "validate" if second < 40 else "approve")
+        self.assertEqual(item["since"], NOW - 20)
+
+    def test_worker_finished_between_passes_uses_its_own_admission(self):
+        snap = fixture()
+        github = Mock(token=None)
+        run = {
+            "id": 12,
+            "run_attempt": 2,
+            "path": WORKER,
+            "event": "issues",
+            "head_branch": "main",
+            "repository": {"full_name": "jplane/aw-test"},
+            "head_repository": {"full_name": "jplane/aw-test"},
+            "status": "completed",
+            "conclusion": "failure",
+            "run_started_at": "2024-12-31T23:59:00Z",
+            "updated_at": "2024-12-31T23:59:50Z",
+        }
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr(
+                "admission.json", json.dumps({"issue": 7, "run": 12, "attempt": 2})
+            )
+        github.download_artifact.return_value = {"data": archive.getvalue()}
+        sources = {
+            "/actions/workflows": {"workflows": []},
+            "/actions/runs": {"workflow_runs": [run]},
+            "/issues": snap["issues"]["data"],
+            "/pulls": [],
+            "/actions/runs/12/artifacts": {
+                "artifacts": [{"name": "factory-admission-2", "id": 55}]
+            },
+        }
+        github.get.side_effect = lambda path, **kwargs: {
+            "data": sources[path.split("?")[0]]
+        }
+        history = {
+            "cutover": NOW - DAY,
+            "checked": NOW - 90,
+            "runs": [
+                {
+                    "id": 11,
+                    "attempt": 1,
+                    "at": NOW - 120,
+                    "issue": 7,
+                    "state": "timed_out",
+                }
+            ],
+        }
+        result = snapshot(github, history)["flow"]
+        self.assertEqual([a["run"] for a in result["attention"]], [12])
+        self.assertEqual(result["items"][0]["since"], NOW - 10)
+
+    def test_new_worker_completion_cannot_revive_an_earlier_failure(self):
+        snap = fixture()
+        history = {
+            "cutover": NOW - DAY,
+            "runs": [
+                {
+                    "id": 11,
+                    "attempt": 1,
+                    "issue": 7,
+                    "state": "failure",
+                    "at": NOW - 900,
+                    "end": NOW - 800,
+                },
+                {
+                    "id": 12,
+                    "attempt": 1,
+                    "issue": 7,
+                    "state": "in_progress",
+                    "at": NOW - 300,
+                },
+            ],
+        }
+        snap["runs"] = {
+            "data": {
+                "workflow_runs": [
+                    {
+                        "id": 11,
+                        "run_attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                    },
+                    {
+                        "id": 12,
+                        "run_attempt": 1,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "updated_at": "2024-12-31T23:59:00Z",
+                    },
+                ]
+            }
+        }
+        result = project(snap, history)
+        self.assertEqual(result["attention"], [])
+        self.assertEqual(result["items"][0]["run"], 12)
+        self.assertEqual(result["items"][0]["status"], "Awaiting sync")
+        self.assertEqual(result["superseded_runs"], [11])
+        snap["runs"]["data"]["workflow_runs"][1]["conclusion"] = "timed_out"
+        self.assertEqual(
+            [alert["run"] for alert in project(snap, history)["attention"]], [12]
+        )
 
     def test_completed_attempt_cannot_keep_issue_in_build_after_refresh(self):
         snap = fixture()

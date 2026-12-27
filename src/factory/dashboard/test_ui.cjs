@@ -207,6 +207,18 @@ test("a worker timeout links to the issue and does not duplicate the failed run"
   assert.match(text(ui), /Worker timed out/);
 });
 
+test("a superseded worker failure does not return as a standalone run alert", async () => {
+  const data = fixture();
+  data.flow.attention = [];
+  data.flow.superseded_runs = [11];
+  const old = data.runs.data.workflow_runs[0];
+  Object.assign(old, { status: "completed", conclusion: "failure" });
+  data.runs.data.workflow_runs.push({ ...old, id: 21 });
+  const ui = await setup(data);
+  assert.equal(ui.control("attention-11-0"), undefined);
+  assert.ok(ui.control("attention-21-0"));
+});
+
 test("Learn decisions and workflow alerts are actionable without duplicating a worker failure", async () => {
   const data = fixture();
   data.runs.data.workflow_runs[0].status = "completed";

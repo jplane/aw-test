@@ -31,17 +31,20 @@ such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
 coverage. Only a complete, current read shows **Nothing waiting**.
 **Failed to start** links directly to the workflow run, even when startup
 failed before a worker could be associated with an issue.
-**Worker timed out** opens the affected issue in Triage. A later attempt
-supersedes the earlier timeout.
+**Worker timed out** opens the affected issue in Triage. A newer admitted
+run replaces the previous handoff. **Awaiting sync** means the run finished
+but the collector has not yet recorded its outcome.
 
 ![Focus on a failed check](../../../docs/images/factory-dashboard-focus.png)
 
 **Age** groups the same issues by elapsed time in their current stage:
 under 30 minutes, 30 minutes to 2 hours, 2 to 24 hours, or at least one day.
-Select a tile to return to Focus. For requested human or team reviews,
-the wait starts when both the required checks have cleared and a current
-request is outstanding. Missing or incomplete request history leaves the
-age unknown. Issues with no reliable start are listed separately.
+Select a tile to return to Focus. Mandatory worker review starts when the
+required checks clear, even without a named reviewer. For explicit requests,
+the wait also accounts for the outstanding request time. Requested changes
+return work to Validate; the approval wait resumes only after the last
+blocker clears. Missing or incomplete request history leaves the age unknown.
+Issues with no reliable start are listed separately.
 
 ![Age matrix](../../../docs/images/factory-dashboard-age.png)
 

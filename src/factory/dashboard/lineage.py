@@ -12,6 +12,15 @@ REPO = "jplane/aw-test"
 WORKER = ".github/workflows/factory-coding-worker.lock.yml"
 REQUIRED = {"frontend", "backend", "dashboard", "factory-policy", "factory-review"}
 ACTIVE = {"waiting", "pending", "in_progress", "queued", "requested"}
+HANDOFFS = {
+    "blocked": "Needs input",
+    "failure": "Worker stopped",
+    "cancelled": "Worker stopped",
+    "startup_failure": "Worker failed to start",
+    "timed_out": "Worker timed out",
+    "noop": "No change",
+    "unresolved": "Check worker result",
+}
 
 
 def timestamp(value):
@@ -260,30 +269,36 @@ def project(snapshot, history=None):
         if (pull["pr"], number) not in live_links
     }
     workers = {}
+    superseded = set()
     live = {r["id"]: r for r in (data("runs") or {}).get("workflow_runs", [])}
     for run in sorted(
         history.get("runs", []) + snapshot.get("admitted", []),
         key=lambda r: (r["at"], r["id"], r["attempt"]),
     ):
+        if not run.get("issue"):
+            continue
+        # Choose the newest admission before refreshing its outcome. A completed
+        # retry must not expose a failed predecessor as the current handoff.
+        prior = workers.get(run["issue"])
+        if (
+            prior
+            and prior["id"] != run["id"]
+            and live.get(prior["id"], {}).get("run_attempt") == prior["attempt"]
+        ):
+            superseded.add(prior["id"])
+        workers[run["issue"]] = run
+    for number, run in list(workers.items()):
         current = live.get(run["id"])
         if current and current.get("run_attempt") != run["attempt"]:
+            del workers[number]
             continue
         if current and run["state"] in ACTIVE and current["status"] == "completed":
             conclusion = current.get("conclusion")
-            if conclusion not in (
-                "failure",
-                "timed_out",
-                "startup_failure",
-                "cancelled",
-            ):
-                continue
-            run = {
+            workers[number] = {
                 **run,
-                "state": conclusion,
+                "state": conclusion or "completed",
                 "end": timestamp(current.get("updated_at")),
             }
-        if run.get("issue"):
-            workers[run["issue"]] = run
     pending, cycles, merged = deliveries(
         history, links.keys() | awaiting_sync, workers, now
     )
@@ -342,13 +357,21 @@ def project(snapshot, history=None):
                         for c in result["data"]["check_runs"]
                         if c["name"] in REQUIRED
                     ]
-                    if status == "Review requested":
+                    if status == "Review requested" and "review_requested_at" in pr:
                         completed.append(pr.get("review_requested_at"))
+                    if "review_resumed_at" in pr:
+                        completed.append(pr["review_resumed_at"])
                     since = max(completed) if all(completed) else None
                 elif stage == "validate":
                     previous = history.get("pulls", {}).get(str(pr["number"]), {})
                     if previous.get("at_gate"):
                         since = None
+                        if (
+                            status == "Changes requested"
+                            and pr.get("head_sha")
+                            and previous.get("head") == pr["head_sha"]
+                        ):
+                            since = pr.get("changes_requested_at")
                     elif "validation_at" in previous:
                         since = previous["validation_at"]
                 choices.append((stage, status, since, pr["number"]))
@@ -373,29 +396,15 @@ def project(snapshot, history=None):
             stage, status, since = "build", "Worker active", worker["at"]
         elif ready:
             stage, status, since = "triage", "Ready", info.get("ready")
-            if (
-                worker
-                and worker["at"] >= (since or 0)
-                and worker["state"]
-                in (
-                    "blocked",
-                    "failure",
-                    "timed_out",
-                    "startup_failure",
-                    "cancelled",
-                    "noop",
-                    "unresolved",
-                )
-            ):
-                status = {
-                    "noop": "No change",
-                    "blocked": "Needs input",
-                    "startup_failure": "Worker failed to start",
-                    "timed_out": "Worker timed out",
-                    "unresolved": "Check worker result",
-                }.get(worker["state"], "Worker stopped")
-                alerts.append({"issue": number, "run": worker["id"], "action": status})
-                since = worker.get("end")
+            if worker and worker["at"] >= (since or 0):
+                outcome = worker["state"]
+                if outcome in ("success", "completed"):
+                    status, since = "Awaiting sync", worker.get("end")
+                elif outcome in HANDOFFS:
+                    status, since = HANDOFFS[outcome], worker.get("end")
+                    alerts.append(
+                        {"issue": number, "run": worker["id"], "action": status}
+                    )
         else:
             stage, status, since = (
                 "backlog",
@@ -428,6 +437,7 @@ def project(snapshot, history=None):
         "stale": bool(start and now - history.get("checked", 0) > 3600),
         "items": rows,
         "attention": alerts,
+        "superseded_runs": sorted(superseded),
         "attention_partial": attention_partial,
         "pending": [{"issue": k, "prs": v} for k, v in pending.items()],
         "cycles": cycles,

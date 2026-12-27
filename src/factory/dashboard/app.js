@@ -338,7 +338,7 @@ function alerts() {
       .filter((w) => /\/(factory-|publish-images|deploy-azure|research-issue)/.test(w.path))
       .map((w) => w.id),
   );
-  const seen = new Set(result.map((a) => a.run));
+  const seen = new Set([...result.map((a) => a.run), ...(snapshot.flow.superseded_runs || [])]);
   for (const run of runs()) {
     const startupFailed = run.conclusion === "startup_failure";
     if (!valid(run.id) || seen.has(run.id) || (!startupFailed && !workflows.has(run.workflow_id))) continue;

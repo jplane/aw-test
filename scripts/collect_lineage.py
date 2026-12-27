@@ -457,7 +457,9 @@ class Collector:
             except ResourceNotFoundError:
                 previous = {}
             check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
-            item["at_gate"] = pr_state(pr, check_state)[0] in ("approve", "delivery")
+            decisions = server.review_decisions(pr, reviews)
+            stage, status, _ = pr_state({**pr, **decisions}, check_state)
+            item["at_gate"] = stage in ("approve", "delivery")
             if not item["at_gate"]:
                 # A changed head after review is a new validation interval. Only
                 # use a source event; polling time would understate the wait.
@@ -472,6 +474,8 @@ class Collector:
                         if previous["head"] != head and starts and all(starts)
                         else None
                     )
+                    if previous["head"] == head and status == "Changes requested":
+                        item["validation_at"] = decisions["changes_requested_at"]
                 else:
                     item["validation_at"] = previous.get(
                         "validation_at", item["created"]
