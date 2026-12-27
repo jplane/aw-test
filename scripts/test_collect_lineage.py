@@ -500,13 +500,147 @@ class CollectorTests(unittest.TestCase):
         self.assertNotIn("merges", result)
         self.assertEqual(result["checked"], 0)
 
+    def test_worker_retries_admission_after_usage_was_cached(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        collector = collect.Collector(service, Mock())
+        run = {
+            "id": 5,
+            "workflow_id": 12,
+            "path": collect.WORKER,
+            "event": "issues",
+            "head_branch": "main",
+            "head_repository": {"full_name": collect.REPO},
+            "repository": {"full_name": collect.REPO},
+            "run_attempt": 1,
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": collect.iso(collector.start),
+            "updated_at": collect.iso(collector.start + 5),
+        }
+
+        def pages(path, key):
+            if key == "artifacts":
+                return [{"id": 7, "name": "factory-admission-1"}]
+            return runs_in_range(path, [run])
+
+        with (
+            patch.object(collector, "pages", side_effect=pages),
+            patch.object(
+                collect.server, "gh_aw_usage", return_value={"runs": [{"aic": 3}]}
+            ),
+            patch.object(collect, "admission", side_effect=[None, 71]),
+            patch.object(
+                collect,
+                "artifact",
+                return_value=[
+                    {
+                        "type": "create_pull_request",
+                        "status": "success",
+                        "staged": False,
+                        "url": "https://github.com/jplane/aw-test/pull/72",
+                    }
+                ],
+            ),
+        ):
+            first = list(collector.runs([]))
+            self.assertNotIn("issue", first[0])
+            self.assertEqual(first[0]["usage"]["aic"], 3)
+            recovered = list(collector.runs(first))
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual((recovered[0]["issue"], recovered[0]["pr"]), (71, 72))
+
+    def test_retry_links_only_one_matching_bot_pr_created_during_admitted_attempt(self):
+        service = Mock()
+        service.get_table_client.return_value = Table()
+        collector = collect.Collector(service, Mock())
+        now = collector.now
+        run = {
+            "id": 5,
+            "workflow_id": 12,
+            "path": collect.WORKER,
+            "event": "issues",
+            "status": "completed",
+            "conclusion": "success",
+            "run_attempt": 2,
+            "created_at": collect.iso(now - 1000),
+            "run_started_at": collect.iso(now - 30),
+            "updated_at": collect.iso(now),
+        }
+        pr = {
+            "number": 72,
+            "user": {"login": "github-actions[bot]"},
+            "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+            "head": {
+                "ref": "factory/issue-71",
+                "repo": {"full_name": collect.REPO},
+                "sha": "a" * 40,
+            },
+            "created_at": collect.iso(now - 15),
+        }
+        prs = []
+        with (
+            patch.object(
+                collector,
+                "pages",
+                side_effect=lambda path, key=None: [] if key == "artifacts" else prs,
+            ),
+            patch.object(collect, "admission", return_value=71),
+            patch.object(collect, "artifact") as artifact,
+            patch.object(collect.server, "gh_aw_usage") as usage,
+        ):
+            for candidates in (
+                [{**pr, "created_at": collect.iso(now - 40)}],
+                [{**pr, "user": {"login": "someone-else"}}],
+                [{**pr, "head": {**pr["head"], "repo": {"full_name": "other/fork"}}}],
+                [{**pr, "head": {**pr["head"], "ref": "factory/issue-99"}}],
+                [pr, {**pr, "number": 73}],
+            ):
+                prs[:] = candidates
+                self.assertNotIn("pr", collector.run_record(run))
+            prs[:] = [pr]
+            self.assertEqual(collector.run_record(run)["pr"], 72)
+            artifact.assert_not_called()
+            usage.assert_not_called()
+
+    def test_recovered_admission_revisits_a_closed_pr_with_missing_link(self):
+        service = Mock()
+        table = Table()
+        service.get_table_client.return_value = table
+        github = Mock()
+        github.get.side_effect = lambda path, **kwargs: {
+            "data": {"workflow_runs": []} if path.startswith("/actions/runs?") else [],
+            "truncated": False,
+        }
+        collector = collect.Collector(service, github)
+        collector.save("pulls", 72, {"pr": 72, "open": False, "issues": []})
+        collector.save(
+            "runs",
+            "5:2",
+            {
+                "id": 5,
+                "attempt": 2,
+                "at": collector.start,
+                "state": "created",
+                "pr": 72,
+                "issue": 71,
+            },
+        )
+        with patch.object(collector, "pull") as revisit:
+            collector.reconcile()
+        revisit.assert_called_once_with(72, {72: 71})
+
     def test_attempt_scoped_worker_link_requires_a_successful_same_repo_output(self):
         now = 1735689600
         table = Table()
         service = Mock()
         service.get_table_client.return_value = table
         github = Mock()
-        github.get.return_value = {"data": {"artifacts": []}, "truncated": False}
+        github.get.side_effect = lambda path, **kwargs: {
+            "data": {"artifacts": []} if "/artifacts?" in path else [],
+            "truncated": False,
+        }
         run = {
             "id": 5,
             "workflow_id": 12,

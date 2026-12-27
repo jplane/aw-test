@@ -200,7 +200,21 @@ class Collector:
                 return
         raise ValueError("GitHub pagination budget exceeded")
 
-    def run_record(self, run, *, latest=True):
+    def retry_pull(self, issue, start, end):
+        """A retry's run-wide safe-output artifact cannot identify its PR."""
+        if not positive(issue) or not start or not end or end < start:
+            return None
+        path = f"/pulls?state=all&base=main&head=jplane%3Afactory%2Fissue-{issue}"
+        matches = {
+            pr["number"]
+            for pr in self.pages(path)
+            if positive(pr.get("number"))
+            and server.factory_issue(pr) == issue
+            and start <= (timestamp(pr.get("created_at")) or 0) <= end
+        }
+        return matches.pop() if len(matches) == 1 else None
+
+    def run_record(self, run, *, latest=True, known_issue=None):
         number = run["id"]
         attempt = run["run_attempt"]
         record = {
@@ -229,8 +243,13 @@ class Collector:
         if run["path"] != WORKER or run["event"] != "issues":
             return record
         items = list(self.pages(f"/actions/runs/{number}/artifacts", "artifacts"))
-        issue = admission(self.github, run, items, self.deadline)
+        issue = known_issue or admission(self.github, run, items, self.deadline)
         if not issue:
+            if any(
+                a.get("name") == f"factory-admission-{attempt}" and not a.get("expired")
+                for a in items
+            ):
+                record["admission_pending"] = True
             return record
         record["issue"] = issue
         if run["status"] == "completed":
@@ -248,6 +267,12 @@ class Collector:
             )
             if record["state"] == "success":
                 record["state"] = "unresolved"
+                if not unambiguous:
+                    pr = self.retry_pull(
+                        issue, timestamp(run.get("run_started_at")), record["end"]
+                    )
+                    if pr:
+                        record.update(pr=pr, state="created")
             for row in executions:
                 if row.get("status") != "success" or row.get("staged"):
                     continue
@@ -300,12 +325,21 @@ class Collector:
         outside_window = set()
         for run in stored:
             key = run["id"], run["attempt"]
-            if run["at"] < since and run["state"] not in ACTIVE and not run.get("pr"):
+            if (
+                run["at"] < since
+                and run["state"] not in ACTIVE
+                and not run.get("pr")
+                and not run.get("admission_pending")
+            ):
                 # Retain the replay boundary, not the entire old usage payload.
                 outside_window.add(key)
             else:
                 records[key] = run
-        unfinished = {key for key, r in records.items() if r["state"] in ACTIVE}
+        unfinished = {
+            key
+            for key, r in records.items()
+            if r["state"] in ACTIVE or r.get("admission_pending")
+        }
 
         def observe(run, *, latest):
             key = (run["id"], run["run_attempt"])
@@ -316,16 +350,18 @@ class Collector:
             if at < self.start or (at < since and key not in unfinished):
                 return False
             unfinished.discard(key)
-            if old.get("usage") and old.get("state") in (
-                "created",
-                "success",
-                "noop",
-                "blocked",
-                "failure",
+            worker = run["path"] == WORKER and run["event"] == "issues"
+            if (
+                (not worker or old.get("issue"))
+                and (old.get("usage") or not latest or key[1] > 1)
+                and old.get("state")
+                in ("created", "success", "noop", "blocked", "failure")
             ):
                 return True
-            record = self.run_record(run, latest=latest)
+            record = self.run_record(run, latest=latest, known_issue=old.get("issue"))
             records[key] = {**old, **record}
+            if not record.get("admission_pending"):
+                records[key].pop("admission_pending", None)
             self.save("runs", f"{key[0]}:{key[1]}", records[key])
             return True
 
@@ -500,7 +536,8 @@ class Collector:
         worker_links = {r["pr"]: r["issue"] for r in runs if r.get("pr")}
         pulls = set(worker_links)
         for _, pull in self.rows("pulls"):
-            pulls.discard(pull["pr"])
+            if worker_links.get(pull["pr"]) in pull["issues"]:
+                pulls.discard(pull["pr"])
         for item in self.pages(f"/issues?state=all&since={iso(self.since)}"):
             if "pull_request" in item:
                 pulls.add(item["number"])

@@ -7,6 +7,18 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-26: Recover worker links and qualify attention counts
+
+The [review summary](https://github.com/jplane/aw-test/pull/117#pullrequestreview-6518955267)
+flagged missing worker links and incomplete reads. Cached spend could prevent
+a second admission read, and a retry could lack a closing reference.
+[PR #114](https://github.com/jplane/aw-test/pull/114) illustrates the
+non-closing branch convention. Recheck the attempt receipt and require a
+unique same-repository bot PR within the admitted retry before linking it.
+The HUD now distinguishes partial alert coverage from an empty queue.
+[Collector](../scripts/test_collect_lineage.py) and [UI](../src/factory/dashboard/test_ui.cjs)
+regressions cover these paths. A live post-cutover retry remains unverified.
+
 ## 2026-12-26: Keep lineage maintenance independent of HUD limits
 
 [Review of #117](https://github.com/jplane/aw-test/pull/117#discussion_r5064231669)

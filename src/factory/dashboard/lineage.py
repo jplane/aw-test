@@ -204,12 +204,23 @@ def project(snapshot, history=None):
     checks = snapshot.get("checks", {})
     links = defaultdict(list)
     alerts = []
+    attention_partial = bool(snapshot.get("admission_incomplete")) or any(
+        run.get("admission_pending") for run in history.get("runs", [])
+    )
     partial = any(
         (snapshot.get(key) or {}).get(flag)
         for key in ("issues", "pulls")
         for flag in ("error", "truncated")
     )
     for pr in data("pulls"):
+        result = checks.get(str(pr["number"]), {})
+        if (
+            pr.get("review_unknown")
+            or result.get("error")
+            or result.get("truncated")
+            or not (result.get("data") or {}).get("check_runs")
+        ):
+            attention_partial = True
         for number in pr["issue_numbers"]:
             links[number].append(pr)
         if not pr["issue_numbers"]:
@@ -260,6 +271,8 @@ def project(snapshot, history=None):
             for pr in prs:
                 result = checks.get(str(pr["number"]), {})
                 stage, status, job = pr_state(pr, result)
+                if status in ("Checks unknown", "Review unknown"):
+                    attention_partial = True
                 if stage == "approve" or status in ("CI failed", "Changes requested"):
                     alerts.append(
                         {
@@ -353,6 +366,7 @@ def project(snapshot, history=None):
         "stale": bool(start and now - history.get("checked", 0) > 3600),
         "items": rows,
         "attention": alerts,
+        "attention_partial": attention_partial,
         "pending": [{"issue": k, "prs": v} for k, v in pending.items()],
         "cycles": cycles,
         "median": statistics.median(row["seconds"] for row in cycles)

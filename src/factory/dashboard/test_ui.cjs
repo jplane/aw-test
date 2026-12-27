@@ -226,6 +226,46 @@ test("an earlier Learn success or failure cannot replace newer findings and atte
   }
 });
 
+test("attention distinguishes an empty queue from incomplete sources", async () => {
+  const clean = fixture();
+  clean.flow.attention = [];
+  assert.match(text(await setup(clean)), /Nothing waiting/);
+  for (const change of [
+    (s) => {
+      s.runs.truncated = true;
+    },
+    (s) => {
+      s.workflows = { data: null, error: "Unavailable" };
+    },
+    (s) => {
+      s.relay.state = "unknown";
+    },
+    (s) => {
+      s.flow.stale = true;
+    },
+    (s) => {
+      s.flow.attention_partial = true;
+    },
+  ]) {
+    const data = fixture();
+    data.flow.attention = [];
+    change(data);
+    const ui = await setup(data);
+    assert.doesNotMatch(text(ui), /Nothing waiting/);
+    assert.match(ui.control("attention").textContent, /—/);
+    ui.control("attention").click();
+    assert.match(ui.elements.dialog.textContent, /Partial|Stale/);
+  }
+  const failed = await setup(clean, {
+    initialFetch: async (url) => ({
+      ok: url !== "/api/learn",
+      json: async () => (url === "/api/snapshot" ? clean : evidence(url)),
+    }),
+  });
+  assert.doesNotMatch(text(failed), /Nothing waiting/);
+  assert.match(failed.control("attention").textContent, /—/);
+});
+
 test("zero, missing and independently failed health samples stay distinct", async () => {
   const data = fixture();
   const ui = await setup(data, {

@@ -26,6 +26,9 @@ issue in Validate across pushes. Only a reviewer's latest decision can count
 as approval, and it must match the current head. Automatic clearances bypass Approve.
 **Deployments** shows pending work, verified history, serving revisions and
 publication links. **Activity** opens relay, worker and workflow status.
+If an alert source is incomplete, **Needs attention** shows a lower bound
+such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
+coverage. Only a complete, current read shows **Nothing waiting**.
 
 ![Focus on a failed check](../../../docs/images/factory-dashboard-focus.png)
 

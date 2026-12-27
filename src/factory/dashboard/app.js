@@ -44,7 +44,8 @@ let snapshot,
 let windowSize = "15m",
   healthData = {},
   healthVersion = 0,
-  learnVersion = 0;
+  learnVersion = 0,
+  learnLoading = false;
 let view, stage, selected, page, filter;
 const phases = new Map();
 
@@ -388,6 +389,21 @@ function alertButton(a) {
 }
 function attention(vertical = false) {
   const all = alerts();
+  const incomplete =
+    snapshot.flow.partial ||
+    snapshot.flow.attention_partial ||
+    snapshot.checks_limit_reached ||
+    !Array.isArray(snapshot.issues?.data) ||
+    !Array.isArray(snapshot.pulls?.data) ||
+    !Array.isArray(snapshot.runs?.data?.workflow_runs) ||
+    !Array.isArray(snapshot.workflows?.data?.workflows) ||
+    [snapshot.runs, snapshot.workflows].some((source) => source.error || source.truncated) ||
+    learnLoading ||
+    !Array.isArray(findings?.issues) ||
+    findings.incomplete ||
+    (snapshot.relay?.enabled && !["up", "error"].includes(snapshot.relay.state));
+  const coverage = stale || snapshot.flow.stale ? "Stale" : incomplete ? "Partial" : "";
+  const count = coverage ? (all.length ? `${all.length}+` : "—") : all.length;
   return node(
     "section",
     `${vertical ? "alert pad stack" : "attention"} panel`,
@@ -395,15 +411,13 @@ function attention(vertical = false) {
       button(
         "row",
         "attention",
-        () => modal("Needs attention", ...all.map(alertButton)),
+        () => modal("Needs attention", coverage && small(coverage), ...all.map(alertButton)),
         "Needs attention",
-        span("count bad", all.length),
+        span("count bad", count),
         all.length > 3 && icon("next"),
       ),
     ),
-    all.length
-      ? all.slice(0, 3).map(alertButton)
-      : small(snapshot.flow.partial ? "Partial" : "Nothing waiting"),
+    all.length ? all.slice(0, 3).map(alertButton) : small(coverage || "Nothing waiting"),
   );
 }
 
@@ -920,8 +934,10 @@ async function loadHealth() {
 }
 async function loadLearn() {
   const version = ++learnVersion;
+  learnLoading = true;
   const result = await read("/api/learn").catch(() => ({ incomplete: true }));
   if (version !== learnVersion) return;
+  learnLoading = false;
   findings = result;
   render();
 }

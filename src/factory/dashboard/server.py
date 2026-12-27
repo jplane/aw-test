@@ -256,6 +256,22 @@ def _validated_head_sha(pull):
     return None
 
 
+def factory_issue(pull):
+    """Recognize the fixed same-repository branch contract, never PR text."""
+    head = pull.get("head") or {}
+    base = pull.get("base") or {}
+    if (
+        not _validated_head_sha(pull)
+        or (head.get("repo") or {}).get("full_name") != FULL_REPO
+        or (base.get("repo") or {}).get("full_name") != FULL_REPO
+        or base.get("ref") != "main"
+        or (pull.get("user") or {}).get("login") != "github-actions[bot]"
+    ):
+        return None
+    branch = re.fullmatch(r"factory/issue-([1-9][0-9]{0,14})", head.get("ref") or "")
+    return int(branch[1]) if branch else None
+
+
 def sanitize_check_result(result):
     check_data = result.get("data")
     if check_data is None:
@@ -1209,6 +1225,8 @@ def snapshot(github, history=None):
                     "at": at,
                 }
             )
+        else:
+            results["admission_incomplete"] = True
     results["runs"] = sanitize_runs(results["runs"])
     results["release"] = {"data": None, "error": "No successful publication observed."}
     if workflows is not None and any(
@@ -1280,7 +1298,6 @@ def snapshot(github, history=None):
         sanitized_pulls = []
         for pull in pulls:
             title = pull.get("title")
-            head = pull.get("head") or {}
             link = history.get("pulls", {}).get(str(pull["number"]), {})
             issue_numbers = (
                 set(link.get("issues", []))
@@ -1289,20 +1306,9 @@ def snapshot(github, history=None):
                 and link.get("open")
                 else set()
             )
-            if (
-                isinstance(head, dict)
-                and (head.get("repo") or {}).get("full_name") == FULL_REPO
-                and (pull.get("base") or {}).get("ref") == "main"
-            ):
-                branch = re.fullmatch(
-                    r"factory/issue-([1-9][0-9]{0,14})", head.get("ref") or ""
-                )
-                if (
-                    branch
-                    and (pull.get("user") or {}).get("login") == "github-actions[bot]"
-                    and _validated_head_sha(pull)
-                ):
-                    issue_numbers.add(int(branch[1]))
+            worker_issue = factory_issue(pull)
+            if worker_issue:
+                issue_numbers.add(worker_issue)
             sanitized_pulls.append(
                 {
                     "number": pull.get("number"),

@@ -223,6 +223,13 @@ the checkpoint unchanged. Replay skips saved attempts but continues looking
 for missing earlier attempts within the recovery window. The merge commit
 must be the deployed source or its ancestor.
 
+Usage and admission are independent. The collector retries unreadable
+attempt-specific admission receipts even if spend was already recorded.
+On a rerun, run-wide artifacts cannot identify which attempt created a PR.
+After a verified admission, only a unique GitHub Actions bot PR created
+during that attempt from the same repository's `factory/issue-N` branch
+to `main` can supply the fallback link. Ambiguous matches remain unresolved.
+
 The collector scans paged Table records under its own deadline, independently
 of the dashboard's 5,000-row limit per partition. Above that limit the HUD
 reports partial coverage rather than calculating cycles from a truncated graph.

@@ -393,6 +393,33 @@ class FlowTests(unittest.TestCase):
         snap["pulls"]["data"][0]["issue_numbers"] = [10]
         self.assertEqual(project(snap, history)["median"], 600)
 
+    def test_incomplete_attention_sources_do_not_hide_otherwise_valid_metrics(self):
+        snap = fixture()
+        pr = {"number": 9, "issue_numbers": [7], "draft": False}
+        snap["pulls"]["data"] = [pr]
+        self.assertTrue(project(snap)["attention_partial"])
+        snap["checks"]["9"] = evidence()
+        self.assertFalse(project(snap)["attention_partial"])
+        self.assertTrue(
+            project({**snap, "admission_incomplete": True})["attention_partial"]
+        )
+        history = {
+            "runs": [
+                {
+                    "id": 1,
+                    "attempt": 1,
+                    "at": NOW - 300,
+                    "admission_pending": True,
+                    "state": "success",
+                }
+            ]
+        }
+        self.assertTrue(project(snap, history)["attention_partial"])
+        pr["review_unknown"] = True
+        result = project(snap)
+        self.assertTrue(result["attention_partial"])
+        self.assertFalse(result["partial"])
+
     def test_admission_is_attempt_bound_and_unambiguous(self):
         github = Mock()
         buf = io.BytesIO()
