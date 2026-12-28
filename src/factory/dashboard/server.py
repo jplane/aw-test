@@ -285,10 +285,11 @@ def factory_issue(pull):
     return int(branch[1]) if branch else None
 
 
-def check_workflow(github, check):
+def check_workflow(github, check, deadline=None):
     if not github or check.get("name") not in (
         "Publish review decision",
         "copilot-pull-request-reviewer",
+        "evaluate",
     ):
         return None
     app = check.get("app")
@@ -303,7 +304,9 @@ def check_workflow(github, check):
     )
     if not match or int(match[2]) != check.get("id"):
         return None
-    result = github.get(f"/actions/runs/{match[1]}")
+    if deadline is not None and time.monotonic() >= deadline:
+        return None
+    result = github.get(f"/actions/runs/{match[1]}", deadline=deadline)
     run = result.get("data") or {}
     repository = run.get("repository") if isinstance(run, dict) else None
     if (
@@ -320,19 +323,61 @@ def check_workflow(github, check):
     return run.get("path")
 
 
-def sanitize_check_result(result, github=None):
+def sanitize_check_result(result, github=None, deadline=None):
     check_data = result.get("data")
     if check_data is None:
         return result
     sanitized_checks = []
+    gates = {}
     for check in check_data.get("check_runs", []):
         if not isinstance(check, dict):
             continue
         app = check.get("app")
-        workflow = check_workflow(github, check)
+        output = check.get("output")
+        sha = _validated_head_sha({"head": {"sha": check.get("head_sha")}})
+        url = check.get("details_url")
+        started = timestamp(check.get("started_at"))
+        if (
+            check.get("name") == "factory-validation"
+            and isinstance(app, dict)
+            and app.get("id") == VALIDATION_APP_ID
+            and app.get("slug") == "aw-test-review-app"
+            and isinstance(output, dict)
+            and output.get("title") == "Factory validation passed"
+            and check.get("status") == "completed"
+            and check.get("conclusion") == "success"
+            and sha
+            and started
+            and isinstance(url, str)
+            and re.fullmatch(
+                r"https://github\.com/jplane/aw-test/actions/runs/[1-9][0-9]*", url
+            )
+        ):
+            gates[sha] = max(gates.get(sha, 0), started)
+    for check in check_data.get("check_runs", []):
+        if not isinstance(check, dict):
+            continue
+        app = check.get("app")
+        completed = timestamp(check.get("completed_at"))
+        superseded_candidate = (
+            check.get("name") == "evaluate"
+            and check.get("status") == "completed"
+            and completed
+            and completed < gates.get(check.get("head_sha"), 0)
+        )
+        workflow = (
+            check_workflow(github, check, deadline)
+            if check.get("name") != "evaluate" or superseded_candidate
+            else None
+        )
         if check.get("name") == "factory-review" or (
             check.get("name") == "Publish review decision"
             and workflow == ".github/workflows/factory-review-gate.yml"
+        ):
+            continue
+        if (
+            superseded_candidate
+            and workflow == ".github/workflows/factory-validation-gate.yml"
         ):
             continue
         if check.get("name") == "factory-validation" and (
@@ -1327,9 +1372,6 @@ def snapshot(github, history=None):
                 checks[str(pull["number"])] = pages(
                     github, f"/commits/{sha}/check-runs?per_page=100", "check_runs"
                 )
-    for key, check_result in checks.items():
-        checks[key] = sanitize_check_result(check_result, github)
-    results["checks"] = checks
     if workflows is not None:
         results["workflows"]["data"] = {
             "workflows": [
@@ -1484,6 +1526,10 @@ def snapshot(github, history=None):
                 }
             )
         results["pulls"]["data"] = sanitized_pulls
+    enrichment_deadline = time.monotonic() + 2
+    for key, check_result in checks.items():
+        checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
+    results["checks"] = checks
     switch = results["worker_switch"].get("data")
     if switch is not None:
         value = switch.get("value")

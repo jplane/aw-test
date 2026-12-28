@@ -29,6 +29,7 @@ from lineage import (
     positive,
     pr_state,
     pull_reopening,
+    readiness_checks,
     timestamp,
     validation_start,
 )
@@ -479,7 +480,7 @@ class Collector:
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
             check_state = server.sanitize_check_result(
-                {"data": {"check_runs": checks}}, self.github
+                {"data": {"check_runs": checks}}, self.github, self.deadline
             )
             events = []
             reopening = {}
@@ -497,7 +498,7 @@ class Collector:
                 if previous.get("at_gate") and previous["head"] != head:
                     starts = [
                         timestamp(c.get("started_at"))
-                        for c in checks
+                        for c in readiness_checks(check_state)
                         if c.get("started_at")
                     ]
                     since = min(starts) if starts and all(starts) else None

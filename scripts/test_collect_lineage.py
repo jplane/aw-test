@@ -623,6 +623,48 @@ class CollectorTests(unittest.TestCase):
             artifact.assert_not_called()
             usage.assert_not_called()
 
+    def test_new_head_validation_age_ignores_retired_checks(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        head = "b" * 40
+        github.get.return_value = {
+            "data": {
+                "number": 72,
+                "user": {"id": 1},
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "head": {"ref": "factory/issue-71", "sha": head},
+                "draft": False,
+                "state": "open",
+                "created_at": collect.iso(collector.now - 300),
+            }
+        }
+        collector.save("pulls", 72, {"at_gate": True, "head": "a" * 40})
+        checks = [
+            {"name": "factory-review", "started_at": collect.iso(collector.now - 90)},
+            {
+                "name": "frontend",
+                "status": "in_progress",
+                "started_at": collect.iso(collector.now - 30),
+            },
+        ]
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", side_effect=[checks, [], []]),
+            patch.object(
+                collect.server,
+                "sanitize_check_result",
+                wraps=collect.server.sanitize_check_result,
+            ) as sanitize,
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["validation_at"], collector.now - 30)
+        self.assertEqual(sanitize.call_args.args[2], collector.deadline)
+
     def test_human_changes_request_returns_collected_pr_to_validation(self):
         table = Table()
         service = Mock()

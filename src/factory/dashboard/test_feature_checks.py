@@ -2,6 +2,7 @@ import importlib.util
 import json
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "dashboard", Path(__file__).with_name("server.py")
@@ -25,7 +26,7 @@ class FakeGitHub:
             f"/commits/{SHA}/check-runs?per_page=100": {"check_runs": check_runs},
         }
 
-    def get(self, path):
+    def get(self, path, *, deadline=None):
         return {
             "data": self.responses[path],
             "checked_at": "2026-01-01T00:00:00Z",
@@ -34,6 +35,41 @@ class FakeGitHub:
 
 
 class CheckRunSanitizationTests(unittest.TestCase):
+    def test_reviews_are_read_before_bounded_check_enrichment(self):
+        check = {
+            "id": 42,
+            "name": "copilot-pull-request-reviewer",
+            "head_sha": SHA,
+            "status": "in_progress",
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        github = FakeGitHub([check])
+        github.responses["/pulls?state=open&per_page=100"][0]["base"] = {
+            "ref": "main",
+            "repo": {"full_name": "jplane/aw-test"},
+        }
+        github.responses["/pulls/9/reviews?per_page=100"] = []
+        github.responses["/issues/9/events?per_page=100"] = []
+        github.responses["/actions/runs/99"] = {
+            "id": 99,
+            "path": "dynamic/agents/copilot-pull-request-reviewer",
+            "head_sha": SHA,
+            "repository": {"full_name": "jplane/aw-test"},
+        }
+        history = {"pulls": {"9": {"pr": 9, "head": SHA, "open": True, "issues": [7]}}}
+        with patch.object(github, "get", wraps=github.get) as get:
+            dashboard.snapshot(github, history)
+        paths = [call.args[0] for call in get.call_args_list]
+        self.assertLess(
+            paths.index("/pulls/9/reviews?per_page=100"),
+            paths.index("/actions/runs/99"),
+        )
+        enrichment = next(
+            call for call in get.call_args_list if call.args[0] == "/actions/runs/99"
+        )
+        self.assertIsNotNone(enrichment.kwargs["deadline"])
+
     def test_only_name_status_and_conclusion_are_retained(self):
         github = FakeGitHub(
             [
@@ -68,7 +104,9 @@ class CheckRunSanitizationTests(unittest.TestCase):
     def test_missing_name_is_kept_as_none_without_other_fields(self):
         github = FakeGitHub([{"status": "completed", "conclusion": "failure"}])
         runs = dashboard.snapshot(github)["checks"]["9"]["data"]["check_runs"]
-        self.assertEqual(runs, [{"name": None, "status": "completed", "conclusion": "failure"}])
+        self.assertEqual(
+            runs, [{"name": None, "status": "completed", "conclusion": "failure"}]
+        )
 
 
 if __name__ == "__main__":

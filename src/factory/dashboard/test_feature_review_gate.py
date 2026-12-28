@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -88,7 +89,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
             )["data"]["check_runs"]
 
         self.assertEqual(sanitized(), [])
-        github.get.assert_called_with("/actions/runs/99")
+        github.get.assert_called_with("/actions/runs/99", deadline=None)
         for field, value in (
             ("path", ".github/workflows/other.yml"),
             ("head_sha", "b" * 40),
@@ -131,3 +132,54 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         self.assertNotIn("optional_review", sanitized())
         github.get.return_value = {"data": None, "error": "unavailable"}
         self.assertNotIn("optional_review", sanitized())
+
+    def test_only_confirmed_older_validation_evaluator_is_superseded(self):
+        head = "a" * 40
+        gate = check_result("aw-test-review-app", "Factory validation passed")["data"][
+            "check_runs"
+        ][0]
+        gate.update(
+            head_sha=head,
+            started_at="2026-01-01T00:02:00Z",
+            details_url="https://github.com/jplane/aw-test/actions/runs/100",
+        )
+        job = {
+            "id": 42,
+            "name": "evaluate",
+            "head_sha": head,
+            "status": "completed",
+            "conclusion": "failure",
+            "completed_at": "2026-01-01T00:01:00Z",
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        run = {
+            "id": 99,
+            "path": ".github/workflows/factory-validation-gate.yml",
+            "head_sha": head,
+            "repository": {"full_name": "jplane/aw-test"},
+        }
+        github = Mock()
+        github.get.return_value = {"data": run}
+
+        def names(deadline=None):
+            return [
+                c["name"]
+                for c in dashboard.sanitize_check_result(
+                    {"data": {"check_runs": [job, gate]}}, github, deadline
+                )["data"]["check_runs"]
+            ]
+
+        self.assertEqual(names(), ["factory-validation"])
+        deadline = time.monotonic() + 30
+        names(deadline)
+        github.get.assert_called_with("/actions/runs/99", deadline=deadline)
+        self.assertIn("evaluate", names(time.monotonic() - 1))
+        job["completed_at"] = "2026-01-01T00:03:00Z"
+        self.assertIn("evaluate", names())
+        job["completed_at"] = "2026-01-01T00:01:00Z"
+        run["path"] = ".github/workflows/other.yml"
+        self.assertIn("evaluate", names())
+        run["path"] = ".github/workflows/factory-validation-gate.yml"
+        gate["conclusion"] = "failure"
+        self.assertIn("evaluate", names())
