@@ -4,15 +4,35 @@ const { checkAutomationApp } = require("./standard_app_preflight.cjs");
 
 const REPO = { owner: "jplane", repo: "aw-test" };
 const BOT_ID = 374531183;
+const MAINTAINER_ID = 3279259;
 const SHA = /^[a-f0-9]{40}$/;
 
 async function requestProbeReview({ github, context, appSlug, installationId, pullRequest, expectedHead }) {
   const identity = await checkAutomationApp({ github, context, appSlug, installationId });
   if (identity.appId !== 6427084 || appSlug !== "aw-test-factory-automation" ||
-      identity.botUserId !== BOT_ID || typeof pullRequest !== "string" ||
+      identity.botUserId !== BOT_ID) {
+    throw new Error("Invalid App review probe identity.");
+  }
+  return requestForProbe({ github, pullRequest, expectedHead });
+}
+
+async function requestMaintainerProbeReview({ github, context, pullRequest, expectedHead }) {
+  if (context?.eventName !== "workflow_dispatch" || context.ref !== "refs/heads/main" ||
+      context.repo?.owner !== REPO.owner || context.repo.repo !== REPO.repo) {
+    throw new Error("Invalid maintainer review probe invocation.");
+  }
+  const { data: user } = await github.rest.users.getAuthenticated();
+  if (user?.id !== MAINTAINER_ID || user.login !== "jplane" || user.type !== "User") {
+    throw new Error("Invalid maintainer review probe identity.");
+  }
+  return requestForProbe({ github, pullRequest, expectedHead });
+}
+
+async function requestForProbe({ github, pullRequest, expectedHead }) {
+  if (typeof pullRequest !== "string" ||
       !/^[1-9][0-9]*$/.test(pullRequest) || !Number.isSafeInteger(Number(pullRequest)) ||
       typeof expectedHead !== "string" || !SHA.test(expectedHead)) {
-    throw new Error("Invalid App review probe target.");
+    throw new Error("Invalid review probe target.");
   }
   const number = Number(pullRequest);
   const target = { ...REPO, pull_number: number };
@@ -45,4 +65,4 @@ async function requestProbeReview({ github, context, appSlug, installationId, pu
   return { status: "requested", pullRequest: number, head: expectedHead };
 }
 
-module.exports = { requestProbeReview };
+module.exports = { requestProbeReview, requestMaintainerProbeReview };

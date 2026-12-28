@@ -11,6 +11,14 @@ on:
         description: Exact current probe head SHA
         required: true
         type: string
+      requester:
+        description: Identity used to request the review
+        required: true
+        type: choice
+        default: app
+        options:
+          - app
+          - maintainer
 
 permissions:
   contents: read
@@ -21,7 +29,7 @@ concurrency:
 
 jobs:
   probe:
-    if: github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main'
+    if: github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' && inputs.requester == 'app'
     runs-on: ubuntu-latest
     environment: aw-test-dev-otel
     timeout-minutes: 10
@@ -56,5 +64,37 @@ jobs:
               github, context, appSlug: process.env.APP_SLUG,
               installationId: process.env.INSTALLATION_ID,
               pullRequest: process.env.PULL_REQUEST, expectedHead: process.env.EXPECTED_HEAD,
+            });
+            await core.summary.addRaw(`Review status for probe PR #${result.pullRequest} at ${result.head}: ${result.status}.\n`).write();
+  maintainer-probe:
+    if: github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' && inputs.requester == 'maintainer'
+    runs-on: ubuntu-latest
+    environment: aw-test-dev-otel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Require a fine-grained requester token
+        shell: bash
+        env:
+          REVIEW_TOKEN: ${{ secrets.FACTORY_COPILOT_REVIEW_TOKEN }}
+        run: |
+          if [[ "$REVIEW_TOKEN" != github_pat_* ]]; then
+            echo "::error::A fine-grained requester token is required."
+            exit 1
+          fi
+      - name: Request review of the selected draft probe
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        with:
+          github-token: ${{ secrets.FACTORY_COPILOT_REVIEW_TOKEN }}
+          script: |
+            const { requestMaintainerProbeReview } = require("./.github/aw/standard_app_review_probe.cjs");
+            const result = await requestMaintainerProbeReview({
+              github, context, pullRequest: process.env.PULL_REQUEST, expectedHead: process.env.EXPECTED_HEAD,
             });
             await core.summary.addRaw(`Review status for probe PR #${result.pullRequest} at ${result.head}: ${result.status}.\n`).write();

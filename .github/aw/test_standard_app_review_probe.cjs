@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { requestProbeReview } = require("./standard_app_review_probe.cjs");
+const { requestProbeReview, requestMaintainerProbeReview } = require("./standard_app_review_probe.cjs");
 
 function fixture() {
   const head = "a".repeat(40);
@@ -13,6 +13,7 @@ function fixture() {
       permissions: { contents: "write", issues: "write", metadata: "read", pull_requests: "write" },
       events: [] },
     bot: { id: 374531183, login: "aw-test-factory-automation[bot]", type: "Bot" },
+    user: { id: 3279259, login: "jplane", type: "User" },
     pr: { number: 144, state: "open", draft: true, user: { id: 374531183 },
       head: { sha: head, ref: "factory/app-probe-99-1", repo: { full_name: "jplane/aw-test" } },
       base: { ref: "main", repo: { full_name: "jplane/aw-test" } } },
@@ -33,7 +34,8 @@ function fixture() {
       throw new Error("Unexpected request.");
     },
     rest: {
-      users: { async getByUsername() { return { data: f.bot }; } },
+      users: { async getByUsername() { return { data: f.bot }; },
+        async getAuthenticated() { return { data: f.user }; } },
       pulls: { async get() {
         f.reads++;
         if (f.changeAfterRequest && f.reads > 1) f.pr.head.sha = "b".repeat(40);
@@ -50,6 +52,24 @@ test("requests a review only for the selected App-authored draft probe", async (
   assert.equal(f.reads, 2);
   assert.deepEqual(f.requests, [{ owner: "jplane", repo: "aw-test", pull_number: 144,
     headers: { "X-GitHub-Api-Version": "2026-03-10" } }]);
+});
+
+test("requires the designated maintainer and trusted dispatch for user-token requests", async () => {
+  const valid = fixture();
+  assert.deepEqual(await requestMaintainerProbeReview(valid),
+    { status: "requested", pullRequest: 144, head: valid.expectedHead });
+  for (const mutate of [
+    (f) => { f.user.id++; },
+    (f) => { f.user.type = "Bot"; },
+    (f) => { f.context.ref = "refs/heads/other"; },
+    (f) => { f.context.eventName = "pull_request"; },
+    (f) => { f.pr.head.ref = "factory/issue-144"; },
+  ]) {
+    const f = fixture();
+    mutate(f);
+    await assert.rejects(requestMaintainerProbeReview(f));
+    assert.deepEqual(f.requests, []);
+  }
 });
 
 test("rejects other PRs and malformed targets before requesting review", async () => {

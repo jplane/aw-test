@@ -482,11 +482,25 @@ test the worker's protected branch rules or merging and does not enable
 unattended automation.
 
 After review and merge, `factory-app-review-probe.yml` can request a Copilot
-review as the App for an open App-authored draft probe PR, using its PR number
-and exact head SHA. A pending request is not proof of a completed review or
-current-head coverage. Inspect the result and review evidence before retrying:
-an uncertain API response may already have created a request. This manual
-probe neither exposes review text to an agent nor enables automation.
+review for an open App-authored draft probe PR, using its PR number and exact
+head SHA. Its `app` requester was ineligible in the live test. The separate
+`maintainer` requester needs a finite-lived fine-grained token owned by `jplane`,
+restricted to this repository with Pull requests: write, in the main-restricted
+`aw-test-dev-otel` environment as `FACTORY_COPILOT_REVIEW_TOKEN`. A repository
+administrator must verify the token's scope when creating or rotating it; the
+probe checks its format and owner, not its complete grants. The token can act
+as that maintainer within its grants and must never be exposed to an agent.
+Rotate it before expiry and pause the requester if its owner loses eligibility.
+A pending request is not proof of a completed review or current-head coverage.
+Inspect the result before retrying: an uncertain response may have created a
+request. This manual probe neither exposes review text to an agent nor enables
+automation.
+
+For the proposed current-head approval check, the repository administrator can
+enable **Allow Copilot to approve pull requests** under Settings > Copilot >
+Code review > Auto-approval. Leave **Allow Copilot approvals to count toward
+merge requirements** off; approval submission is separate from changing
+required human-review protections. Availability and behavior need a live test.
 
 ## Issue research
 
