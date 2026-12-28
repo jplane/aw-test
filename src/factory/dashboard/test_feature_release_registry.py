@@ -9,11 +9,10 @@ import release_registry
 import server
 
 
-def fixture():
+def fixture(names=release_registry.IMAGE_NAMES):
     sha = "a" * 40
     images = {
-        name: f"ghcr.io/jplane/aw-test-{name}@sha256:{'b' * 64}"
-        for name in release_registry.IMAGE_NAMES
+        name: f"ghcr.io/jplane/aw-test-{name}@sha256:{'b' * 64}" for name in names
     }
     release = {"schema": 1, "source_sha": sha, "images": images}
     blob = json.dumps(release).encode()
@@ -53,20 +52,26 @@ class Opener:
 
 class RegistryTests(unittest.TestCase):
     def test_reads_fixed_public_artifact_and_returns_validated_digests(self):
-        sha, release, manifest, blob = fixture()
-        opener = Opener(manifest, blob)
-        actual = release_registry.fetch_release(sha, opener)
-        self.assertEqual(actual["images"], release["images"])
-        self.assertEqual(
-            actual["manifest_digest"], "sha256:" + hashlib.sha256(manifest).hexdigest()
-        )
-        self.assertTrue(
-            all(
-                urlsplit(request.full_url).hostname == "ghcr.io"
-                for request in opener.requests
-            )
-        )
-        self.assertNotIn("temporary-registry-token", json.dumps(actual))
+        for names in (
+            release_registry.IMAGE_NAMES,
+            release_registry.REQUIRED_IMAGE_NAMES,
+        ):
+            with self.subTest(names=names):
+                sha, release, manifest, blob = fixture(names)
+                opener = Opener(manifest, blob)
+                actual = release_registry.fetch_release(sha, opener)
+                self.assertEqual(actual["images"], release["images"])
+                self.assertEqual(
+                    actual["manifest_digest"],
+                    "sha256:" + hashlib.sha256(manifest).hexdigest(),
+                )
+                self.assertTrue(
+                    all(
+                        urlsplit(request.full_url).hostname == "ghcr.io"
+                        for request in opener.requests
+                    )
+                )
+                self.assertNotIn("temporary-registry-token", json.dumps(actual))
 
     def test_rejects_mismatched_blob_commit_and_image_repository(self):
         sha, release, manifest, blob = fixture()
@@ -77,6 +82,34 @@ class RegistryTests(unittest.TestCase):
         release["images"]["app-backend"] = "evil.example/image@sha256:" + "b" * 64
         with self.assertRaisesRegex(ValueError, "Unexpected image repository"):
             release_registry.validate_release(release)
+
+    def test_accepts_current_and_legacy_image_sets_only(self):
+        _sha, legacy, _manifest, _blob = fixture()
+        current = {
+            **legacy,
+            "images": {
+                name: value
+                for name, value in legacy["images"].items()
+                if name != "factory-relay"
+            },
+        }
+        self.assertEqual(
+            release_registry.validate_release(legacy)["images"], legacy["images"]
+        )
+        self.assertEqual(
+            release_registry.validate_release(current)["images"], current["images"]
+        )
+        for images in (
+            {
+                name: image
+                for name, image in current["images"].items()
+                if name != "app-backend"
+            },
+            {**current["images"], "unexpected": "image"},
+            {**legacy["images"], "factory-relay": "invalid"},
+        ):
+            with self.subTest(images=images), self.assertRaises(ValueError):
+                release_registry.validate_release({**current, "images": images})
 
     def test_manifest_digest_reference_is_checked(self):
         _sha, _release, manifest, blob = fixture()
