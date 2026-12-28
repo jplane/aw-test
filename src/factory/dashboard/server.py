@@ -372,6 +372,7 @@ def sanitize_check_result(result, github=None, deadline=None):
             continue
         app = check.get("app")
         completed = timestamp(check.get("completed_at"))
+        started = timestamp(check.get("started_at"))
         superseded_candidate = (
             check.get("name") == "evaluate"
             and check.get("status") == "completed"
@@ -387,13 +388,22 @@ def sanitize_check_result(result, github=None, deadline=None):
             if isinstance(details_url, str)
             else None
         )
+        # Reruns reuse run IDs; equal timestamps cannot establish attempt ordering.
         current_candidate = (
             check.get("name") == "evaluate"
-            and check.get("status") == "in_progress"
+            and (
+                check.get("status") == "in_progress"
+                or (
+                    check.get("status") == "completed"
+                    and check.get("conclusion") == "success"
+                )
+            )
             and job_match
             and positive(check.get("id"))
             and int(job_match[2]) == check["id"]
             and int(job_match[1]) == gates.get(check.get("head_sha"), (0, 0))[1]
+            and started
+            and started < gates.get(check.get("head_sha"), (0, 0))[0]
         )
         workflow = (
             check_workflow(github, check, deadline)

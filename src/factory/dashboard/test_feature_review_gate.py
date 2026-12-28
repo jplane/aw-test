@@ -201,6 +201,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
             "head_sha": head,
             "status": "in_progress",
             "conclusion": None,
+            "started_at": "2026-01-01T00:01:00Z",
             "app": {"id": 15368},
             "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
         }
@@ -213,15 +214,33 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         github = Mock()
         github.get.return_value = {"data": run}
 
-        def names():
-            return [
-                c["name"]
-                for c in dashboard.sanitize_check_result(
-                    {"data": {"check_runs": [job, gate]}}, github
-                )["data"]["check_runs"]
-            ]
+        def checks():
+            return dashboard.sanitize_check_result(
+                {"data": {"check_runs": [job, gate]}}, github
+            )["data"]["check_runs"]
 
-        self.assertEqual(names(), ["factory-validation"])
+        def names():
+            return [check["name"] for check in checks()]
+
+        running_checks = checks()
+        self.assertEqual(
+            [check["name"] for check in running_checks], ["factory-validation"]
+        )
+        job["status"] = "completed"
+        job["conclusion"] = "success"
+        job["completed_at"] = "2026-01-01T00:03:00Z"
+        self.assertEqual(checks(), running_checks)
+        job["status"] = "in_progress"
+        job["conclusion"] = None
+        job.pop("completed_at")
+        for status, conclusion in (("in_progress", None), ("completed", "success")):
+            job["status"], job["conclusion"] = status, conclusion
+            for start in ("2026-01-01T00:02:00Z", "2026-01-01T00:03:00Z", None):
+                with self.subTest(status=status, job_started_at=start):
+                    job["started_at"] = start
+                    self.assertIn("evaluate", names())
+        job["status"], job["conclusion"] = "in_progress", None
+        job["started_at"] = "2026-01-01T00:01:00Z"
         for field, value in (
             ("path", ".github/workflows/other.yml"),
             ("head_sha", "b" * 40),
@@ -240,6 +259,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         job["details_url"] = "https://github.com/jplane/aw-test/actions/runs/99/job/42"
         job["status"] = "completed"
         job["conclusion"] = "failure"
+        job["completed_at"] = "2026-01-01T00:03:00Z"
         self.assertIn("evaluate", names())
         job["status"] = "in_progress"
         job["conclusion"] = None
