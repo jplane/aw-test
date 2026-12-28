@@ -475,10 +475,11 @@ After review and merge, the manual `factory-app-publication-probe.yml`
 workflow can create one temporary, App-authored draft PR per run attempt from `main`.
 It verifies the App and a signed, expected-head commit before opening the PR.
 Do not merge the probe PR. Inspect its CI and review events, then close it and
-delete its `factory/app-probe-<run>-<attempt>` branch only after verifying the
-head has not changed. Failed runs can leave a branch or PR for inspection;
-they never delete one automatically. The probe does not test the worker's
-protected branch rules or merging and does not enable unattended automation.
+delete its `factory/app-probe-<run>-<attempt>` branch only with a conditional
+ref deletion against the verified probe head. Failed runs can leave a branch
+or PR for inspection; they never delete one automatically. The probe does not
+test the worker's protected branch rules or merging and does not enable
+unattended automation.
 
 ## Issue research
 
