@@ -1,6 +1,8 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 const { requestProbeReview, requestMaintainerProbeReview } = require("./standard_app_review_probe.cjs");
 
@@ -8,7 +10,9 @@ function fixture() {
   const head = "a".repeat(40);
   const f = {
     appSlug: "aw-test-factory-automation", installationId: "123", pullRequest: "144", expectedHead: head,
-    context: { eventName: "workflow_dispatch", ref: "refs/heads/main", repo: { owner: "jplane", repo: "aw-test" } },
+    context: { eventName: "workflow_dispatch", ref: "refs/heads/main", actor: "jplane",
+      repo: { owner: "jplane", repo: "aw-test" } },
+    actorId: "3279259", triggeringActor: "jplane",
     app: { id: 6427084, slug: "aw-test-factory-automation", owner: { login: "jplane" },
       permissions: { contents: "write", issues: "write", metadata: "read", pull_requests: "write" },
       events: [] },
@@ -63,6 +67,9 @@ test("requires the designated maintainer and trusted dispatch for user-token req
     (f) => { f.user.type = "Bot"; },
     (f) => { f.context.ref = "refs/heads/other"; },
     (f) => { f.context.eventName = "pull_request"; },
+    (f) => { f.context.actor = "other"; },
+    (f) => { f.actorId = "1"; },
+    (f) => { f.triggeringActor = "other"; },
     (f) => { f.pr.head.ref = "factory/issue-144"; },
   ]) {
     const f = fixture();
@@ -70,6 +77,17 @@ test("requires the designated maintainer and trusted dispatch for user-token req
     await assert.rejects(requestMaintainerProbeReview(f));
     assert.deepEqual(f.requests, []);
   }
+});
+
+test("isolates the requester secret and checks dispatcher and rerunner before the job", () => {
+  const workflow = fs.readFileSync(path.join(__dirname, "../workflows/factory-app-review-probe.yml"), "utf8");
+  const job = workflow.split("\n  maintainer-probe:\n")[1];
+  assert.ok(job);
+  assert.match(job, /environment: factory-copilot-review-requester/);
+  assert.match(job, /github\.actor_id == '3279259'/);
+  assert.match(job, /github\.actor == 'jplane'/);
+  assert.match(job, /github\.triggering_actor == 'jplane'/);
+  assert.doesNotMatch(workflow.split("\n  maintainer-probe:\n")[0], /FACTORY_COPILOT_REVIEW_TOKEN/);
 });
 
 test("rejects other PRs and malformed targets before requesting review", async () => {

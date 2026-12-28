@@ -485,22 +485,26 @@ After review and merge, `factory-app-review-probe.yml` can request a Copilot
 review for an open App-authored draft probe PR, using its PR number and exact
 head SHA. Its `app` requester was ineligible in the live test. The separate
 `maintainer` requester needs a finite-lived fine-grained token owned by `jplane`,
-restricted to this repository with Pull requests: write, in the main-restricted
-`aw-test-dev-otel` environment as `FACTORY_COPILOT_REVIEW_TOKEN`. A repository
-administrator must verify the token's scope when creating or rotating it; the
-probe checks its format and owner, not its complete grants. The token can act
-as that maintainer within its grants and must never be exposed to an agent.
-Rotate it before expiry and pause the requester if its owner loses eligibility.
-A pending request is not proof of a completed review or current-head coverage.
-Inspect the result before retrying: an uncertain response may have created a
+restricted to this repository with Pull requests: write. Store it as
+`FACTORY_COPILOT_REVIEW_TOKEN` in the dedicated
+`factory-copilot-review-requester` environment, explicitly restricted to
+`main`; do not share that environment with agent jobs. The job runs only when
+both its dispatcher and rerunner are the designated maintainer. A repository
+administrator must verify token scope when creating or rotating it; the probe
+checks its format and owner, not its complete grants. The token can act as that
+maintainer within its grants and must never be exposed to an agent. Rotate it
+before expiry and pause the requester if its owner loses eligibility.
+
+Head checks before and after the API request are best-effort: the request itself
+does not pin a commit. A pending request is not proof of completed review; a
+completed review must independently match the expected `commit_id`. Inspect
+the result before retrying because an uncertain response may have created a
 request. This manual probe neither exposes review text to an agent nor enables
 automation.
 
-For the proposed current-head approval check, the repository administrator can
-enable **Allow Copilot to approve pull requests** under Settings > Copilot >
-Code review > Auto-approval. Leave **Allow Copilot approvals to count toward
-merge requirements** off; approval submission is separate from changing
-required human-review protections. Availability and behavior need a live test.
+The repository's Copilot approval setting may allow bot approvals to satisfy
+merge requirements. Do not enable it for this design until its exact behavior
+is verified and the existing human-review policy remains protected.
 
 ## Issue research
 

@@ -16,9 +16,10 @@ async function requestProbeReview({ github, context, appSlug, installationId, pu
   return requestForProbe({ github, pullRequest, expectedHead });
 }
 
-async function requestMaintainerProbeReview({ github, context, pullRequest, expectedHead }) {
+async function requestMaintainerProbeReview({ github, context, pullRequest, expectedHead, actorId, triggeringActor }) {
   if (context?.eventName !== "workflow_dispatch" || context.ref !== "refs/heads/main" ||
-      context.repo?.owner !== REPO.owner || context.repo.repo !== REPO.repo) {
+      context.repo?.owner !== REPO.owner || context.repo.repo !== REPO.repo ||
+      context.actor !== "jplane" || actorId !== String(MAINTAINER_ID) || triggeringActor !== "jplane") {
     throw new Error("Invalid maintainer review probe invocation.");
   }
   const { data: user } = await github.rest.users.getAuthenticated();

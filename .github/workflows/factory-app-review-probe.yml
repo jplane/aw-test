@@ -65,11 +65,14 @@ jobs:
               installationId: process.env.INSTALLATION_ID,
               pullRequest: process.env.PULL_REQUEST, expectedHead: process.env.EXPECTED_HEAD,
             });
-            await core.summary.addRaw(`Review status for probe PR #${result.pullRequest} at ${result.head}: ${result.status}.\n`).write();
+            await core.summary.addRaw(`Review request status for probe PR #${result.pullRequest}: ${result.status}. Head ${result.head} was checked before and after; verify the completed review's commit separately.\n`).write();
   maintainer-probe:
-    if: github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' && inputs.requester == 'maintainer'
+    if: >-
+      github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' &&
+      inputs.requester == 'maintainer' && github.actor_id == '3279259' &&
+      github.actor == 'jplane' && github.triggering_actor == 'jplane'
     runs-on: ubuntu-latest
-    environment: aw-test-dev-otel
+    environment: factory-copilot-review-requester
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,11 +93,14 @@ jobs:
         env:
           PULL_REQUEST: ${{ inputs.pull_request }}
           EXPECTED_HEAD: ${{ inputs.expected_head }}
+          ACTOR_ID: ${{ github.actor_id }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         with:
           github-token: ${{ secrets.FACTORY_COPILOT_REVIEW_TOKEN }}
           script: |
             const { requestMaintainerProbeReview } = require("./.github/aw/standard_app_review_probe.cjs");
             const result = await requestMaintainerProbeReview({
               github, context, pullRequest: process.env.PULL_REQUEST, expectedHead: process.env.EXPECTED_HEAD,
+              actorId: process.env.ACTOR_ID, triggeringActor: process.env.TRIGGERING_ACTOR,
             });
-            await core.summary.addRaw(`Review status for probe PR #${result.pullRequest} at ${result.head}: ${result.status}.\n`).write();
+            await core.summary.addRaw(`Review request status for probe PR #${result.pullRequest}: ${result.status}. Head ${result.head} was checked before and after; verify the completed review's commit separately.\n`).write();

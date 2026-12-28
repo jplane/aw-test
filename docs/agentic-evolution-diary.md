@@ -38,10 +38,13 @@ returned `ACTOR_INELIGIBLE`, while the licensed maintainer's direct request
 produced a current-head `COMMENTED` review on #144. The probe PR was closed
 without merging and its unchanged branch was conditionally deleted. A separate
 manual probe path now accepts a repository-scoped maintainer fine-grained token
-in the main-restricted environment; it is not exposed to agents and its live
-scope, eligibility and rotation remain unverified. Copilot approval submission
-may be enabled separately without counting bot approvals toward merge
-requirements. None of this resolves the integrity gateway or merge controller.
+in a dedicated main-restricted environment, not shared with agent jobs. Only
+the designated maintainer can dispatch or rerun it. The request's head checks
+are best-effort, and its live scope, eligibility and rotation remain
+unverified. The repository UI indicates that enabling Copilot approval may
+also make it count toward merge requirements, so that behavior needs
+verification before enabling it. None of this resolves the integrity gateway
+or merge controller.
 
 ## 2026-12-27: Separate app responsibilities and expand reviewed worker drafts
 
