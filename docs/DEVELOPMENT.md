@@ -511,15 +511,18 @@ gh api --paginate repos/jplane/aw-test/pulls/PR_NUMBER/reviews \
 ```
 
 For a maintainer-token live test, use a fresh probe PR with no prior Copilot
-request or review, record the dispatch time, and require the workflow to report
-`requested`, not `already_pending`. Compare `commit_id` with the expected SHA,
-require `submitted_at` to be after dispatch, and inspect the submitted review.
-Request acceptance, a mismatched or failed review, and a preexisting request
-are not evidence of coverage from this test. Requested-reviewer and review
-lists can omit a pending request, so missing entries alone do not prove there
-was no earlier request. A matching timestamp and commit cannot establish atomic
-request-to-review attribution; conflicting or uncertain evidence is
-inconclusive. This manual check is not an automated merge authorization.
+request or review, require the workflow to report `requested`, not
+`already_pending`, and record the successful request step's completion time
+from the Actions run. Compare `commit_id` with the expected SHA, require
+`submitted_at` to be strictly later than that completion time, and inspect the
+submitted review. A review at or before that cutoff is inconclusive, even if it
+was actually requested by this run. Request acceptance, a mismatched or failed
+review, and a preexisting request are not evidence of coverage from this test.
+Requested-reviewer and review lists can omit a pending request, so missing
+entries alone do not prove there was no earlier request. A matching timestamp
+and commit cannot establish atomic request-to-review attribution; conflicting
+or uncertain evidence is inconclusive. This manual check is not an automated
+merge authorization.
 
 The repository's Copilot approval setting may allow bot approvals to satisfy
 merge requirements. Do not enable it for this design until its exact behavior
