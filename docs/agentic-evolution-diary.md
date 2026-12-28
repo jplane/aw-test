@@ -7,6 +7,30 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Remove the retired relay infrastructure
+
+The [relay retirement](https://github.com/jplane/aw-test/pull/174) merged.
+The [new publication](https://github.com/jplane/aw-test/actions/runs/52368507382)
+contains only frontend, backend and dashboard images; their
+[deployment](https://github.com/jplane/aw-test/actions/runs/52368877094)
+and [live smoke](https://github.com/jplane/aw-test/actions/runs/52369628865)
+passed. Disposable [PR #175](https://github.com/jplane/aw-test/pull/175)
+passed CI and the independent App-bound validation check before being closed.
+[Lineage reconciliation](https://github.com/jplane/aw-test/actions/runs/52369628876)
+also passed.
+
+After acceptance, the review webhook, relay Container App and empty resource
+group, dedicated managed identities, relay-only role assignments and tables
+were removed. The relay Key Vault secrets were soft-deleted. Shared storage,
+app and dashboard resources, and the validation App, its key and the
+`factory-review` environment remain. Deleting the stored dispatch token does
+not revoke the GitHub credential at its issuer; issuer-side revocation remains
+an operator task. The Actions event policy now names only the surviving
+validation gate and retains its previous allowed events. A separate
+[post-cleanup lineage run](https://github.com/jplane/aw-test/actions/runs/52370517944)
+passed. The earlier full foundation what-if still has unresolved table-role
+expressions and unrelated platform differences; it was not applied.
+
 ## 2026-12-28: Retire the obsolete review relay
 
 The [release-reader compatibility PR](https://github.com/jplane/aw-test/pull/173)
