@@ -44,6 +44,29 @@ _MISSING = object()
 
 
 class PullHeadSanitizationTests(unittest.TestCase):
+    def test_worker_branch_accepts_the_designated_publisher_only(self):
+        pr = {
+            "head": {
+                "sha": SHA,
+                "ref": "factory/issue-76",
+                "repo": {"full_name": dashboard.FULL_REPO},
+            },
+            "base": {"ref": "main", "repo": {"full_name": dashboard.FULL_REPO}},
+            "user": {"login": "jplane", "id": 3279259},
+        }
+        self.assertEqual(dashboard.factory_issue(pr), 76)
+        for author in (
+            {"login": "jplane", "id": 1},
+            {"login": "other", "id": 3279259},
+            {"login": "other", "id": 1},
+        ):
+            with self.subTest(author=author):
+                self.assertIsNone(dashboard.factory_issue({**pr, "user": author}))
+        self.assertEqual(
+            dashboard.factory_issue({**pr, "user": {"login": "github-actions[bot]"}}),
+            76,
+        )
+
     def test_same_head_retargeted_away_from_main_cannot_reuse_collected_links(self):
         pr = pull(12, {"sha": SHA})
         pr["base"] = {"ref": "release", "repo": {"full_name": dashboard.FULL_REPO}}

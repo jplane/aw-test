@@ -30,6 +30,24 @@ publication and review-request credentials until a representative end-to-end
 test determines what is needed. The GH-AW Gallery was reviewed; this is a
 bounded update to the existing coding worker rather than a new gallery workflow.
 
+## 2026-12-28: Prepare a maintainer publication identity
+
+The real [worker probe #167](https://github.com/jplane/aw-test/pull/167) was
+created with `GITHUB_TOKEN`. Its frontend, backend, and dashboard CI runs
+entered `action_required`, and no independent validation check was observed
+on its head. No automatic Copilot review was observed initially. The
+maintainer selected a dedicated fine-grained publication token rather than an
+App publisher plus a separate requester. The compiled worker confines token
+references to the issue recheck and Safe Outputs jobs; the existing path
+policy and manual merge remain unchanged.
+
+The token's repository-wide write grants and account lifecycle remain an
+operator responsibility. This change is not evidence that CI or Copilot review
+will work automatically: configure the main-restricted environment first,
+then verify a separate worker PR after the reviewed workflow is merged. The
+dashboard's fixed-branch association is not provenance. Retain the old gate
+and relay until the replacement and publication behavior are verified.
+
 The following experimental entries are historical descriptions, not current
 operating instructions. Superseded local helpers have been removed.
 

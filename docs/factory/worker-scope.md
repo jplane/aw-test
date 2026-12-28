@@ -65,6 +65,31 @@ dispatch work: a maintainer must review and remove/reapply the label. An
 existing worker PR, including a closed or merged one, prevents re-admission
 for the same issue; use a separate reviewed issue for further work.
 
+## Publication identity
+
+Before deploying this worker revision, a maintainer must create an expiring
+fine-grained token owned by `jplane`, restricted to this repository with
+Contents: read and write and Pull requests: read and write. Store it as the
+environment secret `FACTORY_WORKER_PUBLICATION_TOKEN` in `aw-test-dev-otel`;
+that environment must remain restricted to `main`. Never put the token in
+repository files or agent input. Do not reuse the Copilot inference token.
+
+The compiled workflow references this token only in the trusted issue recheck
+and Safe Outputs jobs, not the agent job. The recheck rejects a missing,
+non-fine-grained, or differently owned token before publication. It cannot
+verify all token grants: the maintainer must verify scope and expiry when
+creating it and rotate it before expiration. The token can write repository
+contents within its grants; it is not inherently limited to worker branches.
+Branch protection, the workflow's admission and Safe Outputs path policy
+remain necessary.
+
+The dashboard recognizes the designated maintainer as well as the previous
+Actions bot on the fixed worker branch pattern to preserve issue linkage.
+That association is operational metadata, not proof that a PR was produced
+by the worker. Test CI, the independent validation check, and automatic
+Copilot review on a newly worker-created PR before relying on this identity.
+Pause the worker and rotate or revoke the token if it is compromised.
+
 ## Transition and operation
 
 Keep backend, frontend, dashboard and factory-policy CI required, and keep
