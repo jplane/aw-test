@@ -115,6 +115,68 @@ class CheckRunSanitizationTests(unittest.TestCase):
         )
         self.assertIsNotNone(enrichment.kwargs["deadline"])
 
+    def test_slow_earlier_reads_cannot_consume_hosted_enrichment_budget(self):
+        check = {
+            "id": 42,
+            "name": "copilot-pull-request-reviewer",
+            "head_sha": SHA,
+            "status": "in_progress",
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        clock = [100.0]
+        observed = []
+
+        class DeadlineGitHub(FakeGitHub):
+            def __init__(self):
+                super().__init__([check])
+                self.deadline = 115.0
+                self.responses["/actions/workflows?per_page=100"] = {
+                    "workflows": [{"path": ".github/workflows/publish-images.yml"}]
+                }
+                self.responses[
+                    "/actions/workflows/publish-images.yml/runs?branch=main&status=success&per_page=100"
+                ] = {"workflow_runs": []}
+                self.responses["/pulls?state=open&per_page=100"][0]["base"] = {
+                    "ref": "main",
+                    "repo": {"full_name": "jplane/aw-test"},
+                }
+                self.responses["/pulls/9/reviews?per_page=100"] = []
+                self.responses["/actions/runs/99"] = {
+                    "id": 99,
+                    "path": "dynamic/agents/copilot-pull-request-reviewer",
+                    "head_sha": SHA,
+                    "repository": {"full_name": "jplane/aw-test"},
+                }
+
+            def get(self, path, *, deadline=None):
+                effective = min(self.deadline, deadline or self.deadline)
+                observed.append((path, effective))
+                if path == "/issues/9/events?per_page=100":
+                    clock[0] = effective
+                    return {"data": None, "error": "timeout"}
+                if clock[0] >= effective:
+                    return {"data": None, "error": "timeout"}
+                return super().get(path, deadline=deadline)
+
+        github = DeadlineGitHub()
+        history = {"pulls": {"9": {"pr": 9, "head": SHA, "open": True, "issues": [7]}}}
+        with patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]):
+            result = dashboard.snapshot(github, history)
+        self.assertEqual(github.deadline, 115.0)
+        self.assertIn(("/issues/9/events?per_page=100", 113.0), observed)
+        self.assertIn(("/actions/runs/99", 113.3), observed)
+        paths = [path for path, _ in observed]
+        self.assertLess(
+            paths.index("/actions/runs/99"),
+            paths.index(
+                "/actions/workflows/publish-images.yml/runs?branch=main&status=success&per_page=100"
+            ),
+        )
+        self.assertTrue(
+            result["checks"]["9"]["data"]["check_runs"][0]["optional_review"]
+        )
+
     def test_only_name_status_and_conclusion_are_retained(self):
         github = FakeGitHub(
             [

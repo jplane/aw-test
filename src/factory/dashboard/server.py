@@ -42,6 +42,7 @@ API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 WEB = f"https://github.com/{OWNER}/{REPO}"
 VALIDATION_APP_ID = 6304265
 PROVENANCE_LOOKUP_SECONDS = 0.3
+PROVENANCE_ENRICHMENT_SECONDS = 2
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -1427,6 +1428,11 @@ def enrichment_order(github, checks, linked):
 
 def snapshot(github, history=None):
     history = history or {}
+    enrichment_reader = github
+    deadline = getattr(github, "deadline", None)
+    if type(deadline) in (int, float):
+        github = copy.copy(github)
+        github.deadline = deadline - PROVENANCE_ENRICHMENT_SECONDS
     paths = {
         "workflows": "/actions/workflows?per_page=100",
         "runs": "/actions/runs?per_page=100",
@@ -1525,6 +1531,61 @@ def snapshot(github, history=None):
         else:
             results["admission_incomplete"] = True
     results["runs"] = sanitize_runs(results["runs"])
+    issues = results["issues"].get("data")
+    if issues is not None:
+        results["issues"]["data"] = [
+            {
+                "number": issue.get("number"),
+                "title": issue.get("title"),
+                "created_at": issue.get("created_at"),
+                "pull_request": bool(issue.get("pull_request")),
+                "labels": [
+                    {"name": label.get("name")}
+                    for label in issue.get("labels", [])
+                    if isinstance(label, dict)
+                ],
+            }
+            for issue in issues
+        ]
+    if pulls is not None:
+        sanitized_pulls = []
+        for pull in pulls:
+            title = pull.get("title")
+            link = history.get("pulls", {}).get(str(pull["number"]), {})
+            issue_numbers = (
+                set(link.get("issues", []))
+                if targets_main(pull)
+                and _validated_head_sha(pull)
+                and link.get("head") == _validated_head_sha(pull)
+                and link.get("open")
+                else set()
+            )
+            worker_issue = factory_issue(pull)
+            if worker_issue:
+                issue_numbers.add(worker_issue)
+            sanitized_pulls.append(
+                {
+                    "number": pull.get("number"),
+                    "title": title,
+                    "draft": pull.get("draft"),
+                    "head_sha": _validated_head_sha(pull),
+                    "issue_numbers": sorted(issue_numbers),
+                    "created_at": pull.get("created_at"),
+                    **(review_status(github, pull, link) if issue_numbers else {}),
+                }
+            )
+        results["pulls"]["data"] = sanitized_pulls
+    github = enrichment_reader
+    enrichment_deadline = time.monotonic() + PROVENANCE_ENRICHMENT_SECONDS
+    linked = {
+        str(pull["number"])
+        for pull in (results["pulls"].get("data") or [])
+        if pull.get("issue_numbers")
+    }
+    for key in enrichment_order(github, checks, linked):
+        check_result = checks[key]
+        checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
+    results["checks"] = checks
     results["release"] = {"data": None, "error": "No successful publication observed."}
     if workflows is not None and any(
         workflow.get("path") == ".github/workflows/publish-images.yml"
@@ -1575,60 +1636,6 @@ def snapshot(github, history=None):
                     "data": None,
                     "error": "Successful publication has an invalid commit SHA.",
                 }
-    issues = results["issues"].get("data")
-    if issues is not None:
-        results["issues"]["data"] = [
-            {
-                "number": issue.get("number"),
-                "title": issue.get("title"),
-                "created_at": issue.get("created_at"),
-                "pull_request": bool(issue.get("pull_request")),
-                "labels": [
-                    {"name": label.get("name")}
-                    for label in issue.get("labels", [])
-                    if isinstance(label, dict)
-                ],
-            }
-            for issue in issues
-        ]
-    if pulls is not None:
-        sanitized_pulls = []
-        for pull in pulls:
-            title = pull.get("title")
-            link = history.get("pulls", {}).get(str(pull["number"]), {})
-            issue_numbers = (
-                set(link.get("issues", []))
-                if targets_main(pull)
-                and _validated_head_sha(pull)
-                and link.get("head") == _validated_head_sha(pull)
-                and link.get("open")
-                else set()
-            )
-            worker_issue = factory_issue(pull)
-            if worker_issue:
-                issue_numbers.add(worker_issue)
-            sanitized_pulls.append(
-                {
-                    "number": pull.get("number"),
-                    "title": title,
-                    "draft": pull.get("draft"),
-                    "head_sha": _validated_head_sha(pull),
-                    "issue_numbers": sorted(issue_numbers),
-                    "created_at": pull.get("created_at"),
-                    **(review_status(github, pull, link) if issue_numbers else {}),
-                }
-            )
-        results["pulls"]["data"] = sanitized_pulls
-    enrichment_deadline = time.monotonic() + 2
-    linked = {
-        str(pull["number"])
-        for pull in (results["pulls"].get("data") or [])
-        if pull.get("issue_numbers")
-    }
-    for key in enrichment_order(github, checks, linked):
-        check_result = checks[key]
-        checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
-    results["checks"] = checks
     switch = results["worker_switch"].get("data")
     if switch is not None:
         value = switch.get("value")
