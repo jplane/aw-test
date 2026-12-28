@@ -7,6 +7,20 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Verify the separate automation identity before rollout
+
+The unattended standard-scope design needs a separate App, but its key is
+restricted to `main`, so a PR branch cannot prove the installation. The owner
+registered App `6427084` and selected it in the disabled
+[ledger](https://github.com/jplane/aw-test/rules/30678029) and
+[worker](https://github.com/jplane/aw-test/rules/30678085) rulesets. A manual,
+main-only [preflight](../.github/workflows/factory-app-preflight.yml) requests
+a repository-scoped token and checks App identity and permissions without
+writing repository content. It must be merged before it can be run, and has
+only mock-based tests so far. Signed App commits, protected branch updates,
+downstream events, review feedback handling and automated merging remain
+unverified; the new rulesets and unattended automation remain disabled.
+
 ## 2026-12-27: Separate app responsibilities and expand reviewed worker drafts
 
 The coding worker could not complete [issue #130](https://github.com/jplane/aw-test/issues/130):
