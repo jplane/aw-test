@@ -808,6 +808,10 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(pr_state({"draft": False}, checks)[0], "delivery")
         review.pop("optional_review")
         self.assertEqual(pr_state({"draft": False}, checks)[0], "validate")
+        review["provenance_unknown"] = True
+        self.assertEqual(
+            pr_state({"draft": False}, checks), ("validate", "Checks unknown", None)
+        )
 
     def test_issue_needs_every_pr_and_component_with_a_known_first_ready(self):
         snap = fixture()

@@ -310,7 +310,10 @@ def check_workflow(github, check, deadline=None):
         return None
     if deadline is not None and time.monotonic() >= deadline:
         return None
-    result = github.get(f"/actions/runs/{match[1]}", deadline=deadline)
+    lookup_deadline = time.monotonic() + 0.3
+    if deadline is not None:
+        lookup_deadline = min(deadline, lookup_deadline)
+    result = github.get(f"/actions/runs/{match[1]}", deadline=lookup_deadline)
     run = result.get("data") or {}
     repository = run.get("repository") if isinstance(run, dict) else None
     if (
@@ -391,6 +394,17 @@ def sanitize_check_result(result, github=None, deadline=None):
         ):
             continue
         sanitized = {key: check.get(key) for key in ("name", "status", "conclusion")}
+        if (
+            workflow is None
+            and isinstance(app, dict)
+            and app.get("id") == 15368
+            and (
+                check.get("name")
+                in ("Publish review decision", "copilot-pull-request-reviewer")
+                or superseded_candidate
+            )
+        ):
+            sanitized["provenance_unknown"] = True
         if (
             check.get("name") == "copilot-pull-request-reviewer"
             and workflow == "dynamic/agents/copilot-pull-request-reviewer"
@@ -1531,7 +1545,13 @@ def snapshot(github, history=None):
             )
         results["pulls"]["data"] = sanitized_pulls
     enrichment_deadline = time.monotonic() + 2
-    for key, check_result in checks.items():
+    linked = {
+        str(pull["number"])
+        for pull in (results["pulls"].get("data") or [])
+        if pull.get("issue_numbers")
+    }
+    for key in sorted(checks, key=lambda number: number not in linked):
+        check_result = checks[key]
         checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
     results["checks"] = checks
     switch = results["worker_switch"].get("data")

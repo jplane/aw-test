@@ -731,7 +731,9 @@ function jobs(items, base) {
     items.map((job) => {
       const status = job.conclusion || job.status || "Unknown";
       const style =
-        status === "success"
+        job.optional_review
+          ? "review"
+          : status === "success"
           ? "good"
           : ["failure", "startup_failure", "timed_out"].includes(status)
             ? "bad"
@@ -746,7 +748,7 @@ function jobs(items, base) {
           icon(style),
           valid(job.id) ? gh(job.name || "Check", base + job.id) : job.name || "Check",
         ),
-        small(`${status} · ${duration}`),
+        small(`${job.optional_review ? "Optional review · " : ""}${status} · ${duration}`),
       );
       item.title = [job.name, job.started_at, job.completed_at].filter(Boolean).join(" · ");
       return item;

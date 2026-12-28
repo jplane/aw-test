@@ -82,7 +82,9 @@ def readiness_checks(result):
     return [
         c
         for c in ((result.get("data") or {}).get("check_runs") or [])
-        if c.get("name") != "factory-review" and not c.get("optional_review")
+        if c.get("name") != "factory-review"
+        and not c.get("optional_review")
+        and not c.get("provenance_unknown")
     ]
 
 
@@ -100,7 +102,15 @@ def pr_state(pr, result):
         return "validate", "CI failed", failed[0].get("id")
     if pr.get("changes_requested"):
         return "validate", "Changes requested", None
-    if result.get("error") or result.get("truncated") or not checks:
+    if (
+        result.get("error")
+        or result.get("truncated")
+        or not checks
+        or any(
+            c.get("provenance_unknown")
+            for c in ((result.get("data") or {}).get("check_runs") or [])
+        )
+    ):
         return "validate", "Checks unknown", None
     if pr.get("draft") is not False:
         return "validate", "Draft", None

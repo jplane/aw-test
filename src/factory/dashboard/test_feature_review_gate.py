@@ -89,7 +89,8 @@ class ValidationGateSanitizationTests(unittest.TestCase):
             )["data"]["check_runs"]
 
         self.assertEqual(sanitized(), [])
-        github.get.assert_called_with("/actions/runs/99", deadline=None)
+        self.assertEqual(github.get.call_args.args[0], "/actions/runs/99")
+        self.assertIsInstance(github.get.call_args.kwargs["deadline"], float)
         for field, value in (
             ("path", ".github/workflows/other.yml"),
             ("head_sha", "b" * 40),
@@ -131,7 +132,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         run["path"] = ".github/workflows/other.yml"
         self.assertNotIn("optional_review", sanitized())
         github.get.return_value = {"data": None, "error": "unavailable"}
-        self.assertNotIn("optional_review", sanitized())
+        self.assertTrue(sanitized()["provenance_unknown"])
 
     def test_only_confirmed_older_validation_evaluator_is_superseded(self):
         head = "a" * 40
@@ -173,7 +174,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         self.assertEqual(names(), ["factory-validation"])
         deadline = time.monotonic() + 30
         names(deadline)
-        github.get.assert_called_with("/actions/runs/99", deadline=deadline)
+        self.assertLessEqual(github.get.call_args.kwargs["deadline"], deadline)
         self.assertIn("evaluate", names(time.monotonic() - 1))
         job["completed_at"] = "2026-01-01T00:03:00Z"
         self.assertIn("evaluate", names())

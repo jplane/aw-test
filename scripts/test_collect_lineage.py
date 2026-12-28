@@ -650,20 +650,27 @@ class CollectorTests(unittest.TestCase):
                 "started_at": collect.iso(collector.now - 30),
             },
         ]
+        sanitize_checks = collect.server.sanitize_check_result
         with (
             patch.object(collect, "closing_issues", return_value={71}),
             patch.object(collector, "issue"),
-            patch.object(collector, "pages", side_effect=[checks, [], []]),
+            patch.object(collector, "pages", side_effect=[checks, [], []]) as pages,
             patch.object(
                 collect.server,
                 "sanitize_check_result",
-                wraps=collect.server.sanitize_check_result,
+                wraps=sanitize_checks,
             ) as sanitize,
         ):
+
+            def after_events(*args):
+                self.assertEqual(pages.call_args_list[-1].args[0], "/issues/72/events")
+                return sanitize_checks(*args)
+
+            sanitize.side_effect = after_events
             collector.pull(72, {})
         saved = json.loads(table.get_entity("pulls", "72")["payload"])
         self.assertEqual(saved["validation_at"], collector.now - 30)
-        self.assertEqual(sanitize.call_args.args[2], collector.deadline)
+        self.assertLessEqual(sanitize.call_args.args[2], collector.deadline - 3)
 
     def test_human_changes_request_returns_collected_pr_to_validation(self):
         table = Table()
