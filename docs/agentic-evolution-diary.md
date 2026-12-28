@@ -20,12 +20,16 @@ enforcement remains enabled, approvals remain optional and auto-merge is off.
 
 The lineage workflow now also listens for completion of Factory Validation
 Gate and the backend, frontend and dashboard CI workflows, so reconciliation
-can observe each check before a subsequent push. CI completions can trigger
-additional runs, including for PRs targeting other branches; reconciliation
-still checks out trusted default-branch workflow code and reads fresh metadata
-rather than executing producer content. Concurrent events or rapid pushes can
-still be missed, and hosted behavior remains to be verified after merge. The
-old review workflow and relay remain until their consumers are removed.
+can observe each check before a subsequent push. Following the
+[review finding](https://github.com/jplane/aw-test/pull/168#discussion_r5076889423),
+CI completions only reconcile for pull request events, avoiding three extra
+scans for pushes to `main`. Concurrency is job-scoped to prevent skipped push
+events from displacing queued reconciliation. PRs targeting other branches
+may still trigger runs; reconciliation checks out trusted default-branch code
+and reads fresh metadata rather than executing producer content. Concurrent
+events or rapid pushes can still be missed, and hosted behavior remains to be
+verified after merge. The old review workflow and relay remain until their
+consumers are removed.
 
 ## 2026-12-28: Publisher transition limitation
 
