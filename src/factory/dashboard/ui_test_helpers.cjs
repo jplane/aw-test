@@ -100,7 +100,7 @@ function fixture() {
     [440, "Add keyboard shortcuts", "backlog", 180, "Untriaged"],
     [448, "Pin recent projects", "backlog", 12, "Untriaged"],
     [439, "Add project filters", "triage", 135, "Ready"],
-    [436, "Retry relay delivery", "triage", 81, "Needs input", null, 11],
+    [436, "Investigate deployment", "triage", 81, "Needs input", null, 11],
     [443, "Trim dashboard copy", "triage", 42, "Ready"],
     [441, "Save list preferences", "build", 24, "Worker active", null, 12],
     [444, "Sort archived projects", "build", 9, "Worker active", null, 13],
@@ -157,13 +157,12 @@ function fixture() {
     factory_metrics: { deploys_24h: 6 },
     deployment_history: {
       count: 6,
-      components: { app: { count: 4 }, dashboard: { count: 1 }, relay: { count: 1 } },
-      events: ["app", "app", "relay", "app", "dashboard", "app"].map((component, i) => ({
+      components: { app: { count: 5 }, dashboard: { count: 1 } },
+      events: ["app", "app", "app", "app", "dashboard", "app"].map((component, i) => ({
         component,
         at: now - i * 14000,
       })),
     },
-    relay: { enabled: true, state: "up" },
     authenticated: false,
     azure_links: {
       available: true,
@@ -178,7 +177,6 @@ function fixture() {
             "backend",
             "frontend",
             "dashboard",
-            "relay",
           ].map((key) => [key, `https://portal.azure.com/#${key}`]),
         ),
       },
@@ -281,7 +279,7 @@ function evidence(url) {
     };
   if (url.includes("/api/run-phases")) return { runs: [] };
   return url.includes("source=factory")
-    ? { services: { dashboard: service(1.2, 0, 94), relay: service(0.4, 0, 62) } }
+    ? { services: { dashboard: service(1.2, 0, 94) } }
     : { sources: { metrics: service(24.8, 0.0008, 186) } };
 }
 

@@ -17,13 +17,11 @@ from http_reads import DeadlineHTTPSConnection, read_body, remaining
 COMPONENTS = {
     "app": ("backend", "frontend"),
     "dashboard": ("dashboard",),
-    "relay": ("relay",),
 }
 IMAGES = {
     "backend": "app-backend",
     "frontend": "app-frontend",
     "dashboard": "factory-dashboard",
-    "relay": "factory-relay",
 }
 
 
@@ -59,14 +57,17 @@ def project_revision(name, revision, source_app):
 class CloudDeployments:
     def __init__(self, subscription=None, prefix=None, groups=None, credential=None):
         self.enabled = bool(subscription or prefix or groups)
+        group_prefix = prefix if isinstance(prefix, str) else ""
+        expected = {name: group_prefix + "-" + name for name in COMPONENTS}
+        legacy = {**expected, "relay": group_prefix + "-relay"}
         if self.enabled and (
             not isinstance(subscription, str)
             or str(UUID(subscription)) != subscription
             or not re.fullmatch(r"aw-test-[a-z0-9-]{1,9}", prefix or "")
-            or groups != {name: prefix + "-" + name for name in COMPONENTS}
+            or groups not in (expected, legacy)
         ):
             raise ValueError("Configure fixed Azure component resources")
-        self.subscription, self.prefix, self.groups = subscription, prefix, groups
+        self.subscription, self.prefix, self.groups = subscription, prefix, expected
         self.credential = credential or (
             ManagedIdentityCredential(
                 client_id=os.getenv("AZURE_CLIENT_ID"),

@@ -2,7 +2,7 @@ name: Factory lineage
 
 on:
   workflow_run:
-    workflows: [Factory Coding Worker, Factory Learn, Issue Researcher, Factory Review Gate, Factory Validation Gate, Backend CI, Frontend CI, Dashboard CI, Deploy Azure components]
+    workflows: [Factory Coding Worker, Factory Learn, Issue Researcher, Factory Validation Gate, Backend CI, Frontend CI, Dashboard CI, Deploy Azure components]
     types: [completed]
   schedule:
     - cron: "7,22,37,52 * * * *"

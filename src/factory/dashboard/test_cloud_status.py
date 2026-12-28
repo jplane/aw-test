@@ -34,7 +34,7 @@ class CloudStatusTests(unittest.TestCase):
                     }
                 ]
                 result = status.deployment_history()
-                self.assertEqual(result["count"], 3)
+                self.assertEqual(result["count"], 2)
                 self.assertEqual(result["components"]["app"]["started_at"], 180000)
                 table.return_value.get_entity.return_value = {"payload": "{}"}
                 result = status.deployment_history()
@@ -62,7 +62,7 @@ class CloudStatusTests(unittest.TestCase):
                 patch("cloud_status.time.time", return_value=200000),
             ):
                 result = status.deployment_history()
-                self.assertEqual(result["count"], 6)
+                self.assertEqual(result["count"], 4)
                 self.assertEqual(result["components"]["app"]["count"], 2)
                 params = table.query_entities.call_args.kwargs["parameters"]
                 self.assertEqual(params["first"], "event:0000000113600000:")
@@ -102,12 +102,11 @@ class CloudStatusTests(unittest.TestCase):
                 table.get_entity.side_effect = [
                     AzureError("denied"),
                     table.get_entity.return_value,
-                    table.get_entity.return_value,
                 ]
                 table.query_entities.return_value = [self.event(190000)]
                 result = status.deployment_history()
                 self.assertIn("error", result["components"]["app"])
-                self.assertEqual(result["count"], 2)
+                self.assertEqual(result["count"], 1)
             with (
                 patch("cloud_status.time.time", return_value=200000),
                 patch("cloud_status.time.monotonic", side_effect=[0, 9, 9, 9]),
@@ -134,50 +133,13 @@ class CloudStatusTests(unittest.TestCase):
                 patch("cloud_status.time.time", return_value=200000),
             ):
                 for payload in ("null", "[]", '"text"', "1"):
-                    table.get_entity.side_effect = [{"payload": payload}, valid, valid]
+                    table.get_entity.side_effect = [{"payload": payload}, valid]
                     result = status.deployment_history()
                     self.assertIn(
                         "could not be read", result["components"]["app"]["error"]
                     )
-                    self.assertEqual(result["count"], 2)
-                    self.assertEqual(result["components"]["relay"]["count"], 1)
-        finally:
-            status.close()
-
-    def test_only_fresh_valid_heartbeat_can_report_up(self):
-        counts = dict.fromkeys(
-            ("queued", "dispatching", "retrying", "failed", "accepted"), 0
-        )
-        with patch("cloud_status.ManagedIdentityCredential"):
-            status = CloudStatus("https://awtestvalidation.table.core.windows.net")
-        try:
-            with (
-                patch.object(status.service, "get_table_client") as table,
-                patch("cloud_status.time.time", return_value=100),
-            ):
-                entity = table.return_value.get_entity
-                entity.return_value = {
-                    "checked_at": 95,
-                    "payload": json.dumps({"running": True, "counts": counts}),
-                }
-                self.assertEqual(status.relay()["state"], "up")
-                entity.return_value["checked_at"] = 40
-                stale = status.relay()
-                self.assertEqual(stale["state"], "stale")
-                self.assertIn("stale", stale["reason"])
-                entity.return_value["checked_at"] = 95
-                entity.return_value["payload"] = json.dumps(
-                    {
-                        "running": True,
-                        "counts": counts | {"failed": 1},
-                    }
-                )
-                self.assertEqual(status.relay()["state"], "error")
-                for payload in ("[]", "null", "invalid", "{}"):
-                    entity.return_value["payload"] = payload
-                    self.assertEqual(status.relay()["state"], "unknown")
-                entity.side_effect = AzureError("service unavailable")
-                self.assertEqual(status.relay()["state"], "unknown")
+                    self.assertEqual(result["count"], 1)
+                    self.assertEqual(result["components"]["dashboard"]["count"], 1)
         finally:
             status.close()
 

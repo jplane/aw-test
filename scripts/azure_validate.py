@@ -2,9 +2,6 @@
 
 import argparse
 import json
-import os
-import subprocess
-import sys
 import time
 import uuid
 from pathlib import Path
@@ -134,13 +131,40 @@ def telemetry(config, run_id, evidence_file=None):
     print(json.dumps(evidence))
 
 
+def verify_table(table):
+    from azure.core import MatchConditions
+    from azure.core.exceptions import AzureError
+
+    table.create_entity({"PartitionKey": "contract", "RowKey": "one", "value": 1})
+    row = table.get_entity("contract", "one")
+    etag = row.metadata["etag"]
+    table.update_entity(
+        {"PartitionKey": "contract", "RowKey": "one", "value": 2},
+        etag=etag,
+        match_condition=MatchConditions.IfNotModified,
+    )
+    try:
+        table.update_entity(
+            {"PartitionKey": "contract", "RowKey": "one", "value": 3},
+            etag=etag,
+            match_condition=MatchConditions.IfNotModified,
+        )
+    except AzureError as error:
+        if getattr(error, "status_code", None) != 412:
+            raise
+    else:
+        raise ValueError("A stale Table update unexpectedly succeeded")
+    if table.get_entity("contract", "one")["value"] != 2:
+        raise ValueError("Conditional Table update was not preserved")
+
+
 def table_contract(config):
     from azure.core.exceptions import AzureError
     from azure.data.tables import TableServiceClient
     from azure.identity import AzureCliCredential
 
     principal = az("ad", "signed-in-user", "show")["id"]
-    names = ["awtestvalidation" + uuid.uuid4().hex[:12] for _ in range(2)]
+    names = ["awtestvalidation" + uuid.uuid4().hex[:12]]
     scopes = []
     roles = []
     try:
@@ -194,27 +218,7 @@ def table_contract(config):
                                 "Disposable Table role propagation timed out"
                             ) from None
                         time.sleep(10)
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                "src/factory/relay",
-                "-p",
-                "test_table_contract.py",
-            ],
-            cwd=ROOT,
-            check=True,
-            timeout=120,
-            env=os.environ
-            | {
-                "AW_TEST_TABLE_CONTRACT_ENDPOINT": config["storageEndpoint"],
-                "AW_TEST_TABLE_CONTRACT_DELIVERIES": names[0],
-                "AW_TEST_TABLE_CONTRACT_STATUS": names[1],
-            },
-        )
+            verify_table(service.get_table_client(names[0]))
     finally:
         failures = []
         for scope, version in [(role, "2022-04-01") for role in reversed(roles)] + [

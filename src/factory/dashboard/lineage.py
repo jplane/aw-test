@@ -245,6 +245,8 @@ def deliveries(history, open_links, workers, now):
             merged.add(number)
         if waiting:
             continue
+        if any("relay" in m.get("retired_parts", {}) for m in merges):
+            continue
         # Unchanged components settle the wait but are not deployments.
         parts = [
             part

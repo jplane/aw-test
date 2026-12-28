@@ -65,7 +65,7 @@ def secret_exists(vault, name):
     )
 
 
-def configure(config, relay_config=None, dashboard_env=None):
+def configure(config, dashboard_env=None):
     prefix = config["prefix"]
     domain = config["environmentDomain"]
     api = registration(prefix + "-api")
@@ -143,16 +143,6 @@ def configure(config, relay_config=None, dashboard_env=None):
         )
         store_secret(config["vaultName"], "dashboard-auth", credential["secretText"])
     secrets = {}
-    if relay_config:
-        existing = json.loads(Path(relay_config).read_text())
-        secrets["relay-webhook"] = existing["webhook_secret"]
-        secrets["relay-dispatch"] = os.getenv(
-            "FACTORY_RELAY_DISPATCH_TOKEN"
-        ) or existing.get("dispatch_token", "")
-    if os.getenv("FACTORY_RELAY_WEBHOOK_SECRET"):
-        secrets["relay-webhook"] = os.environ["FACTORY_RELAY_WEBHOOK_SECRET"]
-    if os.getenv("FACTORY_RELAY_DISPATCH_TOKEN"):
-        secrets["relay-dispatch"] = os.environ["FACTORY_RELAY_DISPATCH_TOKEN"]
     token = os.getenv("FACTORY_DASHBOARD_GITHUB_TOKEN")
     if dashboard_env and not token:
         for line in Path(dashboard_env).read_text().splitlines():
@@ -168,16 +158,12 @@ def configure(config, relay_config=None, dashboard_env=None):
     for name, value in secrets.items():
         if value and not secret_exists(config["vaultName"], name):
             store_secret(config["vaultName"], name, value)
-    for component, names in (
-        ("dashboard", ["dashboard-auth", "dashboard-github"]),
-        ("relay", ["relay-webhook", "relay-dispatch"]),
-    ):
-        for name in names:
-            assign(
-                config["identities"][component]["principalId"],
-                "Key Vault Secrets User",
-                vault_id + "/secrets/" + name,
-            )
+    for name in ("dashboard-auth", "dashboard-github"):
+        assign(
+            config["identities"]["dashboard"]["principalId"],
+            "Key Vault Secrets User",
+            vault_id + "/secrets/" + name,
+        )
     config["entra"] = {
         "apiClientId": api["appId"],
         "spaClientId": spa["appId"],
@@ -188,11 +174,10 @@ def configure(config, relay_config=None, dashboard_env=None):
         "frontend": frontend_origin,
         "api": f"https://{prefix}-backend.{domain}",
         "dashboard": dashboard_origin,
-        "relay": f"https://{prefix}-relay.{domain}",
     }
     config["missingSecrets"] = [
         name
-        for name in ("relay-webhook", "relay-dispatch", "dashboard-github")
+        for name in ("dashboard-github",)
         if not secret_exists(config["vaultName"], name)
     ]
     return config
@@ -201,12 +186,10 @@ def configure(config, relay_config=None, dashboard_env=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", required=True)
-    parser.add_argument("--relay-config")
     parser.add_argument("--dashboard-env")
     args = parser.parse_args()
     config = configure(
         read_configuration(args.configuration),
-        args.relay_config,
         args.dashboard_env,
     )
     write_configuration(args.configuration, config)

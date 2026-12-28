@@ -1235,7 +1235,7 @@ def azure_portal_links():
             root
             + f"{prefix}-data/providers/Microsoft.DBforPostgreSQL/flexibleServers/{database}"
         )
-    for name in ("backend", "frontend", "dashboard", "relay"):
+    for name in ("backend", "frontend", "dashboard"):
         group = "app" if name in ("backend", "frontend") else name
         links[name] = (
             root
@@ -1668,7 +1668,6 @@ def snapshot(github, history=None):
     results["authenticated"] = bool(github.token)
     results["repo_url"] = WEB
     results["generated_at"] = now()
-    results["relay"] = {"enabled": False}
     results["ai_usage"] = (
         {}
         if history.get("cutover")

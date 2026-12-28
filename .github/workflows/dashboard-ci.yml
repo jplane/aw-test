@@ -65,7 +65,6 @@ jobs:
             src/factory/dashboard/{test_dashboard,test_feature_run_pagination,test_feature_learn}.py
             src/factory/dashboard/learn_data.py
             src/factory/factory_telemetry.py src/factory/dashboard/test_factory_telemetry.py
-            src/factory/relay/{relay,test_relay,table_queue,queue_errors,test_table_*}.py
             src/factory/learn/*.py
           )
           uv run --project src/factory --locked ruff check --config src/factory/pyproject.toml "${files[@]}"
@@ -74,12 +73,8 @@ jobs:
       - run: node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
       - run: node --test .github/aw/test_standard_*.cjs
       - run: uv run --project src/factory --locked python -m unittest discover -s scripts -p 'test_*.py'
-      - run: node --test .github/aw/test_factory_review.cjs
       - run: node --test .github/aw/test_factory_validation.cjs
-      - run: uv run --project src/factory --locked python -m unittest discover -s src/factory/relay
       - run: uv run --project src/factory --locked python -m unittest discover -s src/factory/learn -p 'test_*.py'
-      - run: docker build -f src/factory/relay/Dockerfile -t factory-relay:test .
-      - run: docker run --rm factory-relay:test --help
   dashboard:
     runs-on: ubuntu-latest
     steps:

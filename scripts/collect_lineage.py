@@ -60,7 +60,7 @@ def components(files):
         if name in ("infra/azure/application.bicep", "infra/azure/database-job.bicep"):
             affected.add("app")
         if name == "infra/azure/factory.bicep":
-            affected.update(("dashboard", "relay"))
+            affected.add("dashboard")
     return affected
 
 
@@ -80,6 +80,13 @@ def confirm(merge, releases, compare):
             merge["parts"][component] = release
             changed = True
     return changed
+
+
+def retire_unresolved_relay(merge):
+    if "relay" not in merge["parts"] or merge["parts"]["relay"] is not None:
+        return False
+    merge.setdefault("retired_parts", {})["relay"] = merge["parts"].pop("relay")
+    return True
 
 
 def issue_times(events, created, cutover):
@@ -473,6 +480,8 @@ class Collector:
                 )
                 if old["sha"] == new["sha"]:
                     new["parts"].update(old["parts"])
+                    if "retired_parts" in old:
+                        new["retired_parts"] = old["retired_parts"]
             except ResourceNotFoundError:
                 pass
             self.save("merges", number, new)
@@ -643,7 +652,8 @@ class Collector:
             return result["data"]["status"]
 
         for _, merge in self.rows("merges"):
-            if confirm(merge, releases, compare):
+            retired = retire_unresolved_relay(merge)
+            if confirm(merge, releases, compare) or retired:
                 self.save("merges", merge["pr"], merge)
         self.prune()
         self.state.update(

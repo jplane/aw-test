@@ -102,7 +102,7 @@ Before requesting a draft, the worker runs
 `python3 .github/aw/check_worker_scope.py` against `origin/main`. This feedback
 does not replace Safe Outputs' independent publication check. Recompile policy
 changes and run `python3 -m unittest discover -s .github/aw` plus
-`node --test .github/aw/test_factory_review.cjs .github/aw/test_factory_validation.cjs`.
+`node --test .github/aw/test_factory_validation.cjs`.
 Follow the scope guide's transition steps for the required validation check.
 Keep the App key in a main-only environment. These repository files do not
 themselves change live branch protection.

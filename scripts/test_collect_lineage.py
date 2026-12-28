@@ -189,7 +189,6 @@ class CollectorTests(unittest.TestCase):
                 "factorylineage",
                 "deploymentsapp",
                 "deploymentsdashboard",
-                "deploymentsrelay",
             )
         }
         table = tables["factorylineage"]
@@ -1287,7 +1286,6 @@ class CollectorTests(unittest.TestCase):
                 "factorylineage",
                 "deploymentsapp",
                 "deploymentsdashboard",
-                "deploymentsrelay",
             )
         }
         table = tables["factorylineage"]
@@ -1323,17 +1321,6 @@ class CollectorTests(unittest.TestCase):
                 "schema": 2,
                 "verified_at": now - 10,
                 "receipt": json.dumps(release),
-            }
-        )
-        unchanged = {key: value for key, value in release.items() if key != "revisions"}
-        unchanged["serving_sha"] = "c" * 40
-        tables["deploymentsrelay"].create_entity(
-            {
-                "PartitionKey": "relay",
-                "RowKey": f"unchanged:{(now - 5) * 1000:016d}:12345678-1234-1234-1234-123456789abc",
-                "schema": 2,
-                "verified_at": now - 5,
-                "receipt": json.dumps(unchanged),
             }
         )
 
@@ -1380,3 +1367,33 @@ class CollectorTests(unittest.TestCase):
         )
         self.assertEqual(result["cycles"][0]["releases"][0]["publication"], 77)
         self.assertNotIn("image", json.dumps(result))
+
+        row = table.rows["merges", "2"]
+        old = json.loads(row["payload"])
+        old["parts"]["relay"] = None
+        row["payload"] = json.dumps(old)
+        with (
+            patch.object(collect, "closing_issues", return_value={1}),
+            patch.object(collect.time, "time", return_value=now),
+        ):
+            for _ in range(2):
+                collect.Collector(service, github).reconcile()
+        history = read_lineage(table)
+        merge = history["merges"][0]
+        self.assertNotIn("relay", merge["parts"])
+        self.assertEqual(merge["retired_parts"], {"relay": None})
+        self.assertEqual(merge["parts"]["dashboard"]["publication"], 77)
+        result = project({"generated_at": collect.iso(now)}, history)
+        self.assertFalse(result["pending"])
+        self.assertFalse(result["cycles"])
+
+    def test_retirement_preserves_unresolved_evidence_and_resolved_relay_receipts(self):
+        merge = {"parts": {"app": None, "relay": None}}
+        self.assertTrue(collect.retire_unresolved_relay(merge))
+        self.assertEqual(
+            merge, {"parts": {"app": None}, "retired_parts": {"relay": None}}
+        )
+        self.assertFalse(collect.retire_unresolved_relay(merge))
+        resolved = {"parts": {"relay": {"at": 123}}}
+        self.assertFalse(collect.retire_unresolved_relay(resolved))
+        self.assertEqual(resolved["parts"]["relay"], {"at": 123})

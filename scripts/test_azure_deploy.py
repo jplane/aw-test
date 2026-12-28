@@ -23,11 +23,11 @@ def configuration():
         },
         origins={
             name: "https://" + name + ".example"
-            for name in ("api", "frontend", "dashboard", "relay")
+            for name in ("api", "frontend", "dashboard")
         },
         identities={
             name: {"id": name, "name": name, "clientId": name}
-            for name in ("api", "migration", "dashboard", "relay")
+            for name in ("api", "migration", "dashboard")
         },
     )
     return value
@@ -72,7 +72,7 @@ def dashboard_policy(config, action="RedirectToLoginPage"):
 class SelectionTests(unittest.TestCase):
     def test_verified_event_and_state_are_written_atomically(self):
         state = deploy.State.__new__(deploy.State)
-        state.component = "relay"
+        state.component = "dashboard"
         state.claim = "12345678-1234-1234-1234-123456789abc"
         state.table = Mock()
         row = Mock()
@@ -88,28 +88,28 @@ class SelectionTests(unittest.TestCase):
                 "manifest_digest": "sha256:" + "b" * 64,
                 "configuration": {"private": True},
                 "revisions": {
-                    "relay": {"name": "ready", "image": "image", "fqdn": "private"}
+                    "dashboard": {"name": "ready", "image": "image", "fqdn": "private"}
                 },
             },
         }
         state.save(value, event_at=123456.0)
         operations = state.table.submit_transaction.call_args.args[0]
         self.assertEqual([item[0] for item in operations], ["update", "create"])
-        self.assertEqual(operations[0][1]["PartitionKey"], "relay")
-        self.assertEqual(operations[1][1]["PartitionKey"], "relay")
+        self.assertEqual(operations[0][1]["PartitionKey"], "dashboard")
+        self.assertEqual(operations[1][1]["PartitionKey"], "dashboard")
         self.assertEqual(operations[1][1]["verified_at"], 123456.0)
         event = json.loads(operations[1][1]["receipt"])
         self.assertEqual(event["publication_run_attempt"], 2)
         self.assertEqual(event["source_sha"], "a" * 40)
         self.assertEqual(
-            event["revisions"]["relay"], {"name": "ready", "image": "image"}
+            event["revisions"]["dashboard"], {"name": "ready", "image": "image"}
         )
         self.assertNotIn("configuration", event)
         self.assertEqual(operations[0][2]["etag"], "etag")
 
     def test_verified_noop_is_atomic_but_outside_deployment_history(self):
         state = deploy.State.__new__(deploy.State)
-        state.component = "relay"
+        state.component = "dashboard"
         state.claim = "12345678-1234-1234-1234-123456789abc"
         state.table = Mock()
         row = Mock()
@@ -163,9 +163,6 @@ class SelectionTests(unittest.TestCase):
         config["identities"]["dashboard"]["clientId"] = "rotated"
         published["images"]["factory-dashboard"] = "changed"
         self.assertEqual(original["app"], deploy.fingerprint(config, published, "app"))
-        self.assertEqual(
-            original["relay"], deploy.fingerprint(config, published, "relay")
-        )
         self.assertNotEqual(
             original["dashboard"], deploy.fingerprint(config, published, "dashboard")
         )
@@ -376,7 +373,6 @@ class OidcTests(unittest.TestCase):
             "validation",
             "deploy-app",
             "deploy-dashboard",
-            "deploy-relay",
         ):
             config["identities"][key] = {
                 "name": "aw-test-dev-" + key,
@@ -398,7 +394,7 @@ class OidcTests(unittest.TestCase):
             patch.object(oidc, "assign") as assign,
         ):
             oidc.configure(config)
-        self.assertEqual(order[:4], ["protect"] * 4)
+        self.assertEqual(order[:3], ["protect"] * 3)
         validation = [
             call.args for call in assign.call_args_list if call.args[0] == "validation"
         ]
@@ -497,17 +493,25 @@ class RolloutTests(unittest.TestCase):
             self.revision,
             self.azure,
         ) = [self.enterContext(item) for item in self.patches]
+        if self._testMethodName not in (
+            "test_dashboard_authentication_precedes_first_public_exposure",
+            "test_rejected_dashboard_authentication_never_enables_public_ingress",
+        ):
+            self.enterContext(patch.object(deploy, "authentication"))
         self.azure.return_value = []
 
     @staticmethod
-    def relay_app(name):
+    def dashboard_app(name):
         return {
-            "relay": {
+            "dashboard": {
                 "properties": {
                     "latestRevisionName": name,
                     "provisioningState": "Succeeded",
                     "configuration": {
-                        "ingress": {"traffic": [{"revisionName": name, "weight": 100}]}
+                        "ingress": {
+                            "external": True,
+                            "traffic": [{"revisionName": name, "weight": 100}],
+                        }
                     },
                 }
             }
@@ -516,8 +520,8 @@ class RolloutTests(unittest.TestCase):
     def test_candidate_health_can_lag_provisioning_but_readiness_wait_is_bounded(self):
         args = (
             self.config,
-            "relay",
-            "relay",
+            "dashboard",
+            "dashboard",
             "new",
             "image",
             self.release["source_sha"],
@@ -549,19 +553,21 @@ class RolloutTests(unittest.TestCase):
         target = {
             **self.release,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            "fingerprint": deploy.fingerprint(self.config, self.release, "dashboard"),
         }
         newer = copy.deepcopy(self.release)
         newer.update(source_sha="b" * 40, manifest_digest="sha256:" + "3" * 64)
-        newer["images"]["factory-relay"] = "factory-relay@sha256:" + "4" * 64
+        newer["images"]["factory-dashboard"] = "factory-dashboard@sha256:" + "4" * 64
         verified = {
             **newer,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, newer, "relay"),
+            "fingerprint": deploy.fingerprint(self.config, newer, "dashboard"),
         }
         candidate = copy.deepcopy(newer)
         candidate.update(source_sha="c" * 40, manifest_digest="sha256:" + "5" * 64)
-        candidate["images"]["factory-relay"] = "factory-relay@sha256:" + "6" * 64
+        candidate["images"]["factory-dashboard"] = (
+            "factory-dashboard@sha256:" + "6" * 64
+        )
         for rollback in (False, True):
             for committed in (False, True):
                 with self.subTest(rollback=rollback, committed=committed):
@@ -582,7 +588,7 @@ class RolloutTests(unittest.TestCase):
                         initial["rollback_hold"] = newer["source_sha"]
                     persisted = copy.deepcopy(initial)
                     self.store.acquire.return_value = copy.deepcopy(initial)
-                    self.apps.return_value = self.relay_app("serving")
+                    self.apps.return_value = self.dashboard_app("serving")
 
                     def save(state, finish=False):
                         if not finish:
@@ -604,7 +610,7 @@ class RolloutTests(unittest.TestCase):
                         deploy.deploy(
                             self.config,
                             self.release if rollback else candidate,
-                            "relay",
+                            "dashboard",
                             rollback=rollback,
                         )
                     expected = copy.deepcopy(initial)
@@ -627,13 +633,14 @@ class RolloutTests(unittest.TestCase):
             "properties": {
                 "latestRevisionName": "new",
                 "latestReadyRevisionName": "new",
+                "configuration": {"ingress": {"external": True}},
             }
         }
-        self.apps.side_effect = [{}, {"relay": app}, {"relay": app}]
-        self.revision.return_value = {"name": "new", "fqdn": "relay.example"}
+        self.apps.side_effect = [{}, {"dashboard": app}, {"dashboard": app}]
+        self.revision.return_value = {"name": "new", "fqdn": "dashboard.example"}
         self.probe.side_effect = [None, RuntimeError("public smoke failed")]
         with self.assertRaises(RuntimeError):
-            deploy.deploy(self.config, self.release, "relay")
+            deploy.deploy(self.config, self.release, "dashboard")
         self.assertIn("applied", self.saved[-1][0])
         self.assertNotIn("verified", self.saved[-1][0])
         self.assertFalse(self.saved[-1][1]["finish"])
@@ -643,11 +650,11 @@ class RolloutTests(unittest.TestCase):
         self,
     ):
         self.apps.side_effect = [
-            self.relay_app("original"),
-            self.relay_app("candidate"),
-            self.relay_app("candidate"),
+            self.dashboard_app("original"),
+            self.dashboard_app("candidate"),
+            self.dashboard_app("candidate"),
         ]
-        self.revision.return_value = {"name": "candidate", "fqdn": "relay.example"}
+        self.revision.return_value = {"name": "candidate", "fqdn": "dashboard.example"}
         record = self.store.save.side_effect
 
         def save(state, **kwargs):
@@ -657,7 +664,7 @@ class RolloutTests(unittest.TestCase):
 
         self.store.save.side_effect = save
         with self.assertRaises(TimeoutError):
-            deploy.deploy(self.config, self.release, "relay")
+            deploy.deploy(self.config, self.release, "dashboard")
         self.assertIn("applied", self.saved[-1][0])
         self.assertNotIn("verified", self.saved[-1][0])
         self.assertNotIn("finish", self.saved[-1][1])
@@ -669,12 +676,14 @@ class RolloutTests(unittest.TestCase):
         self.store.acquire.return_value = {
             "verified": {
                 "source_sha": old_source,
-                "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
-                "revisions": {"relay": {"name": "old"}},
+                "fingerprint": deploy.fingerprint(
+                    self.config, self.release, "dashboard"
+                ),
+                "revisions": {"dashboard": {"name": "old"}},
             }
         }
         self.apps.return_value = {
-            "relay": {
+            "dashboard": {
                 "properties": {
                     "configuration": {
                         "ingress": {
@@ -684,15 +693,15 @@ class RolloutTests(unittest.TestCase):
                 }
             }
         }
-        deploy.deploy(self.config, self.release, "relay")
+        deploy.deploy(self.config, self.release, "dashboard")
         self.template.assert_not_called()
         self.database.assert_not_called()
         self.revision.assert_called_once_with(
             self.config,
-            "relay",
-            "relay",
+            "dashboard",
+            "dashboard",
             "old",
-            self.release["images"]["factory-relay"],
+            self.release["images"]["factory-dashboard"],
             old_source,
         )
         self.assertTrue(self.saved[-1][1]["finish"])
@@ -704,16 +713,18 @@ class RolloutTests(unittest.TestCase):
         self.store.acquire.return_value = {
             "verified": {
                 "source_sha": "b" * 40,
-                "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
-                "revisions": {"relay": {"name": "old"}},
+                "fingerprint": deploy.fingerprint(
+                    self.config, self.release, "dashboard"
+                ),
+                "revisions": {"dashboard": {"name": "old"}},
             }
         }
-        self.apps.return_value = self.relay_app("old")
+        self.apps.return_value = self.dashboard_app("old")
         with patch.object(
             deploy, "public_smoke", side_effect=RuntimeError("failed smoke")
         ):
             with self.assertRaisesRegex(RuntimeError, "failed smoke"):
-                deploy.deploy(self.config, self.release, "relay")
+                deploy.deploy(self.config, self.release, "dashboard")
         self.assertFalse(
             any(
                 opts.get("unchanged_at") or opts.get("event_at")
@@ -727,20 +738,20 @@ class RolloutTests(unittest.TestCase):
         original = {
             **self.release,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
-            "revisions": {"relay": {"name": "original"}},
+            "fingerprint": deploy.fingerprint(self.config, self.release, "dashboard"),
+            "revisions": {"dashboard": {"name": "original"}},
         }
         changed = copy.deepcopy(self.config)
-        changed["identities"]["relay"]["clientId"] = "rotated"
+        changed["identities"]["dashboard"]["clientId"] = "rotated"
         self.store.acquire.return_value = {
             "verified": copy.deepcopy(original),
             "watermark": self.release["source_sha"],
         }
         self.apps.side_effect = [
-            self.relay_app("original"),
-            self.relay_app("candidate"),
+            self.dashboard_app("original"),
+            self.dashboard_app("candidate"),
         ]
-        self.revision.return_value = {"name": "candidate", "fqdn": "relay.example"}
+        self.revision.return_value = {"name": "candidate", "fqdn": "dashboard.example"}
         with (
             patch.object(
                 deploy, "public_smoke", side_effect=RuntimeError("public smoke failed")
@@ -748,11 +759,11 @@ class RolloutTests(unittest.TestCase):
             patch.object(deploy, "deactivate_unrouted") as cleanup,
         ):
             with self.assertRaisesRegex(RuntimeError, "public smoke failed"):
-                deploy.deploy(changed, self.release, "relay")
+                deploy.deploy(changed, self.release, "dashboard")
             failed = self.saved[-1][0]
             self.assertEqual(failed["verified"], original)
             self.assertEqual(
-                failed["applied"]["revisions"]["relay"]["name"], "candidate"
+                failed["applied"]["revisions"]["dashboard"]["name"], "candidate"
             )
             self.assertIn("last_error", failed)
             self.assertFalse(self.saved[-1][1]["finish"])
@@ -761,18 +772,18 @@ class RolloutTests(unittest.TestCase):
             failed["operation"] = {"claim": "failed-configuration"}
             self.store.read.return_value = (Mock(), failed)
             self.apps.side_effect = None
-            self.apps.return_value = self.relay_app("candidate")
-            deploy.recover(self.config, "relay", "failed-configuration")
+            self.apps.return_value = self.dashboard_app("candidate")
+            deploy.recover(self.config, "dashboard", "failed-configuration")
             recovered = self.store.write.call_args.args[1]
             self.assertNotIn("operation", recovered)
             self.assertIn("last_error", recovered)
             self.store.acquire.return_value = copy.deepcopy(recovered)
             self.apps.side_effect = [
-                self.relay_app("candidate"),
-                self.relay_app("restored"),
-                self.relay_app("restored"),
+                self.dashboard_app("candidate"),
+                self.dashboard_app("restored"),
+                self.dashboard_app("restored"),
             ]
-            ready = {"name": "restored", "fqdn": "relay.example"}
+            ready = {"name": "restored", "fqdn": "dashboard.example"}
             self.revision.return_value = ready
             self.template.reset_mock()
 
@@ -781,14 +792,14 @@ class RolloutTests(unittest.TestCase):
                 self.assertEqual(self.saved[-1][0]["verified"], original)
 
             smoke.side_effect = public_smoke
-            deploy.deploy(self.config, self.release, "relay")
+            deploy.deploy(self.config, self.release, "dashboard")
             completed = self.saved[-1][0]
             events = [
                 kwargs["event_at"] for _, kwargs in self.saved if kwargs.get("event_at")
             ]
             self.assertEqual(len(events), 1)
             self.assertEqual(events[0], completed["verified"]["verified_at"])
-            self.assertEqual(completed["verified"]["revisions"]["relay"], ready)
+            self.assertEqual(completed["verified"]["revisions"]["dashboard"], ready)
             self.assertEqual(completed["verified"]["configuration"], self.config)
             self.assertNotIn("last_error", completed)
             self.assertTrue(self.saved[-1][1]["finish"])
@@ -796,42 +807,46 @@ class RolloutTests(unittest.TestCase):
             parameters = self.template.call_args.args[-1]
             self.assertEqual(parameters["configuration"], self.config)
             self.assertEqual(parameters["previousRevision"], "candidate")
-            cleanup.assert_called_once_with(self.config, "relay", {"relay": ready})
+            cleanup.assert_called_once_with(
+                self.config, "dashboard", {"dashboard": ready}
+            )
 
     def test_missing_verified_revision_receipt_does_not_skip_redeployment(self):
         self.store.acquire.return_value = {
             "verified": {
                 **self.release,
-                "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+                "fingerprint": deploy.fingerprint(
+                    self.config, self.release, "dashboard"
+                ),
             }
         }
         self.apps.side_effect = [
-            self.relay_app("serving"),
-            self.relay_app("restored"),
-            self.relay_app("restored"),
+            self.dashboard_app("serving"),
+            self.dashboard_app("restored"),
+            self.dashboard_app("restored"),
         ]
-        ready = {"name": "restored", "fqdn": "relay.example"}
+        ready = {"name": "restored", "fqdn": "dashboard.example"}
         self.revision.return_value = ready
-        deploy.deploy(self.config, self.release, "relay")
+        deploy.deploy(self.config, self.release, "dashboard")
         self.template.assert_called_once()
-        self.assertEqual(self.saved[-1][0]["verified"]["revisions"]["relay"], ready)
+        self.assertEqual(self.saved[-1][0]["verified"]["revisions"]["dashboard"], ready)
 
     def test_unchanged_output_failure_does_not_retain_a_claim_or_health_error(self):
         verified = {
             **self.release,
-            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
-            "revisions": {"relay": {"name": "old"}},
+            "fingerprint": deploy.fingerprint(self.config, self.release, "dashboard"),
+            "revisions": {"dashboard": {"name": "old"}},
         }
         self.store.acquire.return_value = {
             "verified": verified,
             "last_error": "earlier mutation requires recovery",
         }
-        self.apps.return_value = self.relay_app("old")
+        self.apps.return_value = self.dashboard_app("old")
         with (
             patch("builtins.print", side_effect=BrokenPipeError("closed output")),
             self.assertRaises(BrokenPipeError),
         ):
-            deploy.deploy(self.config, self.release, "relay")
+            deploy.deploy(self.config, self.release, "dashboard")
         committed = self.saved[-1][0]
         self.assertEqual(committed["verified"], verified)
         self.assertEqual(committed["desired"]["outcome"], "unchanged")
@@ -847,8 +862,8 @@ class RolloutTests(unittest.TestCase):
         original = {
             **self.release,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
-            "revisions": {"relay": {"name": "original"}},
+            "fingerprint": deploy.fingerprint(self.config, self.release, "dashboard"),
+            "revisions": {"dashboard": {"name": "original"}},
         }
         for outcome in ("verified", "failed", "unchanged"):
             with (
@@ -859,32 +874,34 @@ class RolloutTests(unittest.TestCase):
                 candidate["publication_run_attempt"] = 2
                 if outcome != "unchanged":
                     candidate["manifest_digest"] = "sha256:" + "3" * 64
-                    candidate["images"]["factory-relay"] = (
-                        "factory-relay@sha256:" + "4" * 64
+                    candidate["images"]["factory-dashboard"] = (
+                        "factory-dashboard@sha256:" + "4" * 64
                     )
                 self.store.acquire.return_value = {
                     "verified": copy.deepcopy(original),
                     "watermark": original["source_sha"],
                 }
                 self.apps.side_effect = (
-                    [self.relay_app("original")]
+                    [self.dashboard_app("original")]
                     if outcome == "unchanged"
                     else [
-                        self.relay_app("original"),
-                        self.relay_app("candidate"),
-                        self.relay_app("candidate"),
+                        self.dashboard_app("original"),
+                        self.dashboard_app("candidate"),
+                        self.dashboard_app("candidate"),
                     ]
                 )
                 self.revision.return_value = {
                     "name": "candidate",
-                    "fqdn": "relay.example",
+                    "fqdn": "dashboard.example",
                 }
                 if outcome == "failed":
                     smoke.side_effect = RuntimeError("public smoke failed")
                     with self.assertRaises(RuntimeError):
-                        deploy.deploy(self.config, candidate, "relay", automatic=True)
+                        deploy.deploy(
+                            self.config, candidate, "dashboard", automatic=True
+                        )
                 else:
-                    deploy.deploy(self.config, candidate, "relay", automatic=True)
+                    deploy.deploy(self.config, candidate, "dashboard", automatic=True)
                 accepted = self.saved[-1][0]
                 self.assertEqual(
                     accepted["watermark_publication"],
@@ -898,8 +915,8 @@ class RolloutTests(unittest.TestCase):
                     accepted["operation"] = {"claim": "failed-attempt"}
                     self.store.read.return_value = (Mock(), accepted)
                     self.apps.side_effect = None
-                    self.apps.return_value = self.relay_app("candidate")
-                    deploy.recover(self.config, "relay", "failed-attempt")
+                    self.apps.return_value = self.dashboard_app("candidate")
+                    deploy.recover(self.config, "dashboard", "failed-attempt")
                     accepted = self.store.write.call_args.args[1]
                 self.store.acquire.return_value = copy.deepcopy(accepted)
                 self.apps.reset_mock(side_effect=True)
@@ -908,7 +925,7 @@ class RolloutTests(unittest.TestCase):
                 self.revision.reset_mock()
                 self.azure.reset_mock()
                 smoke.reset_mock(side_effect=True)
-                deploy.deploy(self.config, self.release, "relay", automatic=True)
+                deploy.deploy(self.config, self.release, "dashboard", automatic=True)
                 self.apps.assert_not_called()
                 self.template.assert_not_called()
                 self.database.assert_not_called()
@@ -924,11 +941,13 @@ class RolloutTests(unittest.TestCase):
         original = {
             **self.release,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            "fingerprint": deploy.fingerprint(self.config, self.release, "dashboard"),
         }
         candidate = copy.deepcopy(self.release)
         candidate.update(source_sha="b" * 40, manifest_digest="sha256:" + "3" * 64)
-        candidate["images"]["factory-relay"] = "factory-relay@sha256:" + "4" * 64
+        candidate["images"]["factory-dashboard"] = (
+            "factory-dashboard@sha256:" + "4" * 64
+        )
         self.store.acquire.return_value = {
             "verified": original,
             "previous": {"source_sha": "c" * 40},
@@ -936,16 +955,16 @@ class RolloutTests(unittest.TestCase):
         }
 
         self.apps.side_effect = [
-            self.relay_app("original"),
-            self.relay_app("candidate"),
+            self.dashboard_app("original"),
+            self.dashboard_app("candidate"),
         ]
-        self.revision.return_value = {"name": "candidate", "fqdn": "relay.example"}
+        self.revision.return_value = {"name": "candidate", "fqdn": "dashboard.example"}
         self.probe.side_effect = [None, RuntimeError("public smoke failed")]
         with (
             patch.object(deploy, "github", return_value={"status": "ahead"}),
             self.assertRaises(RuntimeError),
         ):
-            deploy.deploy(self.config, candidate, "relay")
+            deploy.deploy(self.config, candidate, "dashboard")
         failed = self.saved[-1][0]
         self.assertEqual(self.saved[0][0]["previous"], original)
         self.assertEqual(failed["previous"], original)
@@ -957,26 +976,26 @@ class RolloutTests(unittest.TestCase):
         self.store.read.return_value = (Mock(), failed)
         self.apps.side_effect = None
         self.apps.return_value = {}
-        deploy.recover(self.config, "relay", "failed-claim")
+        deploy.recover(self.config, "dashboard", "failed-claim")
         recovered = self.store.write.call_args.args[1]
         self.assertNotIn("operation", recovered)
         self.store.acquire.return_value = recovered
         self.apps.side_effect = [
-            self.relay_app("candidate"),
-            self.relay_app("restored"),
-            self.relay_app("restored"),
+            self.dashboard_app("candidate"),
+            self.dashboard_app("restored"),
+            self.dashboard_app("restored"),
         ]
-        self.revision.return_value = {"name": "restored", "fqdn": "relay.example"}
+        self.revision.return_value = {"name": "restored", "fqdn": "dashboard.example"}
         self.probe.side_effect = None
         self.template.reset_mock()
-        deploy.deploy(self.config, self.release, "relay", rollback=True)
+        deploy.deploy(self.config, self.release, "dashboard", rollback=True)
         self.template.assert_called_once()
         self.database.assert_not_called()
         self.assertEqual(
             self.template.call_args.args[-1]["previousRevision"], "candidate"
         )
         self.assertEqual(
-            self.saved[-1][0]["verified"]["revisions"]["relay"]["name"], "restored"
+            self.saved[-1][0]["verified"]["revisions"]["dashboard"]["name"], "restored"
         )
         self.assertEqual(self.saved[-1][0]["watermark"], candidate["source_sha"])
         self.assertEqual(self.saved[-1][0]["rollback_hold"], candidate["source_sha"])
@@ -987,16 +1006,16 @@ class RolloutTests(unittest.TestCase):
         target = {
             **self.release,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            "fingerprint": deploy.fingerprint(self.config, self.release, "dashboard"),
         }
         newer = copy.deepcopy(self.release)
         newer.update(source_sha="b" * 40, manifest_digest="sha256:" + "3" * 64)
         newer["publication_run_attempt"] = 2
-        newer["images"]["factory-relay"] = "factory-relay@sha256:" + "4" * 64
+        newer["images"]["factory-dashboard"] = "factory-dashboard@sha256:" + "4" * 64
         verified = {
             **newer,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, newer, "relay"),
+            "fingerprint": deploy.fingerprint(self.config, newer, "dashboard"),
         }
         generation = {
             "source_sha": newer["source_sha"],
@@ -1017,7 +1036,7 @@ class RolloutTests(unittest.TestCase):
                 patch.object(
                     deploy,
                     "wait_revision",
-                    return_value={"name": "restored", "fqdn": "relay.example"},
+                    return_value={"name": "restored", "fqdn": "dashboard.example"},
                 ) as ready,
                 patch.object(deploy, "public_smoke") as smoke,
                 patch.object(deploy, "deactivate_unrouted") as cleanup,
@@ -1030,9 +1049,9 @@ class RolloutTests(unittest.TestCase):
                     "watermark_publication": copy.deepcopy(generation),
                 }
                 self.apps.side_effect = [
-                    self.relay_app("current"),
-                    self.relay_app("restored"),
-                    self.relay_app("restored"),
+                    self.dashboard_app("current"),
+                    self.dashboard_app("restored"),
+                    self.dashboard_app("restored"),
                 ]
                 self.template.side_effect = (
                     RuntimeError("deployment failed") if stage == "deployment" else None
@@ -1063,7 +1082,7 @@ class RolloutTests(unittest.TestCase):
 
                 self.store.save.side_effect = save
                 with self.assertRaises((RuntimeError, TimeoutError)):
-                    deploy.deploy(self.config, self.release, "relay", rollback=True)
+                    deploy.deploy(self.config, self.release, "dashboard", rollback=True)
                 failed = self.saved[-1][0]
                 self.assertEqual(self.saved[0][0]["previous"], target)
                 self.assertEqual(failed["previous"], target)
@@ -1079,17 +1098,17 @@ class RolloutTests(unittest.TestCase):
                 serving = (
                     "current" if stage in ("deployment", "readiness") else "restored"
                 )
-                self.apps.return_value = self.relay_app(serving)
-                deploy.recover(self.config, "relay", "failed-rollback")
+                self.apps.return_value = self.dashboard_app(serving)
+                deploy.recover(self.config, "dashboard", "failed-rollback")
                 self.store.acquire.return_value = self.store.write.call_args.args[1]
                 self.template.side_effect = ready.side_effect = smoke.side_effect = None
                 cleanup.side_effect = None
                 self.apps.side_effect = [
-                    self.relay_app(serving),
-                    self.relay_app("restored"),
-                    self.relay_app("restored"),
+                    self.dashboard_app(serving),
+                    self.dashboard_app("restored"),
+                    self.dashboard_app("restored"),
                 ]
-                deploy.deploy(self.config, self.release, "relay", rollback=True)
+                deploy.deploy(self.config, self.release, "dashboard", rollback=True)
                 completed = self.saved[-1][0]
                 self.assertEqual(
                     completed["verified"]["source_sha"], target["source_sha"]
@@ -1102,7 +1121,7 @@ class RolloutTests(unittest.TestCase):
                 self.assertTrue(self.saved[-1][1]["finish"])
 
     def test_dashboard_authentication_precedes_first_public_exposure(self):
-        app = self.relay_app("staged")["relay"] | {"id": "/test/dashboard"}
+        app = self.dashboard_app("staged")["dashboard"] | {"id": "/test/dashboard"}
         app["properties"]["configuration"]["ingress"]["external"] = False
         for action in ("RedirectToLoginPage", "Return401"):
             with (
@@ -1191,30 +1210,30 @@ class RolloutTests(unittest.TestCase):
         verified = {
             **self.release,
             "configuration": self.config,
-            "fingerprint": deploy.fingerprint(self.config, self.release, "relay"),
+            "fingerprint": deploy.fingerprint(self.config, self.release, "dashboard"),
         }
         self.store.acquire.return_value = {
             "verified": verified,
             "watermark": self.release["source_sha"],
         }
         updated = copy.deepcopy(self.config)
-        updated["identities"]["relay"]["clientId"] = "rotated"
+        updated["identities"]["dashboard"]["clientId"] = "rotated"
         self.apps.side_effect = [
-            self.relay_app("serving"),
-            self.relay_app("candidate"),
-            self.relay_app("serving"),
+            self.dashboard_app("serving"),
+            self.dashboard_app("candidate"),
+            self.dashboard_app("serving"),
         ]
         self.revision.side_effect = (
             lambda config, component, name, revision_name, image, source: {
                 "name": revision_name,
-                "fqdn": "relay.example",
+                "fqdn": "dashboard.example",
             }
         )
         with (
             patch.object(deploy, "deactivate_unrouted") as cleanup,
             self.assertRaisesRegex(ValueError, "ready candidate revision"),
         ):
-            deploy.deploy(updated, self.release, "relay")
+            deploy.deploy(updated, self.release, "dashboard")
         cleanup.assert_not_called()
         self.assertEqual(self.saved[-1][0]["verified"], verified)
         self.assertIn("last_error", self.saved[-1][0])
@@ -1234,7 +1253,7 @@ class RolloutTests(unittest.TestCase):
                     initial["last_error"] = prior_error
                 self.store.acquire.return_value = copy.deepcopy(initial)
                 with self.assertRaisesRegex(ValueError, "recorded immutable previous"):
-                    deploy.deploy(self.config, self.release, "relay", rollback=True)
+                    deploy.deploy(self.config, self.release, "dashboard", rollback=True)
                 self.assertEqual(self.saved[-1][0], initial)
                 self.assertTrue(self.saved[-1][1]["finish"])
         self.apps.assert_not_called()
@@ -1250,11 +1269,11 @@ class RolloutTests(unittest.TestCase):
     def test_recovery_cannot_clear_a_different_claim_or_an_in_flight_deployment(self):
         self.store.read.return_value = (Mock(), {"operation": {"claim": "expected"}})
         with self.assertRaises(ValueError):
-            deploy.recover(self.config, "relay", "other")
+            deploy.recover(self.config, "dashboard", "other")
         self.store.write.assert_not_called()
         self.azure.return_value = [{"properties": {"provisioningState": "Running"}}]
         with self.assertRaises(ValueError):
-            deploy.recover(self.config, "relay", "expected")
+            deploy.recover(self.config, "dashboard", "expected")
         self.store.write.assert_not_called()
 
     def test_success_records_verified_only_after_smoke_and_active_revision_checks(self):
@@ -1263,13 +1282,16 @@ class RolloutTests(unittest.TestCase):
                 "latestRevisionName": "new",
                 "latestReadyRevisionName": "new",
                 "configuration": {
-                    "ingress": {"traffic": [{"revisionName": "new", "weight": 100}]}
+                    "ingress": {
+                        "external": True,
+                        "traffic": [{"revisionName": "new", "weight": 100}],
+                    }
                 },
             }
         }
-        self.apps.side_effect = [{}, {"relay": app}, {"relay": app}]
-        self.revision.return_value = {"name": "new", "fqdn": "relay.example"}
-        deploy.deploy(self.config, self.release, "relay")
+        self.apps.side_effect = [{}, {"dashboard": app}, {"dashboard": app}]
+        self.revision.return_value = {"name": "new", "fqdn": "dashboard.example"}
+        deploy.deploy(self.config, self.release, "dashboard")
         self.assertNotIn("applied", self.saved[0][0])
         self.assertIn("applied", self.saved[1][0])
         self.assertNotIn("verified", self.saved[1][0])
@@ -1282,15 +1304,15 @@ class RolloutTests(unittest.TestCase):
     def test_output_failure_does_not_poison_a_committed_deployment(self):
         self.apps.side_effect = [
             {},
-            self.relay_app("new"),
-            self.relay_app("new"),
+            self.dashboard_app("new"),
+            self.dashboard_app("new"),
         ]
-        self.revision.return_value = {"name": "new", "fqdn": "relay.example"}
+        self.revision.return_value = {"name": "new", "fqdn": "dashboard.example"}
         with (
             patch("builtins.print", side_effect=BrokenPipeError("closed output")),
             self.assertRaises(BrokenPipeError),
         ):
-            deploy.deploy(self.config, self.release, "relay")
+            deploy.deploy(self.config, self.release, "dashboard")
         committed = self.saved[-1][0]
         self.assertEqual(
             committed["verified"]["source_sha"], self.release["source_sha"]

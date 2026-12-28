@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPONENTS = {
     "app": {"backend": "app-backend", "frontend": "app-frontend"},
     "dashboard": {"dashboard": "factory-dashboard"},
-    "relay": {"relay": "factory-relay"},
 }
 COMMON_CONFIG = ("location", "prefix", "environmentId", "environmentDomain")
 CONFIG_KEYS = {
@@ -33,7 +32,6 @@ CONFIG_KEYS = {
         "subscriptionId",
         "componentGroups",
     ),
-    "relay": ("vaultUri", "storageEndpoint"),
 }
 PUBLICATION_KEYS = ("publication_run_id", "publication_run_attempt")
 
@@ -492,8 +490,6 @@ def public_smoke(config, component, current):
     elif component == "dashboard":
         authentication(config, current["dashboard"])
         probe(config["origins"]["dashboard"] + "/", statuses=(302, 401))
-    else:
-        probe(config["origins"]["relay"] + "/healthz")
 
 
 def deactivate_unrouted(config, component, selected):
@@ -672,8 +668,6 @@ def deploy(
             health = (
                 "/health/ready"
                 if name == "backend"
-                else "/healthz"
-                if name == "relay"
                 else "/health/live"
                 if name == "dashboard"
                 else "/"

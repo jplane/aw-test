@@ -120,7 +120,7 @@ def main():
     if not re.fullmatch(r"aw-test-[a-z0-9-]{1,9}", prefix):
         raise ValueError("Invalid resource prefix")
     credential = AzureCliCredential(process_timeout=15)
-    groups = {name: f"{prefix}-{name}" for name in ("app", "dashboard", "relay")}
+    groups = {name: f"{prefix}-{name}" for name in ("app", "dashboard")}
     cloud = CloudDeployments(
         os.environ["AZURE_SUBSCRIPTION_ID"], prefix, groups, credential
     )

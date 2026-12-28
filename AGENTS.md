@@ -70,9 +70,7 @@
   worker policy and regression coverage together before enabling access.
 - Approvals are optional for all PRs, and a maintainer merges manually. Keep
   required CI and risk-specific checks. Workflows, ownership, agent instructions
-  and security/validation gates remain maintainer-only work. During the transition,
-  the existing required review gate may still enforce its former approval rule;
-  follow the scope guide before retiring it.
+  and security/validation gates remain maintainer-only work.
 
 ## Before considering work done
 

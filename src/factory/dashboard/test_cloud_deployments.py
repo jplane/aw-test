@@ -94,7 +94,7 @@ class CloudDeploymentTests(unittest.TestCase):
             )
             result["components"].clear()
             self.assertTrue(client.read()["components"])
-            self.assertEqual(query.call_count, 7)
+            self.assertEqual(query.call_count, 5)
 
     def test_split_traffic_and_partial_resource_reads_are_unknown_not_ready(self):
         client = self.client()
@@ -106,15 +106,14 @@ class CloudDeploymentTests(unittest.TestCase):
                     app["properties"]["configuration"]["ingress"]["traffic"][0][
                         "weight"
                     ] = 50
-            if "/aw-test-dev-relay/" in path:
+            if "/aw-test-dev-dashboard/" in path:
                 raise TimeoutError()
             return value
 
         with patch.object(client, "_query", side_effect=partial):
             result = client.read()
         self.assertEqual(result["components"]["app"]["state"], "unknown")
-        self.assertEqual(result["components"]["relay"]["state"], "unknown")
-        self.assertEqual(result["components"]["dashboard"]["state"], "ready")
+        self.assertEqual(result["components"]["dashboard"]["state"], "unknown")
 
     def test_unready_revision_is_not_promoted_by_its_source_metadata(self):
         client = self.client()
@@ -135,6 +134,16 @@ class CloudDeploymentTests(unittest.TestCase):
 
     def test_preview_is_disabled_and_resource_configuration_is_fixed(self):
         self.assertEqual(CloudDeployments().read(), {"enabled": False})
+        groups = {name: "aw-test-dev-" + name for name in COMPONENTS}
+        legacy = groups | {"relay": "aw-test-dev-relay"}
+        self.assertEqual(
+            CloudDeployments(
+                SUBSCRIPTION, "aw-test-dev", legacy, credential=Mock()
+            ).groups,
+            groups,
+        )
+        with self.assertRaises(ValueError):
+            CloudDeployments(SUBSCRIPTION, "aw-test-dev", legacy | {"relay": "other"})
         with self.assertRaises(ValueError):
             CloudDeployments(SUBSCRIPTION, "aw-test-dev", {"app": "../other"})
 
