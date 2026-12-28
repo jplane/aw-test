@@ -7,8 +7,7 @@ manually. Backend, frontend, dashboard, factory-policy and the App-bound
 
 The new publisher was verified on [worker probe #171](https://github.com/jplane/aw-test/pull/171):
 CI and validation passed and Copilot automatically reviewed the same head.
-The old `factory-review` check is no longer required; its workflow and relay
-are retired after the staged deployment.
+The old `factory-review` check, workflow and relay have been retired.
 
 ## Boundaries
 

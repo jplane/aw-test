@@ -7,6 +7,33 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Remove abandoned automation probes
+
+The unattended-delivery App probes were left on `main` after the manual-merge
+cutover. The [actual worker probe](https://github.com/jplane/aw-test/pull/171)
+already verified publication, CI, independent validation and automatic Copilot
+review, so the App preflight, publication and review-request probes and their
+dedicated tests are retired. Their workflows were disabled, their GitHub-stored
+credentials and the obsolete tier switch were removed, and the active worker
+publication token and validation App credentials were retained. Removing a
+stored key or token does not revoke it at its issuer; owner actions are listed
+in the [development guide](DEVELOPMENT.md).
+
+Verified merged task branches and the unchanged, empty automation ledger
+branch were deleted with expected-head checks. Closed unmerged work branches,
+historical GitHub deployments and release artifacts remain. The three Azure
+deployment configurations no longer include deleted relay resources; a
+[dashboard deployment](https://github.com/jplane/aw-test/actions/runs/52377995996)
+applied the cleaned configuration; subsequent
+[live smoke](https://github.com/jplane/aw-test/actions/runs/52378322252) and
+[lineage](https://github.com/jplane/aw-test/actions/runs/52378322708) passed.
+An obsolete dashboard reader grant on the unmanaged historical `deployments`
+table was removed, but the table remains: its contents and ownership need
+operator review. No full foundation deployment was applied; the earlier what-if
+limitations remain. The cleanup credential could not list installed Apps or
+packages, so their owner must verify the old App and package inventory before
+removing anything else.
+
 ## 2026-12-28: Remove the retired relay infrastructure
 
 The [relay retirement](https://github.com/jplane/aw-test/pull/174) merged.
@@ -331,7 +358,7 @@ triggers and signed publication still need a live test.
 
 The owner created the ledger branch and three disabled App-only and
 no-bypass rulesets. A main-only
-[App preflight](../.github/workflows/factory-app-preflight.yml) will verify a
+[App preflight](https://github.com/jplane/aw-test/blob/c7c0ca9e4aaf19c0da0e44cd74ed4e80964d5c10/.github/workflows/factory-app-preflight.yml) will verify a
 repository-scoped token against the App ID recorded in both bypass lists
 (`6427084`) and the intended permissions without making repository writes.
 The preflight was merged in [#142](https://github.com/jplane/aw-test/pull/142)
@@ -539,13 +566,13 @@ restricted to `main`, so a PR branch cannot prove the installation. The owner
 registered App `6427084` and selected it in the disabled
 [ledger](https://github.com/jplane/aw-test/rules/30678029) and
 [worker](https://github.com/jplane/aw-test/rules/30678085) rulesets. A manual,
-main-only [preflight](../.github/workflows/factory-app-preflight.yml) requests
+main-only [preflight](https://github.com/jplane/aw-test/blob/c7c0ca9e4aaf19c0da0e44cd74ed4e80964d5c10/.github/workflows/factory-app-preflight.yml) requests
 a repository-scoped token and checks App identity and permissions without
 writing repository content. [Run 52285063372](https://github.com/jplane/aw-test/actions/runs/52285063372)
 passed from `main` and verified the App and its repository-scoped token.
 
 The separate, manually dispatched
-[publication probe](../.github/workflows/factory-app-publication-probe.yml)
+[publication probe](https://github.com/jplane/aw-test/blob/c7c0ca9e4aaf19c0da0e44cd74ed4e80964d5c10/.github/workflows/factory-app-publication-probe.yml)
 is designed to create a signed, App-authored draft PR with a fixed temporary
 file. [Run 52286760570](https://github.com/jplane/aw-test/actions/runs/52286760570)
 created [draft PR #144](https://github.com/jplane/aw-test/pull/144) with a

@@ -21,11 +21,11 @@ unverified.
 See the [Azure runbook](../AZURE.md#factory-telemetry-rollout) and actual runs
 for rollout status.
 
-Unattended merging and tiered worker scope are being retired. The target policy
-keeps approvals optional and merges manual for every PR. The existing required
-review gate remains active until its validation-only replacement has been
-verified and required; see the [scope guide](worker-scope.md). Automatic
-Copilot review of an actual factory-created PR remains unverified.
+Unattended merging and tiered worker scope are retired. Approvals are optional
+and maintainers merge every PR manually. The App-bound validation check is
+required; see the [scope guide](worker-scope.md). Automatic Copilot review of
+an actual factory-created PR was verified on
+[#171](https://github.com/jplane/aw-test/pull/171).
 
 The stages below describe historical milestones and possible future work,
 not an inventory of currently enabled workflows.
