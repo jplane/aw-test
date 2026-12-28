@@ -1,18 +1,14 @@
 # Factory implementation scope
 
-The coding worker proposes draft PRs; it never approves or merges. The intended
-policy has one worker scope, optional approvals for all PRs and manual merges
-by a maintainer. Required CI remains in effect.
+The coding worker proposes draft PRs; it never approves or merges. There is
+one worker scope, approvals are optional for all PRs, and a maintainer merges
+manually. Backend, frontend, dashboard, factory-policy and the App-bound
+`factory-validation` checks remain required.
 
-**Transition:** `main` currently requires the existing `factory-review` App
-check, which can still require designated-owner approval for some worker PRs.
-When the publisher is `jplane`, those PRs cannot satisfy that requirement:
-the gate rejects approval by the PR author. Leave them unmerged until the
-old required check is removed; do not bypass the gate to unblock them.
-The validation-only replacement is required alongside it and has passed
-separate probes, but the new publisher has not been tested end to end.
-Do not remove the existing check or relay before that test. Automated Copilot
-review of an actual factory-created PR also remains to be verified.
+The new publisher was verified on [worker probe #171](https://github.com/jplane/aw-test/pull/171):
+CI and validation passed and Copilot automatically reviewed the same head.
+The old `factory-review` check is no longer required. Its workflow and relay
+remain in service pending separate cleanup.
 
 ## Boundaries
 
@@ -45,12 +41,11 @@ Migration checks use a disposable PostgreSQL database. Feature boundaries are
 not security sandboxes; never move protected responsibilities or tests merely
 to fit the worker policy.
 
-The current review gate also protects frontend package scripts and backend
-`tool.*` settings when dependency manifests change. The replacement
-`factory-validation` App check preserves this comparison against merge-base
-content from trusted `main`; missing or ambiguous evidence fails closed.
-These checks are attached to a commit, not a PR: a result from another PR
-sharing the same head may affect the displayed check. They are not a
+The `factory-validation` App check protects frontend package scripts and
+backend `tool.*` settings when worker dependency manifests change, comparing
+against merge-base content from trusted `main`; missing or ambiguous evidence
+fails closed. This check is attached to a commit, not a PR: a result from
+another PR sharing the same head may affect the displayed check. It is not a
 PR-specific security boundary.
 
 For a blocked task, the worker requests a comment on the triggering issue
@@ -69,8 +64,8 @@ for the same issue; use a separate reviewed issue for further work.
 
 ## Publication identity
 
-Before deploying this worker revision, a maintainer must create an expiring
-fine-grained token owned by `jplane`, restricted to this repository with
+The worker requires an expiring fine-grained token owned by `jplane`,
+restricted to this repository with
 Contents: read and write and Pull requests: read and write. Store it as the
 environment secret `FACTORY_WORKER_PUBLICATION_TOKEN` in `aw-test-dev-otel`;
 that environment must remain restricted to `main`. Never put the token in
@@ -88,27 +83,20 @@ remain necessary.
 The dashboard recognizes the designated maintainer as well as the previous
 Actions bot on the fixed worker branch pattern to preserve issue linkage.
 That association is operational metadata, not proof that a PR was produced
-by the worker. Test CI, the independent validation check, and automatic
-Copilot review on a newly worker-created PR before relying on this identity.
+by the worker. Probe #171 verified CI, independent validation and automatic
+Copilot review for this publisher; future failures still require investigation.
 Pause the worker and rotate or revoke the token if it is compromised.
 
-## Transition and operation
+## Operation
 
 Keep backend, frontend, dashboard and factory-policy CI required, and keep
 auto-merge disabled. Preserve the active Copilot review ruleset. The
 workflow-specific Actions event policy and App-bound `factory-validation`
-required check are in place and have passed separate probes. Verify the
-publisher on a new worker-created PR before removing the old required
-`factory-review` check. Do not retire the relay or review credentials until
-nothing active depends on them.
+required check are in place. Do not retire the relay or review credentials
+until nothing active depends on them; the validation check still uses the
+independent App credential. A manually requested review is not proof of
+automatic review.
 
-Factory-created PRs have not yet demonstrated automatic Copilot review under
-the current publication identity. App-authored publication triggered CI in a
-probe, but automatic Copilot review was not observed. Test both on a separate
-factory PR before removing any potentially needed publication or review
-identity. A manually requested review is not proof of automatic review.
-
-When the transition is complete, approvals are optional and a maintainer
-merges each PR manually. A maintainer can pause the worker with
-`FACTORY_CODING_WORKER_ENABLED=false`; a paused or absent CI run is not a
-passing check.
+Approvals are optional and a maintainer merges each PR manually. A maintainer
+can pause the worker with `FACTORY_CODING_WORKER_ENABLED=false`; a paused or
+absent CI run is not a passing check.

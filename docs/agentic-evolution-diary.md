@@ -19,10 +19,13 @@ four CI checks and `factory-validation`, not `factory-review`; admin
 enforcement remains enabled, approvals remain optional and auto-merge is off.
 
 The lineage workflow now also listens for completion of Factory Validation
-Gate so it can observe a passing gate before a subsequent push. It still
-checks out trusted workflow code from the default branch and reads metadata;
-the new trigger's hosted behavior remains to be verified after merge. The old
-review workflow and relay remain until their consumers are removed.
+Gate and the backend, frontend and dashboard CI workflows, so reconciliation
+can observe each check before a subsequent push. CI completions can trigger
+additional runs, including for PRs targeting other branches; reconciliation
+still checks out trusted default-branch workflow code and reads fresh metadata
+rather than executing producer content. Concurrent events or rapid pushes can
+still be missed, and hosted behavior remains to be verified after merge. The
+old review workflow and relay remain until their consumers are removed.
 
 ## 2026-12-28: Publisher transition limitation
 
