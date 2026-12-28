@@ -1,7 +1,7 @@
 ---
-description: Propose standard and elevated-scope implementation changes with human review.
+description: Propose implementation changes for manual merging.
 run-name: "Factory Coding Worker - Issue #${{ github.event.issue.number }}"
-intent: Reduce implementation effort while preserving independent review of sensitive changes.
+intent: Reduce implementation effort while preserving protected responsibilities and manual merge control.
 on:
   issues:
     types: [labeled]
@@ -82,10 +82,6 @@ safe-outputs:
     hide-older-comments: true
   create-pull-request:
     max: 1
-    github-app:
-      client-id: ${{ (vars.FACTORY_STANDARD_AUTOMATION_ENABLED == 'true' && vars.FACTORY_AUTOMATION_APP_CLIENT_ID || '') }}
-      private-key: ${{ secrets.FACTORY_AUTOMATION_APP_PRIVATE_KEY }}
-      ignore-if-missing: true
     title-prefix: "[factory:code] "
     draft: true
     auto-close-issue: false
@@ -203,27 +199,10 @@ jobs:
             decide(true, "Issue is eligible.");
       - name: Record admitted issue
         if: steps.eligibility.outputs.ready == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const { createHash } = require("node:crypto");
-            const { writeFileSync } = require("node:fs");
-            const { join } = require("node:path");
-            const issue = context.payload.issue;
-            const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
-            if (!Number.isSafeInteger(issue?.number) || issue.number < 1 ||
-                !Number.isSafeInteger(context.runId) || context.runId < 1 ||
-                !Number.isSafeInteger(attempt) || attempt < 1 ||
-                typeof issue.title !== "string" ||
-                !(typeof issue.body === "string" || issue.body === null) ||
-                !/^[a-f0-9]{40}$/.test(context.sha)) {
-              throw new Error("Cannot record an invalid admission snapshot.");
-            }
-            const snapshot = createHash("sha256")
-              .update(JSON.stringify([issue.title, issue.body]), "utf8").digest("hex");
-            const receipt = { version: 2, issue: issue.number, run: context.runId,
-              attempt, snapshot, workflow_sha: context.sha };
-            writeFileSync(join(process.env.RUNNER_TEMP, "admission.json"), `${JSON.stringify(receipt)}\n`);
+        env:
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          printf '{"issue":%s,"run":%s,"attempt":%s}\n' "$ISSUE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/admission.json"
       - name: Publish admission receipt
         if: steps.eligibility.outputs.ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -236,7 +215,6 @@ jobs:
     if: needs.admit_issue.outputs.issue_ready == 'true' && needs.admit_issue.outputs.run_attempt == github.run_attempt
   recheck_issue:
     runs-on: ubuntu-latest
-    environment: aw-test-dev-otel
     needs: [agent, detection]
     timeout-minutes: 5
     permissions:
@@ -247,62 +225,8 @@ jobs:
       run_attempt: ${{ steps.eligibility.outputs.run_attempt }}
     steps:
       - *check_issue
-      - name: Require automation publication credentials
-        if: vars.FACTORY_STANDARD_AUTOMATION_ENABLED == 'true' && steps.eligibility.outputs.ready == 'true'
-        env:
-          AUTOMATION_CLIENT_ID: ${{ vars.FACTORY_AUTOMATION_APP_CLIENT_ID }}
-          AUTOMATION_PRIVATE_KEY: ${{ secrets.FACTORY_AUTOMATION_APP_PRIVATE_KEY }}
-        run: |
-          if [[ -z "$AUTOMATION_CLIENT_ID" || -z "$AUTOMATION_PRIVATE_KEY" ]]; then
-            echo "::error::Automation App publication credentials are unavailable."
-            exit 1
-          fi
   safe_outputs:
     if: needs.recheck_issue.result == 'success' && needs.recheck_issue.outputs.issue_ready == 'true' && needs.recheck_issue.outputs.run_attempt == github.run_attempt
-  record_publication:
-    runs-on: ubuntu-latest
-    needs: [safe_outputs, recheck_issue, detection]
-    if: needs.detection.result == 'success' && needs.safe_outputs.result == 'success' && needs.recheck_issue.outputs.issue_ready == 'true' && needs.safe_outputs.outputs.created_pr_number != ''
-    timeout-minutes: 5
-    permissions:
-      pull-requests: read
-    steps:
-      - name: Record published worker PR
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          CREATED_PR: ${{ needs.safe_outputs.outputs.created_pr_number }}
-        with:
-          script: |
-            const { writeFileSync } = require("node:fs");
-            const { join } = require("node:path");
-            const issue = context.payload.issue?.number;
-            const number = Number(process.env.CREATED_PR);
-            const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
-            if (!Number.isSafeInteger(issue) || issue < 1 ||
-                !Number.isSafeInteger(number) || number < 1 ||
-                !Number.isSafeInteger(context.runId) || context.runId < 1 ||
-                !Number.isSafeInteger(attempt) || attempt < 1) {
-              throw new Error("Cannot record an invalid publication target.");
-            }
-            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
-            const repository = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
-            if (pr.state !== "open" || pr.base.ref !== "main" ||
-                pr.base.repo?.full_name?.toLowerCase() !== repository ||
-                pr.head.repo?.full_name?.toLowerCase() !== repository ||
-                pr.head.ref !== `factory/issue-${issue}` ||
-                !/^[a-f0-9]{40}$/.test(pr.head.sha) ||
-                !Number.isSafeInteger(pr.user?.id) || pr.user.id < 1) {
-              throw new Error("Published PR does not match the admitted issue.");
-            }
-            const receipt = { version: 1, issue, pull_request: number,
-              run: context.runId, attempt, head: pr.head.sha, author_id: pr.user.id };
-            writeFileSync(join(process.env.RUNNER_TEMP, "publication.json"), `${JSON.stringify(receipt)}\n`);
-      - name: Publish worker PR receipt
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-publication-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/publication.json
-          if-no-files-found: error
 ---
 
 # Factory Coding Worker
@@ -320,12 +244,9 @@ Read `AGENTS.md`, `docs/factory/worker-scope.md`, and the relevant code. Search
 for dependent tests before planning. The Safe Outputs allowed-files list is
 the publication boundary, not permission to change protected responsibilities.
 
-Standard worker scope covers UI, application logic, documentation, and
-non-security tests. Elevated worker scope covers App.tsx, api.ts,
-project_routes.py, dashboard server/data plumbing, backend composition and new
-route modules, models, migrations, and dependency manifests. Elevated changes
-need a fresh designated-owner approval and risk-specific checks before merge;
-mixed changes are elevated scope. Identify the scope and sensitive files in the PR.
+Worker scope covers permitted UI, application logic, documentation, tests,
+data plumbing, migrations, and dependency changes. Identify sensitive mixed
+files and relevant risks in the PR. Approvals are optional and merges are manual.
 
 Do not change authentication, authorization, owner/tenant isolation, credential
 handling, security regressions, CI/coverage gates, workflow files, worker policy,
@@ -365,7 +286,7 @@ dependencies and, in the agent sandbox, run the checks for each app you change:
 - `src/factory/dashboard/`: `python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'`
   and `node --test src/factory/dashboard/test_*.cjs`.
 
-For elevated worker scope, add focused data-exposure, route, schema/migration, or dependency
+For applicable changes, add focused data-exposure, route, schema/migration, or dependency
 regressions as applicable without weakening protected tests. Migration changes
 need upgrade and Alembic checks against disposable PostgreSQL in Backend CI.
 Dependency changes must update their lockfile; report if the offline sandbox

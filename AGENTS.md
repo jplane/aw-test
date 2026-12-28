@@ -40,7 +40,7 @@
   cannot run on the PR that adds it. Merge it first, then test it on a
   separate PR.
 
-## Design features and tiered agent changes
+## Design features and worker changes
 
 - Keep routine changes and their tests inside one feature boundary. For
   Projects, use `src/app/frontend/src/projects/` for UI, CSS modules and component
@@ -51,12 +51,12 @@
 - Pass narrow operations into features. Keep credentials, sign-in, token
   handling, ownership filters and security regressions protected. Models,
   server data plumbing, new route modules and non-security changes to the mixed
-  `App.tsx`, `api.ts`, and `project_routes.py` files can receive elevated-scope
-  draft proposals with designated-owner review; this does not authorize changes
+  `App.tsx`, `api.ts`, and `project_routes.py` files can receive worker draft
+  proposals; this does not authorize changes
   to authentication, authorization or credential handling. Never move a sensitive
   responsibility or its tests into a feature just to make a change fit.
 - Dashboard workers can propose UI, HTML, documentation and shared UI-test
-  changes, plus elevated-scope read-only server/data plumbing changes. Keep credential
+  changes, plus read-only server/data plumbing changes. Keep credential
   handling, request security and protected `test_dashboard.py` and
   `test_security.cjs` regressions
   unchanged. Pass sanitized data and narrow operations into presentation
@@ -68,11 +68,11 @@
 - Before dispatch, check which tests depend on the proposed change. If the
   boundary must change, have a maintainer review the layout, CODEOWNERS,
   worker policy and regression coverage together before enabling access.
-- Standard worker scope requires normal CI and human review; elevated worker scope additionally requires
-  designated-owner approval on the current head and risk-specific checks.
-  Workflows, ownership, agent instructions and security/validation gates remain
-  maintainer-only work. Follow the scope guide's branch-protection activation
-  steps; CODEOWNERS or a workflow alone does not enforce review.
+- Approvals are optional for all PRs, and a maintainer merges manually. Keep
+  required CI and risk-specific checks. Workflows, ownership, agent instructions
+  and security/validation gates remain maintainer-only work. During the transition,
+  the existing required review gate may still enforce its former approval rule;
+  follow the scope guide before retiring it.
 
 ## Before considering work done
 

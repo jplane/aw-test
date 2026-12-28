@@ -1,4 +1,4 @@
-# Sensitive paths require review from these owners (see docs/factory/ROADMAP.md).
+# Suggested owners for sensitive paths (see docs/factory/ROADMAP.md).
 # The last matching pattern takes precedence.
 
 # Authentication, authorization, and Entra configuration
@@ -39,7 +39,7 @@
 /src/app/backend/alembic.ini      @jplane
 /src/app/backend/app/project_model.py @jplane
 
-# Dependency changes and browser shell require designated implementation review.
+# Dependency changes and browser shell.
 /src/app/backend/pyproject.toml   @jplane
 /src/app/backend/uv.lock          @jplane
 /src/app/frontend/package.json   @jplane

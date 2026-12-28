@@ -252,35 +252,79 @@ GitHub environment variables after acceptance; see the
 [Azure runbook](AZURE.md#acceptance-activation-and-webhook-cutover). The local
 launcher retains its existing public release-reader behavior.
 
-After this reporting workflow is merged, a maintainer can inspect a recent
-merged PR with `gh workflow run factory-delivery-report.yml --ref main -f
-pull_request=NUMBER`. It uses the read-only lineage identity and requires the
-merge to be less than six days old. Its summary distinguishes publication,
-component workflow outcomes, and verified Azure deployment or unchanged
-receipts; missing receipts remain pending, not successful. Deployment outcomes
-are recorded only by runs after this change. This manual report does not
-authorize a merge or enable unattended automation.
+The experimental unattended-delivery report and controller are retired.
+Publication and deployment still have their independent release and lineage
+checks; a PR's merged state alone is not proof of deployment.
 
-For a future unattended-automation activation, audit the App-only ledger and
-worker branch rules as a repository ruleset administrator:
+The installed factory automation App's probe uses the main-restricted
+`aw-test-dev-otel` environment, with `FACTORY_AUTOMATION_APP_CLIENT_ID` and
+the `FACTORY_AUTOMATION_APP_PRIVATE_KEY` environment secret. Run
+`gh workflow run factory-app-preflight.yml --ref main` and inspect the run.
+This main-only preflight requests a repository-scoped App token, verifies the
+pinned App and bot identities and configured permissions, and makes no
+repository writes. It does not prove signed publication, event delivery,
+branch protections, or merge behavior; those remain separate live gates.
 
-```sh
-node .github/aw/check_standard_protection.cjs APP_ID LEDGER_RULESET_ID WORKER_RULESET_ID TEST_ISSUE_NUMBER
+The manual `factory-app-publication-probe.yml` workflow can create one
+temporary, App-authored draft PR per run attempt from `main`. It verifies the
+App and a signed, expected-head commit before opening the PR. Do not merge the
+probe PR. Inspect its CI and review events, then close it and delete its
+`factory/app-probe-<run>-<attempt>` branch only with a conditional ref deletion
+against the verified probe head. Failed runs can leave a branch or PR for
+inspection; they never delete one automatically. The probe does not test the
+worker's protected branch rules or merging and does not enable unattended
+automation.
+
+The manual `factory-app-review-probe.yml` workflow requests a Copilot review
+for an open App-authored draft probe PR, using its PR number and exact head
+SHA. Its `app` requester was ineligible in the live test. The separate
+`maintainer` requester needs a finite-lived fine-grained token owned by `jplane`,
+restricted to this repository with Pull requests: write. Store it as
+`FACTORY_COPILOT_REVIEW_TOKEN` in the dedicated
+`factory-copilot-review-requester` environment, explicitly restricted to
+`main`; do not share that environment with agent jobs. The job runs only when
+both its dispatcher and rerunner are the designated maintainer. A repository
+administrator must verify token scope when creating or rotating it; the probe
+checks its format and owner, not its complete grants. The token can act as that
+maintainer within its grants and must never be exposed to an agent. Rotate it
+before expiry and pause the requester if its owner loses eligibility.
+
+Head checks before and after the API request are best-effort: the request itself
+does not pin a commit. A pending request is not proof of completed review; a
+completed review must independently match the expected `commit_id`. Inspect
+the result before retrying because an uncertain response may have created a
+request. This manual probe neither exposes review text to an agent nor enables
+automation.
+
+After the review finishes, inspect its recorded commit independently, replacing
+`PR_NUMBER` below with the probe PR number:
+
+```bash
+gh api --paginate repos/jplane/aw-test/pulls/PR_NUMBER/reviews \
+  --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | {state, commit_id, submitted_at, html_url}'
 ```
 
-Both branches must already exist, including `factory/issue-TEST_ISSUE_NUMBER`.
-The audit verifies effective creation, update and deletion rules and their
-exclusive App bypass; it does not establish prior ledger history or prevent an
-administrator from later changing the rules. Do not give the automation App
-ruleset-administration permission to run it.
+For a maintainer-token live test, use a fresh probe PR with no prior Copilot
+request or review, require the workflow to report `requested`, not
+`already_pending`, and record the successful request step's completion time
+from the Actions run. Compare `commit_id` with the expected SHA, require
+`submitted_at` to be strictly later than that completion time, and inspect the
+submitted review. A review at or before that cutoff is inconclusive, even if it
+was actually requested by this run. Request acceptance, a mismatched or failed
+review, and a preexisting request are not evidence of coverage from this test.
+Requested-reviewer and review lists can omit a pending request, so missing
+entries alone do not prove there was no earlier request. A matching timestamp
+and commit cannot establish atomic request-to-review attribution; conflicting
+or uncertain evidence is inconclusive. This manual check is not an automated
+merge authorization.
 
-`FACTORY_STANDARD_AUTOMATION_ENABLED` must remain unset or false until the
-separate App, protected branches, review integrity and merge gate have passed
-live verification. When enabled, the worker requires the App client ID and
-private key in the main-restricted `aw-test-dev-otel` environment and uses
-the App to publish new worker PRs. Elevated worker PRs remain drafts subject
-to the existing designated-owner gate; App publication does not enroll any PR
-in auto-merge.
+The repository's Copilot approval setting may allow bot approvals to satisfy
+merge requirements. Do not enable it for this design until its exact behavior
+is verified and the existing human-review policy remains protected.
+
+Automatic review of an actual factory-created PR has not yet been verified.
+Retain the probe identities and credentials until a separate post-merge test
+establishes which publication and review-request mechanism is needed.
 
 The four image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,
@@ -442,13 +486,14 @@ uv run --project src/factory --locked python -m unittest discover -s scripts -p 
 node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
+node --test .github/aw/test_factory_validation.cjs
 node --test .github/aw/test_standard_*.cjs
 node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
 ```
 
-The coding worker can propose non-security changes to selected mixed app files
-as elevated drafts; the [worker scope guide](factory/worker-scope.md) describes
-the current-head owner review and protected responsibilities. If policy blocks
+The coding worker can propose non-security changes to selected mixed app files;
+the [worker scope guide](factory/worker-scope.md) describes protected
+responsibilities and the transition to optional approvals. If policy blocks
 a task, the worker reports an incomplete run and requests an issue comment with
 the blocked path and maintainer handoff. Comments depend on successful threat
 detection and the unchanged-issue recheck; an early failure may only have a run
@@ -470,54 +515,19 @@ isolated operator Table/native contracts and the read-only post-deployment
 smoke workflow. Never point tests at the live app database or active relay
 delivery partition. Existing backend/frontend coverage floors are unchanged.
 
-The [worker scope guide](factory/worker-scope.md) defines standard and elevated
-worker-scope draft proposals, maintainer-only responsibilities, and the
-mandatory branch-protection activation steps. Elevated worker scope is not permission to
-change authentication or credential handling. The `factory-review` check uses
-trusted main-branch workflow/code and requires fresh designated-owner approval
-for sensitive factory PRs. Its dedicated App and main-only secret environment
-must be configured, and its head-bound check required from that App on `main`.
-Ordinary PR workflow checks with the same name must not satisfy the requirement.
-The **Publish review decision** job can succeed while the required App check
-fails awaiting owner approval: successful publication is not approval.
-Review refreshes update the App decision; infrastructure/evaluation failures
-still fail the publisher. Use the required `factory-review` check to judge
-review readiness, alongside the other required CI and human review controls.
-Public repositories also require an Actions event policy allowing
-`pull_request_target` and `workflow_dispatch` for
-`.github/workflows/factory-review-gate.yml`; its obsolete `workflow_run`
-notifier is not used. Permit `workflow_run` separately for the trusted
+The [worker scope guide](factory/worker-scope.md) defines the worker's allowed
+paths and maintainer-only responsibilities. The existing required
+`factory-review` App check still enforces the former tiered approval policy
+until the validation-only replacement is live and branch protection is
+updated. Preserve the App and relay until then. Both the old and new checks
+are commit-bound, not reliable PR-specific enforcement boundaries.
+Public repositories require an Actions event policy allowing
+`pull_request_target` and `workflow_dispatch` for each trusted gate workflow.
+Permit `workflow_run` separately for the trusted
 `.github/workflows/deploy-azure.yml` and `azure-smoke.yml` consumers, not for
 arbitrary workflows. Otherwise GitHub can block an event before any job starts.
 Keep main-only environments and producer validation unchanged. See the
 [GitHub event policy guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
-
-The manual `factory-app-preflight.yml` workflow verifies the separately
-installed factory automation App without modifying repository content. Its
-main-restricted `aw-test-dev-otel` environment needs the
-`FACTORY_AUTOMATION_APP_CLIENT_ID` variable and
-`FACTORY_AUTOMATION_APP_PRIVATE_KEY` secret. Run
-`gh workflow run factory-app-preflight.yml --ref main` and inspect the
-result. It requests a token scoped to this repository and verifies the App,
-bot and configured permissions; it does not verify signed commits, branch
-protection, events or merging. It does not enable unattended automation.
-
-After review and merge, the manual `factory-app-publication-probe.yml`
-workflow can create one temporary, App-authored draft PR per run attempt from `main`.
-It verifies the App and a signed, expected-head commit before opening the PR.
-Do not merge the probe PR. Inspect its CI and review events, then close it and
-delete its `factory/app-probe-<run>-<attempt>` branch only with a conditional
-ref deletion against the verified probe head. Failed runs can leave a branch
-or PR for inspection; they never delete one automatically. The probe does not
-test the worker's protected branch rules or merging and does not enable
-unattended automation.
-
-After review and merge, `factory-app-review-probe.yml` can request a Copilot
-review as the App for an open App-authored draft probe PR, using its PR number
-and exact head SHA. A pending request is not proof of a completed review or
-current-head coverage. Inspect the result and review evidence before retrying:
-an uncertain API response may already have created a request. This manual
-probe neither exposes review text to an agent nor enables automation.
 
 ## Issue research
 

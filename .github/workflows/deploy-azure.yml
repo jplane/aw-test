@@ -113,7 +113,6 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Deploy and verify selected component
-        id: deploy_component
         if: >-
           (github.event_name == 'workflow_run' && vars.AZURE_DEPLOY_ENABLED == 'true') ||
           (github.event_name == 'workflow_dispatch' && inputs.component == matrix.component)
@@ -137,48 +136,3 @@ jobs:
           uv run --project src/factory --locked python scripts/azure_deploy.py "$COMPONENT" \
             --configuration "$RUNNER_TEMP/azure.json" --publication-run "$RUN_ID" \
             --publication-attempt "$RUN_ATTEMPT" --manifest-digest "$RELEASE_DIGEST" "${arguments[@]}"
-      - name: Record deployment outcome
-        if: always() && needs.publication.result == 'success'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          COMPONENT: ${{ matrix.component }}
-          SOURCE_SHA: ${{ needs.publication.outputs.source_sha }}
-          PUBLICATION_RUN: ${{ needs.publication.outputs.run_id }}
-          PUBLICATION_ATTEMPT: ${{ needs.publication.outputs.run_attempt }}
-          MANIFEST_DIGEST: ${{ needs.publication.outputs.manifest_digest }}
-          JOB_STATUS: ${{ job.status }}
-          DEPLOY_OUTCOME: ${{ steps.deploy_component.outcome }}
-          ROLLBACK: ${{ inputs.rollback }}
-        with:
-          script: |
-            const { writeFileSync } = require("node:fs");
-            const { join } = require("node:path");
-            const { COMPONENT: component, SOURCE_SHA: source_sha, MANIFEST_DIGEST: manifest_digest,
-              JOB_STATUS: job_status, DEPLOY_OUTCOME: deploy_outcome } = process.env;
-            const publication_run_id = Number(process.env.PUBLICATION_RUN);
-            const publication_run_attempt = Number(process.env.PUBLICATION_ATTEMPT);
-            const workflow_attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
-            if (!["app", "dashboard", "relay"].includes(component) ||
-                !/^[a-f0-9]{40}$/.test(source_sha) || !/^sha256:[a-f0-9]{64}$/.test(manifest_digest) ||
-                ![publication_run_id, publication_run_attempt, context.runId, workflow_attempt]
-                  .every((value) => Number.isSafeInteger(value) && value > 0) ||
-                !["success", "failure", "cancelled"].includes(job_status) ||
-                !["success", "failure", "cancelled", "skipped", ""].includes(deploy_outcome) ||
-                !["workflow_run", "workflow_dispatch"].includes(context.eventName) ||
-                !["true", "false", ""].includes(process.env.ROLLBACK)) {
-              throw new Error("Cannot record an invalid deployment outcome.");
-            }
-            const receipt = { schema: 1, component, source_sha, manifest_digest,
-              publication_run_id, publication_run_attempt, workflow_run_id: context.runId,
-              workflow_attempt, event: context.eventName, rollback: process.env.ROLLBACK === "true",
-              job_status, deploy_outcome };
-            writeFileSync(join(process.env.RUNNER_TEMP, "deployment-outcome.json"),
-              `${JSON.stringify(receipt)}\n`);
-      - name: Preserve deployment outcome
-        if: always() && needs.publication.result == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: deployment-outcome-${{ matrix.component }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/deployment-outcome.json
-          if-no-files-found: error
-          retention-days: 7

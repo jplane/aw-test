@@ -1,0 +1,48 @@
+name: Factory Validation Gate
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull_request_number:
+        description: PR to validate from trusted main
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: factory-validation-${{ github.event.pull_request.number || inputs.pull_request_number }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: factory-review
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Create independent validation-check token
+        id: validation-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          client-id: ${{ vars.FACTORY_REVIEW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_REVIEW_APP_PRIVATE_KEY }}
+          owner: jplane
+          repositories: aw-test
+          permission-contents: read
+          permission-pull-requests: read
+          permission-checks: write
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          github-token: ${{ steps.validation-token.outputs.token }}
+          script: |
+            const { publishValidation } = require("./.github/aw/factory_validation.cjs");
+            await publishValidation({ github, context, core });
