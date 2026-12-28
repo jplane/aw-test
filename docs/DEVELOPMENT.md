@@ -481,6 +481,13 @@ or PR for inspection; they never delete one automatically. The probe does not
 test the worker's protected branch rules or merging and does not enable
 unattended automation.
 
+After review and merge, `factory-app-review-probe.yml` can request a Copilot
+review as the App for an open App-authored draft probe PR, using its PR number
+and exact head SHA. A pending request is not proof of a completed review or
+current-head coverage. Inspect the result and review evidence before retrying:
+an uncertain API response may already have created a request. This manual
+probe neither exposes review text to an agent nor enables automation.
+
 ## Issue research
 
 After the Issue Researcher workflow is merged into `main`, an admin, maintainer,

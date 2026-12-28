@@ -1,0 +1,85 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { requestProbeReview } = require("./standard_app_review_probe.cjs");
+
+function fixture() {
+  const head = "a".repeat(40);
+  const f = {
+    appSlug: "aw-test-factory-automation", installationId: "123", pullRequest: "144", expectedHead: head,
+    context: { eventName: "workflow_dispatch", ref: "refs/heads/main", repo: { owner: "jplane", repo: "aw-test" } },
+    app: { id: 6427084, slug: "aw-test-factory-automation", owner: { login: "jplane" },
+      permissions: { contents: "write", issues: "write", metadata: "read", pull_requests: "write" },
+      events: [] },
+    bot: { id: 374531183, login: "aw-test-factory-automation[bot]", type: "Bot" },
+    pr: { number: 144, state: "open", draft: true, user: { id: 374531183 },
+      head: { sha: head, ref: "factory/app-probe-99-1", repo: { full_name: "jplane/aw-test" } },
+      base: { ref: "main", repo: { full_name: "jplane/aw-test" } } },
+    result: { status: 201, data: { node_id: "request-id", state: "PENDING" } },
+    requests: [], reads: 0,
+  };
+  f.github = {
+    async request(route, args) {
+      if (route === "GET /apps/{app_slug}") return { data: f.app };
+      if (route === "GET /installation/repositories") {
+        return { data: { total_count: 1, repositories: [{ full_name: "jplane/aw-test" }] } };
+      }
+      if (route === "POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review") {
+        f.requests.push(args);
+        if (f.error) throw f.error;
+        return f.result;
+      }
+      throw new Error("Unexpected request.");
+    },
+    rest: {
+      users: { async getByUsername() { return { data: f.bot }; } },
+      pulls: { async get() {
+        f.reads++;
+        if (f.changeAfterRequest && f.reads > 1) f.pr.head.sha = "b".repeat(40);
+        return { data: f.pr };
+      } },
+    },
+  };
+  return f;
+}
+
+test("requests a review only for the selected App-authored draft probe", async () => {
+  const f = fixture();
+  assert.deepEqual(await requestProbeReview(f), { status: "requested", pullRequest: 144, head: f.expectedHead });
+  assert.equal(f.reads, 2);
+  assert.deepEqual(f.requests, [{ owner: "jplane", repo: "aw-test", pull_number: 144,
+    headers: { "X-GitHub-Api-Version": "2026-03-10" } }]);
+});
+
+test("rejects other PRs and malformed targets before requesting review", async () => {
+  for (const mutate of [
+    (f) => { f.context.ref = "refs/heads/other"; },
+    (f) => { f.pullRequest = "144/other"; },
+    (f) => { f.pr.user.id++; },
+    (f) => { f.pr.draft = false; },
+    (f) => { f.pr.head.ref = "factory/issue-144"; },
+    (f) => { f.pr.head.sha = "b".repeat(40); },
+    (f) => { f.pr.base.repo.full_name = "jplane/other"; },
+  ]) {
+    const f = fixture();
+    mutate(f);
+    await assert.rejects(requestProbeReview(f));
+    assert.deepEqual(f.requests, []);
+  }
+});
+
+test("distinguishes an existing request from uncertain failures", async () => {
+  const pending = fixture();
+  pending.error = { status: 409, response: { data: { failure_reason: "REQUEST_CONFLICT" } } };
+  assert.deepEqual(await requestProbeReview(pending),
+    { status: "already_pending", pullRequest: 144, head: pending.expectedHead });
+  const uncertain = fixture();
+  uncertain.error = { status: 503 };
+  await assert.rejects(requestProbeReview(uncertain));
+  assert.equal(uncertain.requests.length, 1);
+  const changed = fixture();
+  changed.changeAfterRequest = true;
+  await assert.rejects(requestProbeReview(changed), /selected App-authored draft/);
+  assert.equal(changed.requests.length, 1);
+});
