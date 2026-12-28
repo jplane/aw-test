@@ -8,7 +8,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPOSITORY = "jplane/aw-test-release"
 ARTIFACT_TYPE = "application/vnd.aw-test.release.v1+json"
-IMAGE_NAMES = ("app-frontend", "app-backend", "factory-dashboard", "factory-relay")
+REQUIRED_IMAGE_NAMES = ("app-frontend", "app-backend", "factory-dashboard")
+IMAGE_NAMES = (*REQUIRED_IMAGE_NAMES, "factory-relay")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
@@ -56,9 +57,12 @@ def validate_release(data, expected_sha=None):
     if expected_sha and source != expected_sha:
         raise ValueError("Release source does not match the requested commit.")
     images = data.get("images")
-    if not isinstance(images, dict) or set(images) != set(IMAGE_NAMES):
-        raise ValueError("Release must contain exactly four images.")
-    for name in IMAGE_NAMES:
+    if not isinstance(images, dict) or set(images) not in (
+        set(REQUIRED_IMAGE_NAMES),
+        set(IMAGE_NAMES),
+    ):
+        raise ValueError("Release must contain the app and dashboard images.")
+    for name in images:
         value = images[name]
         prefix = f"ghcr.io/jplane/aw-test-{name}@"
         if not isinstance(value, str) or not value.startswith(prefix):

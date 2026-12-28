@@ -7,6 +7,25 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Prepare release compatibility for relay retirement
+
+The merged [dashboard cutover](https://github.com/jplane/aw-test/pull/168)
+retains the independent validation guard and optional reviews. A disposable
+[PR probe](https://github.com/jplane/aw-test/pull/172) passed CI, and a
+[lineage reconciliation](https://github.com/jplane/aw-test/actions/runs/52360122787)
+succeeded shortly after its dashboard CI completed; timing alone does not
+prove which completion triggered it. A main-push
+[run](https://github.com/jplane/aw-test/actions/runs/52359908190) was skipped.
+The probe was closed without merging.
+
+Release readers now accept either the existing four-image manifest or the
+exact app-and-dashboard three-image manifest, validating every retained image
+repository and digest. Producers still publish four images. This compatibility
+step must be deployed before changing the producer, so older release receipts
+remain verifiable during relay retirement and rollback. The three-image
+producer, live deployment, historical lineage handling and relay removal
+remain planned and unverified.
+
 ## 2026-12-28: Verify the publisher and cut over required checks
 
 The [worker run](https://github.com/jplane/aw-test/actions/runs/52343630920)

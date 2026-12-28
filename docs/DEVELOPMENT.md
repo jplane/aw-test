@@ -240,8 +240,10 @@ images. Immediately before publishing the release, it checks CI again. It
 publishes a versioned OCI release artifact containing the source SHA and all
 four image digests only after every image push succeeds. After pushing it,
 publication waits up to five minutes for GHCR to resolve the tag to the exact
-pushed manifest digest. A failed run can leave images or an artifact in GHCR;
-do not treat them as a completed release.
+pushed manifest digest. Release readers also accept the exact app-and-dashboard
+three-image set for the planned relay retirement, while retaining support for
+four-image releases. A failed run can leave images or an artifact in GHCR; do
+not treat them as a completed release.
 Rerun the original publication workflow run if CI was rerun after the wait
 expired; manual dispatch from `main` instead targets the then-current head.
 Publication itself is not deployment. A separate main-only
