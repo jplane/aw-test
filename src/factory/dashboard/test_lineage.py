@@ -592,6 +592,18 @@ class FlowTests(unittest.TestCase):
         )
         self.assertEqual(age_start(), NOW - 10)
         del checks["data"]["check_runs"][-2:]
+        unknown = {
+            "name": "evaluate",
+            "status": "completed",
+            "conclusion": "success",
+            "provenance_unknown": True,
+            "completed_at": "2024-12-31T23:59:55Z",
+        }
+        checks["data"]["check_runs"].append(unknown)
+        self.assertEqual(age_start(), NOW - 50)
+        unknown["completed_at"] = "2024-12-31T23:59:20Z"
+        self.assertEqual(age_start(), NOW - 10)
+        checks["data"]["check_runs"].pop()
         checks["truncated"] = True
         self.assertEqual(age_start(), NOW - 50)
         checks["truncated"] = False

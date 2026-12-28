@@ -488,7 +488,16 @@ class Collector:
             check_state = server.sanitize_check_result(
                 {"data": {"check_runs": checks}},
                 self.github,
-                min(time.monotonic() + 1, self.deadline - 3),
+                min(
+                    time.monotonic()
+                    + max(
+                        1,
+                        0.25
+                        + server.PROVENANCE_LOOKUP_SECONDS
+                        * server.provenance_lookup_count(checks),
+                    ),
+                    self.deadline - 3,
+                ),
             )
             decisions = server.review_decisions(pr, reviews, events)
             reviewed = {**pr, **decisions, **reopening, "head_sha": head}

@@ -41,6 +41,7 @@ REPO = "aw-test"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 WEB = f"https://github.com/{OWNER}/{REPO}"
 VALIDATION_APP_ID = 6304265
+PROVENANCE_LOOKUP_SECONDS = 0.3
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -76,6 +77,7 @@ class GitHub:
         self.cache = {}
         self._cache_lock = threading.Lock()
         self._enrichment_cursor = {"next": 0}
+        self._workflow_identities = {}
         self.usage_cache = {}
         self.deadline = None
 
@@ -290,8 +292,8 @@ def factory_issue(pull):
     return int(branch[1]) if branch else None
 
 
-def check_workflow(github, check, deadline=None):
-    if not github or check.get("name") not in (
+def provenance_run(check):
+    if not isinstance(check, dict) or check.get("name") not in (
         "Publish review decision",
         "copilot-pull-request-reviewer",
         "evaluate",
@@ -309,26 +311,51 @@ def check_workflow(github, check, deadline=None):
     )
     if not match or int(match[2]) != check.get("id"):
         return None
+    head = _validated_head_sha({"head": {"sha": check.get("head_sha")}})
+    if not head:
+        return None
+    return int(match[1]), head
+
+
+def provenance_lookup_count(checks):
+    return len({run for check in checks if (run := provenance_run(check))})
+
+
+def check_workflow(github, check, deadline=None):
+    key = provenance_run(check)
+    if not github or not key:
+        return None
+    identities = getattr(github, "_workflow_identities", None)
+    if isinstance(identities, dict):
+        with github._cache_lock:
+            cached = identities.get(key)
+        if cached is not None:
+            return cached
     if deadline is not None and time.monotonic() >= deadline:
         return None
-    lookup_deadline = time.monotonic() + 0.3
+    lookup_deadline = time.monotonic() + PROVENANCE_LOOKUP_SECONDS
     if deadline is not None:
         lookup_deadline = min(deadline, lookup_deadline)
-    result = github.get(f"/actions/runs/{match[1]}", deadline=lookup_deadline)
+    result = github.get(f"/actions/runs/{key[0]}", deadline=lookup_deadline)
     run = result.get("data") or {}
     repository = run.get("repository") if isinstance(run, dict) else None
     if (
         result.get("error")
         or result.get("truncated")
         or not isinstance(run, dict)
-        or run.get("id") != int(match[1])
+        or run.get("id") != key[0]
         or not isinstance(repository, dict)
         or repository.get("full_name") != FULL_REPO
-        or run.get("head_sha") != check.get("head_sha")
-        or not _validated_head_sha({"head": {"sha": check.get("head_sha")}})
+        or run.get("head_sha") != key[1]
     ):
         return None
-    return run.get("path")
+    path = run.get("path")
+    if isinstance(path, str) and isinstance(identities, dict):
+        with github._cache_lock:
+            if key not in identities and len(identities) >= 512:
+                identities.pop(next(iter(identities)))
+            identities[key] = path
+    return path
 
 
 def sanitize_check_result(result, github=None, deadline=None):
@@ -337,6 +364,7 @@ def sanitize_check_result(result, github=None, deadline=None):
         return result
     sanitized_checks = []
     gates = {}
+    workflows = {}
     for check in check_data.get("check_runs", []):
         if not isinstance(check, dict):
             continue
@@ -405,13 +433,13 @@ def sanitize_check_result(result, github=None, deadline=None):
             and started
             and started < gates.get(check.get("head_sha"), (0, 0))[0]
         )
-        workflow = (
-            check_workflow(github, check, deadline)
-            if check.get("name") != "evaluate"
-            or superseded_candidate
-            or current_candidate
-            else None
-        )
+        workflow = None
+        if check.get("name") != "evaluate" or superseded_candidate or current_candidate:
+            run = provenance_run(check)
+            if run:
+                if run not in workflows:
+                    workflows[run] = check_workflow(github, check, deadline)
+                workflow = workflows[run]
         if check.get("name") == "factory-review" or (
             check.get("name") == "Publish review decision"
             and workflow == ".github/workflows/factory-review-gate.yml"

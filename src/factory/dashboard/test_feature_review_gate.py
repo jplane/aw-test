@@ -1,3 +1,4 @@
+import copy
 import importlib.util
 import json
 import time
@@ -133,6 +134,99 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         self.assertNotIn("optional_review", sanitized())
         github.get.return_value = {"data": None, "error": "unavailable"}
         self.assertTrue(sanitized()["provenance_unknown"])
+
+    def test_verified_workflow_identity_survives_reader_copy_and_expired_budget(self):
+        check = {
+            "id": 42,
+            "name": "copilot-pull-request-reviewer",
+            "head_sha": "a" * 40,
+            "status": "in_progress",
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        github = dashboard.GitHub()
+        github.get = Mock(
+            return_value={
+                "data": {
+                    "id": 99,
+                    "path": "dynamic/agents/copilot-pull-request-reviewer",
+                    "head_sha": "a" * 40,
+                    "repository": {"full_name": "jplane/aw-test"},
+                }
+            }
+        )
+        self.assertEqual(
+            dashboard.check_workflow(github, check, time.monotonic() + 1),
+            "dynamic/agents/copilot-pull-request-reviewer",
+        )
+        reader = copy.copy(github)
+        expired = time.monotonic() - 1
+        self.assertEqual(
+            dashboard.check_workflow(reader, check, expired),
+            "dynamic/agents/copilot-pull-request-reviewer",
+        )
+        result = dashboard.sanitize_check_result(
+            {"data": {"check_runs": [check]}}, reader, expired
+        )
+        self.assertTrue(result["data"]["check_runs"][0]["optional_review"])
+        for altered in (
+            {**check, "head_sha": "b" * 40},
+            {**check, "details_url": check["details_url"].replace("/99/", "/100/")},
+            {**check, "id": 43},
+            {**check, "app": {"id": 1}},
+        ):
+            self.assertIsNone(dashboard.check_workflow(reader, altered, expired))
+        self.assertEqual(github.get.call_count, 1)
+
+    def test_untrusted_or_failed_workflow_lookup_is_not_cached(self):
+        check = {
+            "id": 42,
+            "name": "copilot-pull-request-reviewer",
+            "head_sha": "a" * 40,
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        github = dashboard.GitHub()
+        run = {
+            "id": 99,
+            "path": "dynamic/agents/copilot-pull-request-reviewer",
+            "head_sha": "a" * 40,
+            "repository": {"full_name": "other/repo"},
+        }
+        github.get = Mock(
+            side_effect=[{"data": run}, {"data": None, "error": "unavailable"}]
+        )
+        for _ in range(2):
+            self.assertIsNone(
+                dashboard.check_workflow(github, check, time.monotonic() + 1)
+            )
+        self.assertIsNone(dashboard.check_workflow(github, check, time.monotonic() - 1))
+        self.assertEqual(github.get.call_count, 2)
+
+    def test_failed_lookup_is_reused_only_within_one_check_batch(self):
+        checks = [
+            {
+                "id": number,
+                "name": "copilot-pull-request-reviewer",
+                "head_sha": "a" * 40,
+                "status": "in_progress",
+                "app": {"id": 15368},
+                "details_url": (
+                    f"https://github.com/jplane/aw-test/actions/runs/99/job/{number}"
+                ),
+            }
+            for number in (42, 43)
+        ]
+        github = dashboard.GitHub()
+        github.get = Mock(return_value={"data": None, "error": "unavailable"})
+        for expected in (1, 2):
+            result = dashboard.sanitize_check_result(
+                {"data": {"check_runs": checks}}, github, time.monotonic() + 1
+            )
+            self.assertTrue(
+                all(c["provenance_unknown"] for c in result["data"]["check_runs"])
+            )
+            self.assertEqual(github.get.call_count, expected)
 
     def test_only_confirmed_older_validation_evaluator_is_superseded(self):
         head = "a" * 40

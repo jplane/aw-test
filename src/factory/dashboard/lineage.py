@@ -194,7 +194,9 @@ def validation_start(pr, result, previous, status):
     stage, _, _ = pr_state({**pr, "changes_requested": False}, result)
     if stage == "validate":
         return since
-    for check in readiness_checks(result):
+    for check in (result.get("data") or {}).get("check_runs") or []:
+        if check.get("name") == "factory-review" or check.get("optional_review"):
+            continue
         completed = timestamp(check.get("completed_at"))
         if completed is None or completed >= requested:
             return since
