@@ -164,6 +164,26 @@ App-bound auto-merge gate, and deployment reporting also remain unverified
 or unimplemented. Unattended operation is not enabled; existing standard and
 elevated review policies remain unchanged.
 
+## 2026-12-28: Verify the separate automation identity before rollout
+
+The unattended standard-scope design needs a separate App, but its key is
+restricted to `main`, so a PR branch cannot prove the installation. The owner
+registered App `6427084` and selected it in the disabled
+[ledger](https://github.com/jplane/aw-test/rules/30678029) and
+[worker](https://github.com/jplane/aw-test/rules/30678085) rulesets. A manual,
+main-only [preflight](../.github/workflows/factory-app-preflight.yml) requests
+a repository-scoped token and checks App identity and permissions without
+writing repository content. [Run 52285063372](https://github.com/jplane/aw-test/actions/runs/52285063372)
+passed from `main` and verified the App and its repository-scoped token.
+
+The separate, manually dispatched
+[publication probe](../.github/workflows/factory-app-publication-probe.yml)
+is designed to create a signed, App-authored draft PR with a fixed temporary
+file. It must not be merged; after observing CI and review events a maintainer
+closes the PR and safely removes its dedicated branch. It has not yet run live.
+Protected branch updates, review feedback handling and automated merging remain
+unverified; the new rulesets and unattended automation remain disabled.
+
 ## 2026-12-27: Separate app responsibilities and expand reviewed worker drafts
 
 The coding worker could not complete [issue #130](https://github.com/jplane/aw-test/issues/130):
