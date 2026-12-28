@@ -6,11 +6,13 @@ by a maintainer. Required CI remains in effect.
 
 **Transition:** `main` currently requires the existing `factory-review` App
 check, which can still require designated-owner approval for some worker PRs.
-The validation-only replacement is not active until it has been merged,
-permitted by the Actions event policy, tested on a separate PR, and required
-by branch protection. Do not remove the existing check or relay before that
-transition. Automated Copilot review of an actual factory-created PR also
-remains to be verified.
+When the publisher is `jplane`, those PRs cannot satisfy that requirement:
+the gate rejects approval by the PR author. Leave them unmerged until the
+old required check is removed; do not bypass the gate to unblock them.
+The validation-only replacement is required alongside it and has passed
+separate probes, but the new publisher has not been tested end to end.
+Do not remove the existing check or relay before that test. Automated Copilot
+review of an actual factory-created PR also remains to be verified.
 
 ## Boundaries
 
@@ -65,16 +67,40 @@ dispatch work: a maintainer must review and remove/reapply the label. An
 existing worker PR, including a closed or merged one, prevents re-admission
 for the same issue; use a separate reviewed issue for further work.
 
+## Publication identity
+
+Before deploying this worker revision, a maintainer must create an expiring
+fine-grained token owned by `jplane`, restricted to this repository with
+Contents: read and write and Pull requests: read and write. Store it as the
+environment secret `FACTORY_WORKER_PUBLICATION_TOKEN` in `aw-test-dev-otel`;
+that environment must remain restricted to `main`. Never put the token in
+repository files or agent input. Do not reuse the Copilot inference token.
+
+The compiled workflow references this token only in the trusted issue recheck
+and Safe Outputs jobs, not the agent job. The recheck rejects a missing,
+non-fine-grained, or differently owned token before publication. It cannot
+verify all token grants: the maintainer must verify scope and expiry when
+creating it and rotate it before expiration. The token can write repository
+contents within its grants; it is not inherently limited to worker branches.
+Branch protection, the workflow's admission and Safe Outputs path policy
+remain necessary.
+
+The dashboard recognizes the designated maintainer as well as the previous
+Actions bot on the fixed worker branch pattern to preserve issue linkage.
+That association is operational metadata, not proof that a PR was produced
+by the worker. Test CI, the independent validation check, and automatic
+Copilot review on a newly worker-created PR before relying on this identity.
+Pause the worker and rotate or revoke the token if it is compromised.
+
 ## Transition and operation
 
 Keep backend, frontend, dashboard and factory-policy CI required, and keep
-auto-merge disabled. Preserve the active Copilot review ruleset. Before
-removing the required `factory-review` check, configure the workflow-specific
-Actions event policy for `.github/workflows/factory-validation-gate.yml`,
-verify the independent App check on a separate PR after merge, and add it as
-a required check bound to the App. Then remove the old required check. Do
-not retire the relay or review credentials until nothing active depends on
-them.
+auto-merge disabled. Preserve the active Copilot review ruleset. The
+workflow-specific Actions event policy and App-bound `factory-validation`
+required check are in place and have passed separate probes. Verify the
+publisher on a new worker-created PR before removing the old required
+`factory-review` check. Do not retire the relay or review credentials until
+nothing active depends on them.
 
 Factory-created PRs have not yet demonstrated automatic Copilot review under
 the current publication identity. App-authored publication triggered CI in a

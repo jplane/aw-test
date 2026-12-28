@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"51bcebe2ee5301e62d8e1dfb7bf3a0322090e1226d615ba41f7665c5ed8b59ef","body_hash":"35975ceaebfcc0529a5070e3d00a0a32588206d61987a9b4878ccc52e7ea9ab3","compiler_version":"v1.5.6","strict":true,"agent_id":"copilot","engine_versions":{"copilot":"1.0.115"}}
-# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/setup-python","sha":"6d4fd22b20465ccc0f7354476588e8df7c9ca0e0","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"astral-sh/setup-uv","sha":"37802adc94f370d6bfd71619e3f0bf239e1f3b78","version":"v7.6.0"},{"repo":"github/gh-aw-actions/setup","sha":"29b01478ccbdb65ea27177feaa565e847ff2c698","version":"v1.5.6"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.30.2@sha256:0891f0cd50bd24b82581f5035870fe6c8b3762ed29a43de4640491c263bd4b9b"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.30.2@sha256:0e288afc7d6b8cf429bf5a880d5dda9c49d4b75350e4726874ec6942637e7ad9"},{"image":"ghcr.io/github/gh-aw-firewall/router:0.30.2@sha256:aa75f3a053ba165f797beefe509c35c8a14d7ca9465737d34f863813d2b568b8"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.30.2@sha256:2a78e543c1cdce11e7970d87aab8c2c9320991308d22ff222f2c23cefdd0de1f"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.6.0","digest":"sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.6.0@sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["add_comment","create_pull_request","noop","report_incomplete","report_missing_data","report_missing_tool"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{}}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"74e9983d8084fcf1530774ef6ebc4fdb4fa8323b5f20093f6c67a37740051b2f","body_hash":"35975ceaebfcc0529a5070e3d00a0a32588206d61987a9b4878ccc52e7ea9ab3","compiler_version":"v1.5.6","strict":true,"agent_id":"copilot","engine_versions":{"copilot":"1.0.115"}}
+# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","FACTORY_WORKER_PUBLICATION_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/setup-python","sha":"6d4fd22b20465ccc0f7354476588e8df7c9ca0e0","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"astral-sh/setup-uv","sha":"37802adc94f370d6bfd71619e3f0bf239e1f3b78","version":"v7.6.0"},{"repo":"github/gh-aw-actions/setup","sha":"29b01478ccbdb65ea27177feaa565e847ff2c698","version":"v1.5.6"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.30.2@sha256:0891f0cd50bd24b82581f5035870fe6c8b3762ed29a43de4640491c263bd4b9b"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.30.2@sha256:0e288afc7d6b8cf429bf5a880d5dda9c49d4b75350e4726874ec6942637e7ad9"},{"image":"ghcr.io/github/gh-aw-firewall/router:0.30.2@sha256:aa75f3a053ba165f797beefe509c35c8a14d7ca9465737d34f863813d2b568b8"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.30.2@sha256:2a78e543c1cdce11e7970d87aab8c2c9320991308d22ff222f2c23cefdd0de1f"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.6.0","digest":"sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.6.0@sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["add_comment","create_pull_request","noop","report_incomplete","report_missing_data","report_missing_tool"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{}}
 # This file was automatically generated by gh-aw (v1.5.6). DO NOT EDIT. To debug this workflow, load the skill at https://github.com/github/gh-aw/blob/main/debug.md
 #
 #    ___                   _   _
@@ -33,6 +33,7 @@
 #
 # Secrets used:
 #   - COPILOT_GITHUB_TOKEN
+#   - FACTORY_WORKER_PUBLICATION_TOKEN
 #   - GH_AW_GITHUB_MCP_SERVER_TOKEN
 #   - GH_AW_GITHUB_TOKEN
 #   - GITHUB_TOKEN
@@ -3517,6 +3518,7 @@ jobs:
       - detection
     if: "${{ needs.detection.result == 'success' && needs.detection.outputs.detection_success == 'true' }}"
     runs-on: ubuntu-latest
+    environment: aw-test-dev-otel
     # Permissions for the recheck_issue job (workflow permissions default to none).
     permissions:
       issues: read # Read issues and comments for workflow context.
@@ -3574,6 +3576,21 @@ jobs:
               return decide(false, `Worker pull request #${prs[0].number} already exists for this issue.`);
             }
             decide(true, "Issue is eligible.");
+      - name: Verify the publication identity
+        if: steps.eligibility.outputs.ready == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PUBLICATION_TOKEN: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
+        with:
+          github-token: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
+          script: |
+            if (!process.env.PUBLICATION_TOKEN?.startsWith("github_pat_")) {
+              throw new Error("A fine-grained publication token is required.");
+            }
+            const { data: user } = await github.rest.users.getAuthenticated();
+            if (user.id !== 3279259 || user.login !== "jplane") {
+              throw new Error("Publication token does not belong to the designated maintainer.");
+            }
 
   safe_outputs:
     name: safe_outputs
@@ -3924,13 +3941,13 @@ jobs:
         with:
           persist-credentials: true
           ref: main
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
       - name: Configure Git credentials
         if: (!cancelled()) && needs.agent.result != 'skipped' && contains(needs.agent.outputs.output_types, 'create_pull_request')
         env:
           GH_AW_GIT_REPOSITORY: ${{ github.repository }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
-          GIT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_TOKEN: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
         run: bash "${RUNNER_TEMP}/gh-aw/actions/configure_git_credentials.sh"
       - name: Configure GH_HOST for enterprise compatibility
         id: ghes-host-config
@@ -3952,8 +3969,8 @@ jobs:
           GH_AW_ALLOWED_DOMAINS: "*.pythonhosted.org,anaconda.org,binstar.org,bootstrap.pypa.io,conda.anaconda.org,conda.binstar.org,files.pythonhosted.org,login.microsoftonline.com,pip.pypa.io,pypi.org,pypi.python.org,repo.anaconda.com,repo.continuum.io"
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_API_URL: ${{ github.api_url }}
-          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"add_comment\":{\"hide_older_comments\":true,\"max\":1,\"target\":\"triggering\"},\"create_pull_request\":{\"allowed_branches\":\"${{ format('factory/issue-{0}', github.event.issue.number) }}\",\"allowed_files\":[\"src/app/frontend/src/*/**.tsx\",\"src/app/frontend/src/*/**.ts\",\"src/app/frontend/src/*/**.css\",\"src/app/frontend/src/style.css\",\"src/app/frontend/src/App.tsx\",\"src/app/frontend/src/api.ts\",\"src/app/frontend/index.html\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/app/*/**.py\",\"src/app/backend/app/__init__.py\",\"src/app/backend/app/main.py\",\"src/app/backend/app/project_model.py\",\"src/app/backend/app/project_routes.py\",\"src/app/backend/tests/projects/test_*.py\",\"src/app/backend/tests/projects/**/test_*.py\",\"src/app/backend/tests/test_feature_*.py\",\"src/app/backend/migrations/versions/**.py\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\",\"src/factory/dashboard/app.js\",\"src/factory/dashboard/style.css\",\"src/factory/dashboard/index.html\",\"src/factory/dashboard/server.py\",\"src/factory/dashboard/README.md\",\"src/factory/dashboard/features/**.py\",\"src/factory/dashboard/test_feature_*.py\",\"src/factory/dashboard/test_feature_*.cjs\",\"src/factory/dashboard/test_ui.cjs\",\"src/factory/dashboard/ui_test_helpers.cjs\",\"README.md\",\"docs/DEVELOPMENT.md\"],\"auto_close_issue\":false,\"base_branch\":\"main\",\"draft\":true,\"exclude_lock_yml\":true,\"fallback_as_issue\":false,\"if_no_changes\":\"error\",\"max\":1,\"max_artifacts\":0,\"max_patch_files\":100,\"max_patch_size\":4096,\"preserve_branch_name\":true,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_path_exclude\":[\"README.md\",\"docs/DEVELOPMENT.md\",\"src/factory/dashboard/README.md\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\"],\"protected_files_policy\":\"blocked\",\"title_prefix\":\"[factory:code] \"},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"add_comment\":{\"hide_older_comments\":true,\"max\":1,\"target\":\"triggering\"},\"create_pull_request\":{\"allowed_branches\":\"${{ format('factory/issue-{0}', github.event.issue.number) }}\",\"allowed_files\":[\"src/app/frontend/src/*/**.tsx\",\"src/app/frontend/src/*/**.ts\",\"src/app/frontend/src/*/**.css\",\"src/app/frontend/src/style.css\",\"src/app/frontend/src/App.tsx\",\"src/app/frontend/src/api.ts\",\"src/app/frontend/index.html\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/app/*/**.py\",\"src/app/backend/app/__init__.py\",\"src/app/backend/app/main.py\",\"src/app/backend/app/project_model.py\",\"src/app/backend/app/project_routes.py\",\"src/app/backend/tests/projects/test_*.py\",\"src/app/backend/tests/projects/**/test_*.py\",\"src/app/backend/tests/test_feature_*.py\",\"src/app/backend/migrations/versions/**.py\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\",\"src/factory/dashboard/app.js\",\"src/factory/dashboard/style.css\",\"src/factory/dashboard/index.html\",\"src/factory/dashboard/server.py\",\"src/factory/dashboard/README.md\",\"src/factory/dashboard/features/**.py\",\"src/factory/dashboard/test_feature_*.py\",\"src/factory/dashboard/test_feature_*.cjs\",\"src/factory/dashboard/test_ui.cjs\",\"src/factory/dashboard/ui_test_helpers.cjs\",\"README.md\",\"docs/DEVELOPMENT.md\"],\"auto_close_issue\":false,\"base_branch\":\"main\",\"draft\":true,\"exclude_lock_yml\":true,\"fallback_as_issue\":false,\"github-token\":\"${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}\",\"if_no_changes\":\"error\",\"max\":1,\"max_artifacts\":0,\"max_patch_files\":100,\"max_patch_size\":4096,\"preserve_branch_name\":true,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_path_exclude\":[\"README.md\",\"docs/DEVELOPMENT.md\",\"src/factory/dashboard/README.md\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\"],\"protected_files_policy\":\"blocked\",\"title_prefix\":\"[factory:code] \"},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
+          GITHUB_TOKEN: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
           GH_AW_GITHUB_TOKEN_SOURCE: "github_actions"
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

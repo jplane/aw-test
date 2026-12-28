@@ -274,11 +274,15 @@ def targets_main(pull):
 def factory_issue(pull):
     """Recognize the fixed same-repository branch contract, never PR text."""
     head = pull.get("head") or {}
+    author = pull.get("user") or {}
     if (
         not _validated_head_sha(pull)
         or (head.get("repo") or {}).get("full_name") != FULL_REPO
         or not targets_main(pull)
-        or (pull.get("user") or {}).get("login") != "github-actions[bot]"
+        or not (
+            author.get("login") == "github-actions[bot]"
+            or (author.get("login") == "jplane" and author.get("id") == 3279259)
+        )
     ):
         return None
     branch = re.fullmatch(r"factory/issue-([1-9][0-9]{0,14})", head.get("ref") or "")
