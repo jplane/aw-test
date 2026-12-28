@@ -184,3 +184,64 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         run["path"] = ".github/workflows/factory-validation-gate.yml"
         gate["conclusion"] = "failure"
         self.assertIn("evaluate", names())
+
+    def test_in_progress_job_is_ignored_only_for_its_confirmed_passing_gate(self):
+        head = "a" * 40
+        gate = check_result("aw-test-review-app", "Factory validation passed")["data"][
+            "check_runs"
+        ][0]
+        gate.update(
+            head_sha=head,
+            started_at="2026-01-01T00:02:00Z",
+            details_url="https://github.com/jplane/aw-test/actions/runs/99",
+        )
+        job = {
+            "id": 42,
+            "name": "evaluate",
+            "head_sha": head,
+            "status": "in_progress",
+            "conclusion": None,
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        run = {
+            "id": 99,
+            "path": ".github/workflows/factory-validation-gate.yml",
+            "head_sha": head,
+            "repository": {"full_name": "jplane/aw-test"},
+        }
+        github = Mock()
+        github.get.return_value = {"data": run}
+
+        def names():
+            return [
+                c["name"]
+                for c in dashboard.sanitize_check_result(
+                    {"data": {"check_runs": [job, gate]}}, github
+                )["data"]["check_runs"]
+            ]
+
+        self.assertEqual(names(), ["factory-validation"])
+        for field, value in (
+            ("path", ".github/workflows/other.yml"),
+            ("head_sha", "b" * 40),
+            ("repository", {"full_name": "other/repo"}),
+        ):
+            with self.subTest(field=field):
+                old = run[field]
+                run[field] = value
+                self.assertIn("evaluate", names())
+                run[field] = old
+        github.get.return_value = {"data": None, "error": "unavailable"}
+        self.assertIn("evaluate", names())
+        github.get.return_value = {"data": run}
+        job["details_url"] = "https://github.com/jplane/aw-test/actions/runs/100/job/42"
+        self.assertIn("evaluate", names())
+        job["details_url"] = "https://github.com/jplane/aw-test/actions/runs/99/job/42"
+        job["status"] = "completed"
+        job["conclusion"] = "failure"
+        self.assertIn("evaluate", names())
+        job["status"] = "in_progress"
+        job["conclusion"] = None
+        gate["conclusion"] = "failure"
+        self.assertIn("evaluate", names())

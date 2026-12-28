@@ -75,6 +75,7 @@ class GitHub:
         self.opener = build_opener(NoRedirect())
         self.cache = {}
         self._cache_lock = threading.Lock()
+        self._enrichment_cursor = {"next": 0}
         self.usage_cache = {}
         self.deadline = None
 
@@ -344,6 +345,14 @@ def sanitize_check_result(result, github=None, deadline=None):
         sha = _validated_head_sha({"head": {"sha": check.get("head_sha")}})
         url = check.get("details_url")
         started = timestamp(check.get("started_at"))
+        run_match = (
+            re.fullmatch(
+                r"https://github\.com/jplane/aw-test/actions/runs/([1-9][0-9]*)",
+                url,
+            )
+            if isinstance(url, str)
+            else None
+        )
         if (
             check.get("name") == "factory-validation"
             and isinstance(app, dict)
@@ -355,12 +364,9 @@ def sanitize_check_result(result, github=None, deadline=None):
             and check.get("conclusion") == "success"
             and sha
             and started
-            and isinstance(url, str)
-            and re.fullmatch(
-                r"https://github\.com/jplane/aw-test/actions/runs/[1-9][0-9]*", url
-            )
+            and run_match
         ):
-            gates[sha] = max(gates.get(sha, 0), started)
+            gates[sha] = max(gates.get(sha, (0, 0)), (started, int(run_match[1])))
     for check in check_data.get("check_runs", []):
         if not isinstance(check, dict):
             continue
@@ -370,11 +376,30 @@ def sanitize_check_result(result, github=None, deadline=None):
             check.get("name") == "evaluate"
             and check.get("status") == "completed"
             and completed
-            and completed < gates.get(check.get("head_sha"), 0)
+            and completed < gates.get(check.get("head_sha"), (0, 0))[0]
+        )
+        details_url = check.get("details_url")
+        job_match = (
+            re.fullmatch(
+                r"https://github\.com/jplane/aw-test/actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)",
+                details_url,
+            )
+            if isinstance(details_url, str)
+            else None
+        )
+        current_candidate = (
+            check.get("name") == "evaluate"
+            and check.get("status") == "in_progress"
+            and job_match
+            and positive(check.get("id"))
+            and int(job_match[2]) == check["id"]
+            and int(job_match[1]) == gates.get(check.get("head_sha"), (0, 0))[1]
         )
         workflow = (
             check_workflow(github, check, deadline)
-            if check.get("name") != "evaluate" or superseded_candidate
+            if check.get("name") != "evaluate"
+            or superseded_candidate
+            or current_candidate
             else None
         )
         if check.get("name") == "factory-review" or (
@@ -383,9 +408,8 @@ def sanitize_check_result(result, github=None, deadline=None):
         ):
             continue
         if (
-            superseded_candidate
-            and workflow == ".github/workflows/factory-validation-gate.yml"
-        ):
+            superseded_candidate or current_candidate
+        ) and workflow == ".github/workflows/factory-validation-gate.yml":
             continue
         if check.get("name") == "factory-validation" and (
             not isinstance(app, dict)
@@ -402,6 +426,7 @@ def sanitize_check_result(result, github=None, deadline=None):
                 check.get("name")
                 in ("Publish review decision", "copilot-pull-request-reviewer")
                 or superseded_candidate
+                or current_candidate
             )
         ):
             sanitized["provenance_unknown"] = True
@@ -1350,6 +1375,18 @@ def review_status(github, pr, previous=None):
     return decisions
 
 
+def enrichment_order(github, checks, linked):
+    priority = [number for number in checks if number in linked]
+    other = [number for number in checks if number not in linked]
+    cursor = getattr(github, "_enrichment_cursor", None)
+    if priority and isinstance(cursor, dict):
+        with github._cache_lock:
+            offset = cursor["next"] % len(priority)
+            cursor["next"] = (offset + 1) % len(priority)
+        priority = priority[offset:] + priority[:offset]
+    return priority + other
+
+
 def snapshot(github, history=None):
     history = history or {}
     paths = {
@@ -1550,7 +1587,7 @@ def snapshot(github, history=None):
         for pull in (results["pulls"].get("data") or [])
         if pull.get("issue_numbers")
     }
-    for key in sorted(checks, key=lambda number: number not in linked):
+    for key in enrichment_order(github, checks, linked):
         check_result = checks[key]
         checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
     results["checks"] = checks
