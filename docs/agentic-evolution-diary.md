@@ -7,6 +7,30 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Verify the publisher and cut over required checks
+
+The [worker run](https://github.com/jplane/aw-test/actions/runs/52343630920)
+published [probe #171](https://github.com/jplane/aw-test/pull/171) using the
+new identity. Backend, frontend, dashboard, factory-policy and the App-bound
+validation check passed on its head. Copilot
+[reviewed that head automatically](https://github.com/jplane/aw-test/pull/171#pullrequestreview-6533807105).
+The probe was closed without merging. Branch protection now requires those
+four CI checks and `factory-validation`, not `factory-review`; admin
+enforcement remains enabled, approvals remain optional and auto-merge is off.
+
+The lineage workflow now also listens for completion of Factory Validation
+Gate and the backend, frontend and dashboard CI workflows, so reconciliation
+can observe each check before a subsequent push. Following the
+[review finding](https://github.com/jplane/aw-test/pull/168#discussion_r5076889423),
+CI completions only reconcile for pull request events, avoiding three extra
+scans for pushes to `main`. Concurrency is job-scoped to prevent skipped push
+events from displacing queued reconciliation. PRs targeting other branches
+may still trigger runs; reconciliation checks out trusted default-branch code
+and reads fresh metadata rather than executing producer content. Concurrent
+events or rapid pushes can still be missed, and hosted behavior remains to be
+verified after merge. The old review workflow and relay remain until their
+consumers are removed.
+
 ## 2026-12-28: Publisher transition limitation
 
 [Copilot review of #169](https://github.com/jplane/aw-test/pull/169#discussion_r5076410536)
@@ -16,6 +40,33 @@ PRs classified as elevated by that gate cannot pass until the old check is
 removed. Leave those PRs unmerged; the validation check and real publisher
 test must succeed before removing the old check. Automatic review of a
 worker-created PR and the hosted publisher credentials remain unverified.
+
+## 2026-12-28: Stage the independent validation check
+
+The trusted validation workflow rejected a manifest-script edit on
+[probe #165](https://github.com/jplane/aw-test/pull/165), accepted the restored
+script, and ran again after retargeting. The independent App also passed an
+[ordinary PR probe #166](https://github.com/jplane/aw-test/pull/166). Both
+probes were closed without merging. Branch protection now requires
+`factory-validation` from App 6304265 alongside the existing `factory-review`
+and four CI checks; the old gate remains required during the transition.
+The three disabled experimental branch-integrity, ledger-only and worker-only
+rulesets were removed; the active Copilot review ruleset remains enabled.
+
+The dashboard change in this PR targets the **subsequent** cutover, when
+`factory-review` is no longer required: it recognizes the App-bound validation
+check and labels explicit review requests as optional. Do not deploy this
+dashboard change before that branch-protection change, or it could report
+readiness while the old required gate is absent. Shared-head checks remain
+commit-bound, not PR-specific.
+
+The [real worker run](https://github.com/jplane/aw-test/actions/runs/52336342460)
+created [draft #167](https://github.com/jplane/aw-test/pull/167) as
+`github-actions[bot]`. Its frontend, backend, and dashboard PR runs entered
+`action_required`; no validation check or Copilot review was visible in the
+initial observation. Do not treat this as proof that automatic review works.
+Publication identity and downstream event delivery still need resolution
+before the cutover. The relay and existing credentials remain active.
 
 ## 2026-12-28: Simplify factory merge policy
 

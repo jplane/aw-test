@@ -493,7 +493,7 @@ node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_
 
 The coding worker can propose non-security changes to selected mixed app files;
 the [worker scope guide](factory/worker-scope.md) describes protected
-responsibilities and the transition to optional approvals. If policy blocks
+responsibilities and optional approvals. If policy blocks
 a task, the worker reports an incomplete run and requests an issue comment with
 the blocked path and maintainer handoff. Comments depend on successful threat
 detection and the unchanged-issue recheck; an early failure may only have a run
@@ -516,11 +516,12 @@ smoke workflow. Never point tests at the live app database or active relay
 delivery partition. Existing backend/frontend coverage floors are unchanged.
 
 The [worker scope guide](factory/worker-scope.md) defines the worker's allowed
-paths and maintainer-only responsibilities. The existing required
-`factory-review` App check still enforces the former tiered approval policy
-until the validation-only replacement is live and branch protection is
-updated. Preserve the App and relay until then. Both the old and new checks
-are commit-bound, not reliable PR-specific enforcement boundaries.
+paths and maintainer-only responsibilities. `factory-validation` is the
+required App-bound manifest guard; `factory-review` is no longer required.
+Approvals are optional and maintainers merge manually. The App credential is
+still required by validation; the old review workflow and relay remain until
+their separate cleanup. The validation check is commit-bound, not a reliable
+PR-specific enforcement boundary.
 Public repositories require an Actions event policy allowing
 `pull_request_target` and `workflow_dispatch` for each trusted gate workflow.
 Permit `workflow_run` separately for the trusted

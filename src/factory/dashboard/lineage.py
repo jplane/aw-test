@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 DAY = 86400
 REPO = "jplane/aw-test"
 WORKER = ".github/workflows/factory-coding-worker.lock.yml"
-REQUIRED = {"frontend", "backend", "dashboard", "factory-policy", "factory-review"}
+REQUIRED = {"frontend", "backend", "dashboard", "factory-policy", "factory-validation"}
 ACTIVE = {"waiting", "pending", "in_progress", "queued", "requested"}
 HANDOFFS = {
     "blocked": "Needs input",
@@ -78,22 +78,40 @@ def admission(github, run, items, deadline):
     return None
 
 
+def readiness_checks(result):
+    return [
+        c
+        for c in ((result.get("data") or {}).get("check_runs") or [])
+        if c.get("name") != "factory-review"
+        and not c.get("optional_review")
+        and not c.get("provenance_unknown")
+    ]
+
+
 def pr_state(pr, result):
     """Classify only the current head. Passing publisher jobs are not approvals."""
-    checks = (result.get("data") or {}).get("check_runs") or []
+    checks = readiness_checks(result)
     # Partial evidence can establish a blocker, never readiness.
     failed = [
         c
         for c in checks
         if c.get("conclusion")
         in ("failure", "timed_out", "cancelled", "action_required", "startup_failure")
-        and c.get("review_outcome") != "approval_required"
     ]
     if failed:
         return "validate", "CI failed", failed[0].get("id")
     if pr.get("changes_requested"):
         return "validate", "Changes requested", None
-    if result.get("error") or result.get("truncated") or not checks:
+    if (
+        result.get("error")
+        or result.get("truncated")
+        or not checks
+        or any(
+            c.get("provenance_unknown")
+            and (c.get("status") != "completed" or c.get("conclusion") != "success")
+            for c in ((result.get("data") or {}).get("check_runs") or [])
+        )
+    ):
         return "validate", "Checks unknown", None
     if pr.get("draft") is not False:
         return "validate", "Draft", None
@@ -102,20 +120,18 @@ def pr_state(pr, result):
     required = [c for c in checks if c.get("name") in REQUIRED]
     if {c["name"] for c in required} != REQUIRED or len(required) != len(REQUIRED):
         return "validate", "Checks unknown", None
-    gate = next(c for c in required if c["name"] == "factory-review")
-    if any(
-        c.get("conclusion") != "success" for c in required if c is not gate
-    ) or pr.get("review_unknown"):
+    gate = next(c for c in required if c["name"] == "factory-validation")
+    if any(c.get("conclusion") != "success" for c in required if c is not gate):
         return "validate", "Checks unknown", None
     if (
-        gate.get("review_outcome") == "approval_required"
-        and gate.get("conclusion") == "failure"
+        gate.get("validation_outcome") != "accepted"
+        or gate.get("conclusion") != "success"
     ):
-        return "approve", "Owner review", None
-    if gate.get("review_outcome") != "accepted" or gate.get("conclusion") != "success":
-        return "validate", "Review unknown", None
+        return "validate", "Checks unknown", None
+    if pr.get("review_unknown"):
+        return "validate", "Review status unknown", None
     if pr.get("review_required"):
-        return "approve", "Review requested", None
+        return "approve", "Optional review requested", None
     return "delivery", "Awaiting merge", None
 
 
@@ -180,7 +196,9 @@ def validation_start(pr, result, previous, status):
     stage, _, _ = pr_state({**pr, "changes_requested": False}, result)
     if stage == "validate":
         return since
-    for check in result["data"]["check_runs"]:
+    for check in (result.get("data") or {}).get("check_runs") or []:
+        if check.get("name") == "factory-review" or check.get("optional_review"):
+            continue
         completed = timestamp(check.get("completed_at"))
         if completed is None or completed >= requested:
             return since
@@ -324,6 +342,10 @@ def project(snapshot, history=None):
             or result.get("error")
             or result.get("truncated")
             or not (result.get("data") or {}).get("check_runs")
+            or any(
+                c.get("provenance_unknown")
+                for c in ((result.get("data") or {}).get("check_runs") or [])
+            )
         ):
             attention_partial = True
         for number in pr["issue_numbers"]:
@@ -401,11 +423,13 @@ def project(snapshot, history=None):
     for number, prs in links.items():
         for pr in prs:
             stage, status, job = pr_states[pr["number"]]
-            if stage == "delivery":
+            if pr.get("review_unknown"):
+                attention_partial = True
+            if stage in ("delivery", "approve"):
                 waiting = pending.setdefault(number, [])
                 if pr["number"] not in waiting:
                     waiting.append(pr["number"])
-            elif status in ("Checks unknown", "Review unknown"):
+            if status == "Checks unknown":
                 attention_partial = True
             elif stage == "approve" or status in ("CI failed", "Changes requested"):
                 alert = {

@@ -29,6 +29,7 @@ from lineage import (
     positive,
     pr_state,
     pull_reopening,
+    readiness_checks,
     timestamp,
     validation_start,
 )
@@ -478,24 +479,49 @@ class Collector:
         if ids and (merged or item["open"]):
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
-            check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
             events = []
             reopening = {}
             if item["open"]:
                 events = list(self.pages(f"/issues/{number}/events"))
                 reopening = pull_reopening(events, previous)
                 item.update(reopening)
+            check_state = server.sanitize_check_result(
+                {"data": {"check_runs": checks}},
+                self.github,
+                min(
+                    time.monotonic()
+                    + max(
+                        1,
+                        0.25
+                        + server.PROVENANCE_LOOKUP_SECONDS
+                        * server.provenance_lookup_count(checks),
+                    ),
+                    self.deadline - 3,
+                ),
+            )
             decisions = server.review_decisions(pr, reviews, events)
             reviewed = {**pr, **decisions, **reopening, "head_sha": head}
             stage, status, _ = pr_state(reviewed, check_state)
             item["at_gate"] = stage in ("approve", "delivery")
+            if (
+                not item["at_gate"]
+                and status == "Checks unknown"
+                and previous.get("at_gate")
+                and previous.get("head") == head
+            ):
+                known_state = {
+                    **check_state,
+                    "data": {"check_runs": readiness_checks(check_state)},
+                }
+                known_stage, _, _ = pr_state(reviewed, known_state)
+                item["at_gate"] = known_stage in ("approve", "delivery")
             if not item["at_gate"]:
                 # A changed head after review is a new validation interval. Only
                 # use a source event; polling time would understate the wait.
                 if previous.get("at_gate") and previous["head"] != head:
                     starts = [
                         timestamp(c.get("started_at"))
-                        for c in checks
+                        for c in readiness_checks(check_state)
                         if c.get("started_at")
                     ]
                     since = min(starts) if starts and all(starts) else None

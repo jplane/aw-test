@@ -2,22 +2,25 @@ name: Factory lineage
 
 on:
   workflow_run:
-    workflows: [Factory Coding Worker, Factory Learn, Issue Researcher, Factory Review Gate, Deploy Azure components]
+    workflows: [Factory Coding Worker, Factory Learn, Issue Researcher, Factory Review Gate, Factory Validation Gate, Backend CI, Frontend CI, Dashboard CI, Deploy Azure components]
     types: [completed]
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions: {}
-concurrency:
-  group: factory-lineage
-  cancel-in-progress: false
 
 jobs:
   reconcile:
     if: >-
       github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' &&
-      vars.FACTORY_LINEAGE_ENABLED == 'true'
+      vars.FACTORY_LINEAGE_ENABLED == 'true' &&
+      (github.event_name != 'workflow_run' ||
+       !contains(fromJSON('["Backend CI","Frontend CI","Dashboard CI"]'), github.event.workflow_run.name) ||
+       github.event.workflow_run.event == 'pull_request')
+    concurrency:
+      group: factory-lineage
+      cancel-in-progress: false
     environment: aw-test-dev-lineage
     runs-on: ubuntu-latest
     timeout-minutes: 12

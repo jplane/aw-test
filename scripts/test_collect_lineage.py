@@ -623,6 +623,201 @@ class CollectorTests(unittest.TestCase):
             artifact.assert_not_called()
             usage.assert_not_called()
 
+    def test_new_head_validation_age_ignores_retired_checks(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        head = "b" * 40
+        github.get.return_value = {
+            "data": {
+                "number": 72,
+                "user": {"id": 1},
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "head": {"ref": "factory/issue-71", "sha": head},
+                "draft": False,
+                "state": "open",
+                "created_at": collect.iso(collector.now - 300),
+            }
+        }
+        collector.save("pulls", 72, {"at_gate": True, "head": "a" * 40})
+        checks = [
+            {"name": "factory-review", "started_at": collect.iso(collector.now - 90)},
+            {
+                "name": "frontend",
+                "status": "in_progress",
+                "started_at": collect.iso(collector.now - 30),
+            },
+        ]
+        sanitize_checks = collect.server.sanitize_check_result
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", side_effect=[checks, [], []]) as pages,
+            patch.object(
+                collect.server,
+                "sanitize_check_result",
+                wraps=sanitize_checks,
+            ) as sanitize,
+        ):
+
+            def after_events(*args):
+                self.assertEqual(pages.call_args_list[-1].args[0], "/issues/72/events")
+                return sanitize_checks(*args)
+
+            sanitize.side_effect = after_events
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["validation_at"], collector.now - 30)
+        self.assertLessEqual(sanitize.call_args.args[2], collector.deadline - 3)
+
+    def test_unknown_provenance_preserves_confirmed_gate_for_new_head(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        head = "a" * 40
+        pr = {
+            "number": 72,
+            "user": {"id": 1},
+            "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+            "head": {"ref": "factory/issue-71", "sha": head},
+            "draft": False,
+            "state": "open",
+            "created_at": collect.iso(collector.now - 300),
+        }
+        checks = [
+            {"name": name, "status": "completed", "conclusion": "success"}
+            for name in ("frontend", "backend", "dashboard", "factory-policy")
+        ]
+        checks.extend(
+            [
+                {
+                    "name": "factory-validation",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "app": {"slug": "aw-test-review-app", "id": 6304265},
+                    "output": {"title": "Factory validation passed"},
+                },
+                {
+                    "name": "Publish review decision",
+                    "status": "in_progress",
+                    "app": {"id": 15368},
+                },
+            ]
+        )
+        collector.save("pulls", 72, {"at_gate": True, "head": head})
+        github.get.return_value = {"data": pr}
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", side_effect=[checks, [], []]),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertTrue(saved["at_gate"])
+        pr["head"]["sha"] = "b" * 40
+        new_checks = [
+            {
+                "name": "frontend",
+                "status": "in_progress",
+                "started_at": collect.iso(collector.now - 30),
+            }
+        ]
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", side_effect=[new_checks, [], []]),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["validation_at"], collector.now - 30)
+
+    def test_collector_budgets_for_all_distinct_check_workflows(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        head = "a" * 40
+        pr = {
+            "number": 72,
+            "user": {"id": 1},
+            "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+            "head": {"ref": "topic", "sha": head},
+            "draft": False,
+            "state": "open",
+            "created_at": collect.iso(collector.now - 300),
+        }
+        checks = [
+            {"name": name, "status": "completed", "conclusion": "success"}
+            for name in ("frontend", "backend", "dashboard", "factory-policy")
+        ]
+        checks.append(
+            {
+                "name": "factory-validation",
+                "status": "completed",
+                "conclusion": "success",
+                "app": {"slug": "aw-test-review-app", "id": 6304265},
+                "output": {"title": "Factory validation passed"},
+            }
+        )
+        for number in range(1, 6):
+            checks.append(
+                {
+                    "id": number,
+                    "name": (
+                        "copilot-pull-request-reviewer"
+                        if number == 5
+                        else "Publish review decision"
+                    ),
+                    "head_sha": head,
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "app": {"id": 15368},
+                    "details_url": (
+                        f"https://github.com/jplane/aw-test/actions/runs/{number}/job/{number}"
+                    ),
+                }
+            )
+        clock = [100.0]
+        collector.deadline = 110
+
+        def get(path, *, deadline=None):
+            if path == "/pulls/72":
+                return {"data": pr}
+            number = int(path.rsplit("/", 1)[-1])
+            if clock[0] + 0.29 > deadline:
+                clock[0] = deadline
+                return {"data": None, "error": "timeout"}
+            clock[0] += 0.29
+            return {
+                "data": {
+                    "id": number,
+                    "head_sha": head,
+                    "repository": {"full_name": collect.REPO},
+                    "path": (
+                        "dynamic/agents/copilot-pull-request-reviewer"
+                        if number == 5
+                        else ".github/workflows/factory-review-gate.yml"
+                    ),
+                }
+            }
+
+        github.get.side_effect = get
+        with (
+            patch.object(collect.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", side_effect=[checks, [], []]),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertTrue(saved["at_gate"])
+        self.assertGreater(clock[0], 101)
+
     def test_human_changes_request_returns_collected_pr_to_validation(self):
         table = Table()
         service = Mock()
@@ -645,11 +840,11 @@ class CollectorTests(unittest.TestCase):
         ]
         checks.append(
             {
-                "name": "factory-review",
+                "name": "factory-validation",
                 "status": "completed",
                 "conclusion": "success",
-                "app": {"slug": "aw-test-review-app"},
-                "output": {"title": "Factory review satisfied"},
+                "app": {"slug": "aw-test-review-app", "id": 6304265},
+                "output": {"title": "Factory validation passed"},
             }
         )
         review = {

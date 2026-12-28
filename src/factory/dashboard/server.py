@@ -40,12 +40,10 @@ OWNER = "jplane"
 REPO = "aw-test"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 WEB = f"https://github.com/{OWNER}/{REPO}"
-REVIEW_GATE_TITLES = {
-    "Factory review satisfied": "accepted",
-    "Awaiting current-head owner approval": "approval_required",
-    "PR head changed; rerun review": "head_changed",
-    "Factory review evaluation failed": "evaluation_error",
-}
+VALIDATION_APP_ID = 6304265
+PROVENANCE_LOOKUP_SECONDS = 0.3
+PROVENANCE_ENRICHMENT_SECONDS = 2
+PUBLICATION_HISTORY_SECONDS = 1
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -59,7 +57,7 @@ WORKER_JOB_PATHS = {
     ".github/workflows/backend-ci.yml",
     ".github/workflows/frontend-ci.yml",
     ".github/workflows/dashboard-ci.yml",
-    ".github/workflows/factory-review-gate.yml",
+    ".github/workflows/factory-validation-gate.yml",
     ".github/workflows/publish-images.yml",
     ".github/workflows/deploy-azure.yml",
 }
@@ -80,6 +78,8 @@ class GitHub:
         self.opener = build_opener(NoRedirect())
         self.cache = {}
         self._cache_lock = threading.Lock()
+        self._enrichment_cursor = {"next": 0}
+        self._workflow_identities = {}
         self.usage_cache = {}
         self.deadline = None
 
@@ -294,30 +294,202 @@ def factory_issue(pull):
     return int(branch[1]) if branch else None
 
 
-def sanitize_check_result(result):
+def provenance_run(check):
+    if not isinstance(check, dict) or check.get("name") not in (
+        "Publish review decision",
+        "copilot-pull-request-reviewer",
+        "evaluate",
+    ):
+        return None
+    app = check.get("app")
+    if not isinstance(app, dict) or app.get("id") != 15368:
+        return None
+    details_url = check.get("details_url")
+    if not isinstance(details_url, str) or not positive(check.get("id")):
+        return None
+    match = re.fullmatch(
+        r"https://github\.com/jplane/aw-test/actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)",
+        details_url,
+    )
+    if not match or int(match[2]) != check.get("id"):
+        return None
+    head = _validated_head_sha({"head": {"sha": check.get("head_sha")}})
+    if not head:
+        return None
+    return int(match[1]), head
+
+
+def provenance_lookup_count(checks):
+    return len({run for check in checks if (run := provenance_run(check))})
+
+
+def check_workflow(github, check, deadline=None):
+    key = provenance_run(check)
+    if not github or not key:
+        return None
+    identities = getattr(github, "_workflow_identities", None)
+    if isinstance(identities, dict):
+        with github._cache_lock:
+            cached = identities.get(key)
+        if cached is not None:
+            return cached
+    if deadline is not None and time.monotonic() >= deadline:
+        return None
+    lookup_deadline = time.monotonic() + PROVENANCE_LOOKUP_SECONDS
+    if deadline is not None:
+        lookup_deadline = min(deadline, lookup_deadline)
+    result = github.get(f"/actions/runs/{key[0]}", deadline=lookup_deadline)
+    run = result.get("data") or {}
+    repository = run.get("repository") if isinstance(run, dict) else None
+    if (
+        result.get("error")
+        or result.get("truncated")
+        or not isinstance(run, dict)
+        or run.get("id") != key[0]
+        or not isinstance(repository, dict)
+        or repository.get("full_name") != FULL_REPO
+        or run.get("head_sha") != key[1]
+    ):
+        return None
+    path = run.get("path")
+    if isinstance(path, str) and isinstance(identities, dict):
+        with github._cache_lock:
+            if key not in identities and len(identities) >= 512:
+                identities.pop(next(iter(identities)))
+            identities[key] = path
+    return path
+
+
+def sanitize_check_result(result, github=None, deadline=None):
     check_data = result.get("data")
     if check_data is None:
         return result
     sanitized_checks = []
+    gates = {}
+    workflows = {}
     for check in check_data.get("check_runs", []):
         if not isinstance(check, dict):
             continue
+        app = check.get("app")
+        output = check.get("output")
+        sha = _validated_head_sha({"head": {"sha": check.get("head_sha")}})
+        url = check.get("details_url")
+        started = timestamp(check.get("started_at"))
+        run_match = (
+            re.fullmatch(
+                r"https://github\.com/jplane/aw-test/actions/runs/([1-9][0-9]*)",
+                url,
+            )
+            if isinstance(url, str)
+            else None
+        )
+        if (
+            check.get("name") == "factory-validation"
+            and isinstance(app, dict)
+            and app.get("id") == VALIDATION_APP_ID
+            and app.get("slug") == "aw-test-review-app"
+            and isinstance(output, dict)
+            and output.get("title") == "Factory validation passed"
+            and check.get("status") == "completed"
+            and check.get("conclusion") == "success"
+            and sha
+            and started
+            and run_match
+        ):
+            gates[sha] = max(gates.get(sha, (0, 0)), (started, int(run_match[1])))
+    for check in check_data.get("check_runs", []):
+        if not isinstance(check, dict):
+            continue
+        app = check.get("app")
+        completed = timestamp(check.get("completed_at"))
+        started = timestamp(check.get("started_at"))
+        superseded_candidate = (
+            check.get("name") == "evaluate"
+            and check.get("status") == "completed"
+            and completed
+            and completed < gates.get(check.get("head_sha"), (0, 0))[0]
+        )
+        details_url = check.get("details_url")
+        job_match = (
+            re.fullmatch(
+                r"https://github\.com/jplane/aw-test/actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)",
+                details_url,
+            )
+            if isinstance(details_url, str)
+            else None
+        )
+        # Reruns reuse run IDs; equal timestamps cannot establish attempt ordering.
+        current_candidate = (
+            check.get("name") == "evaluate"
+            and (
+                check.get("status") == "in_progress"
+                or (
+                    check.get("status") == "completed"
+                    and check.get("conclusion") == "success"
+                )
+            )
+            and job_match
+            and positive(check.get("id"))
+            and int(job_match[2]) == check["id"]
+            and int(job_match[1]) == gates.get(check.get("head_sha"), (0, 0))[1]
+            and started
+            and started < gates.get(check.get("head_sha"), (0, 0))[0]
+        )
+        workflow = None
+        if check.get("name") != "evaluate" or superseded_candidate or current_candidate:
+            run = provenance_run(check)
+            if run:
+                if run not in workflows:
+                    workflows[run] = check_workflow(github, check, deadline)
+                workflow = workflows[run]
+        if check.get("name") == "factory-review" or (
+            check.get("name") == "Publish review decision"
+            and workflow == ".github/workflows/factory-review-gate.yml"
+        ):
+            continue
+        if (
+            superseded_candidate or current_candidate
+        ) and workflow == ".github/workflows/factory-validation-gate.yml":
+            continue
+        if check.get("name") == "factory-validation" and (
+            not isinstance(app, dict)
+            or app.get("id") != VALIDATION_APP_ID
+            or app.get("slug") != "aw-test-review-app"
+        ):
+            continue
         sanitized = {key: check.get(key) for key in ("name", "status", "conclusion")}
+        if (
+            workflow is None
+            and isinstance(app, dict)
+            and app.get("id") == 15368
+            and (
+                check.get("name")
+                in ("Publish review decision", "copilot-pull-request-reviewer")
+                or superseded_candidate
+                or current_candidate
+            )
+        ):
+            sanitized["provenance_unknown"] = True
+        if (
+            check.get("name") == "copilot-pull-request-reviewer"
+            and workflow == "dynamic/agents/copilot-pull-request-reviewer"
+        ):
+            sanitized["optional_review"] = True
         if positive(check.get("id")):
             sanitized["id"] = check["id"]
         for field in ("started_at", "completed_at"):
             if timestamp(check.get(field)):
                 sanitized[field] = check[field]
-        app = check.get("app")
         output = check.get("output")
         title = output.get("title") if isinstance(output, dict) else None
         if (
-            check.get("name") == "factory-review"
+            check.get("name") == "factory-validation"
             and isinstance(app, dict)
+            and app.get("id") == VALIDATION_APP_ID
             and app.get("slug") == "aw-test-review-app"
-            and title in REVIEW_GATE_TITLES
+            and title == "Factory validation passed"
         ):
-            sanitized["review_outcome"] = REVIEW_GATE_TITLES[title]
+            sanitized["validation_outcome"] = "accepted"
         sanitized_checks.append(sanitized)
     result["data"] = {"check_runs": sanitized_checks}
     return result
@@ -1189,13 +1361,9 @@ def review_timing(reviews, events):
 
 def review_decisions(pr, reviews, events=()):
     """Apply the same human review decisions to live and collected PRs."""
-    head = _validated_head_sha(pr)
     latest = {}
     decisions = []
     author = (pr.get("user") or {}).get("id")
-    worker = bool(
-        re.fullmatch(r"factory/issue-[1-9][0-9]*", pr["head"].get("ref") or "")
-    )
     for review in sorted(
         reviews,
         key=lambda r: (r.get("submitted_at") or "", r.get("id", 0)),
@@ -1209,17 +1377,12 @@ def review_decisions(pr, reviews, events=()):
         ):
             latest[user["id"]] = review
             decisions.append(review)
-    # A push does not clear a change request or restore a superseded approval.
-    approved = head is not None and any(
-        review["state"] == "APPROVED" and review.get("commit_id") == head
-        for review in latest.values()
-    )
     return {
         **review_timing(decisions, events),
         "changes_requested": any(
             r["state"] == "CHANGES_REQUESTED" for r in latest.values()
         ),
-        "review_required": worker and not approved,
+        "review_required": False,
     }
 
 
@@ -1241,8 +1404,10 @@ def review_status(github, pr, previous=None):
     )
     decisions = review_decisions(pr, reviews, events or [])
     decisions.update(pull_reopening(events, previous or {}))
-    decisions["review_unknown"] = data.get("data") is None or bool(
-        data.get("truncated")
+    decisions["review_unknown"] = (
+        data.get("data") is None
+        or bool(data.get("error"))
+        or bool(data.get("truncated"))
     )
     if requested:
         decisions["review_required"] = True
@@ -1252,20 +1417,49 @@ def review_status(github, pr, previous=None):
     return decisions
 
 
+def enrichment_order(github, checks, linked):
+    priority = [number for number in checks if number in linked]
+    other = [number for number in checks if number not in linked]
+    cursor = getattr(github, "_enrichment_cursor", None)
+    if priority and isinstance(cursor, dict):
+        with github._cache_lock:
+            offset = cursor["next"] % len(priority)
+            cursor["next"] = (offset + 1) % len(priority)
+        priority = priority[offset:] + priority[:offset]
+    return priority + other
+
+
 def snapshot(github, history=None):
     history = history or {}
+    enrichment_reader = github
+    snapshot_deadline = getattr(github, "deadline", None)
+    if type(snapshot_deadline) in (int, float):
+        github = copy.copy(github)
+        github.deadline = (
+            snapshot_deadline
+            - PROVENANCE_ENRICHMENT_SECONDS
+            - PUBLICATION_HISTORY_SECONDS
+        )
     paths = {
         "workflows": "/actions/workflows?per_page=100",
         "runs": "/actions/runs?per_page=100",
         "issues": "/issues?state=open&per_page=100",
         "pulls": "/pulls?state=open&per_page=100",
     }
-    results = {
-        name: pages(github, path)
-        if name in ("issues", "pulls")
-        else copy.deepcopy(github.get(path))
-        for name, path in paths.items()
-    }
+    results = {"workflows": copy.deepcopy(github.get(paths["workflows"]))}
+    workflows = results["workflows"].get("data")
+    publication_workflow = workflows is not None and any(
+        workflow.get("path") == ".github/workflows/publish-images.yml"
+        for workflow in workflows.get("workflows", [])
+    )
+    if type(snapshot_deadline) in (int, float) and not publication_workflow:
+        github.deadline = snapshot_deadline - PROVENANCE_ENRICHMENT_SECONDS
+    for name in ("runs", "issues", "pulls"):
+        results[name] = (
+            pages(github, paths[name])
+            if name in ("issues", "pulls")
+            else copy.deepcopy(github.get(paths[name]))
+        )
     if github.token:
         results["worker_switch"] = copy.deepcopy(
             github.get("/actions/variables/FACTORY_CODING_WORKER_ENABLED")
@@ -1277,7 +1471,6 @@ def snapshot(github, history=None):
             "error": "Requires authenticated repository variable access.",
         }
 
-    workflows = results["workflows"].get("data")
     pulls = results["pulls"].get("data")
     checks = {}
     if pulls is not None:
@@ -1292,9 +1485,6 @@ def snapshot(github, history=None):
                 checks[str(pull["number"])] = pages(
                     github, f"/commits/{sha}/check-runs?per_page=100", "check_runs"
                 )
-    for key, check_result in checks.items():
-        checks[key] = sanitize_check_result(check_result)
-    results["checks"] = checks
     if workflows is not None:
         results["workflows"]["data"] = {
             "workflows": [
@@ -1355,11 +1545,67 @@ def snapshot(github, history=None):
         else:
             results["admission_incomplete"] = True
     results["runs"] = sanitize_runs(results["runs"])
+    issues = results["issues"].get("data")
+    if issues is not None:
+        results["issues"]["data"] = [
+            {
+                "number": issue.get("number"),
+                "title": issue.get("title"),
+                "created_at": issue.get("created_at"),
+                "pull_request": bool(issue.get("pull_request")),
+                "labels": [
+                    {"name": label.get("name")}
+                    for label in issue.get("labels", [])
+                    if isinstance(label, dict)
+                ],
+            }
+            for issue in issues
+        ]
+    if pulls is not None:
+        sanitized_pulls = []
+        for pull in pulls:
+            title = pull.get("title")
+            link = history.get("pulls", {}).get(str(pull["number"]), {})
+            issue_numbers = (
+                set(link.get("issues", []))
+                if targets_main(pull)
+                and _validated_head_sha(pull)
+                and link.get("head") == _validated_head_sha(pull)
+                and link.get("open")
+                else set()
+            )
+            worker_issue = factory_issue(pull)
+            if worker_issue:
+                issue_numbers.add(worker_issue)
+            sanitized_pulls.append(
+                {
+                    "number": pull.get("number"),
+                    "title": title,
+                    "draft": pull.get("draft"),
+                    "head_sha": _validated_head_sha(pull),
+                    "issue_numbers": sorted(issue_numbers),
+                    "created_at": pull.get("created_at"),
+                    **(review_status(github, pull, link) if issue_numbers else {}),
+                }
+            )
+        results["pulls"]["data"] = sanitized_pulls
+    github = enrichment_reader
+    enrichment_deadline = time.monotonic() + PROVENANCE_ENRICHMENT_SECONDS
+    if type(snapshot_deadline) in (int, float) and publication_workflow:
+        enrichment_deadline = min(
+            enrichment_deadline, snapshot_deadline - PUBLICATION_HISTORY_SECONDS
+        )
+    linked = {
+        str(pull["number"])
+        for pull in (results["pulls"].get("data") or [])
+        if pull.get("issue_numbers")
+    }
+    for key in enrichment_order(github, checks, linked):
+        check_result = checks[key]
+        checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
+    results["checks"] = checks
     results["release"] = {"data": None, "error": "No successful publication observed."}
-    if workflows is not None and any(
-        workflow.get("path") == ".github/workflows/publish-images.yml"
-        for workflow in workflows.get("workflows", [])
-    ):
+    if publication_workflow:
         successes = sanitize_runs(
             copy.deepcopy(
                 github.get(
@@ -1405,50 +1651,6 @@ def snapshot(github, history=None):
                     "data": None,
                     "error": "Successful publication has an invalid commit SHA.",
                 }
-    issues = results["issues"].get("data")
-    if issues is not None:
-        results["issues"]["data"] = [
-            {
-                "number": issue.get("number"),
-                "title": issue.get("title"),
-                "created_at": issue.get("created_at"),
-                "pull_request": bool(issue.get("pull_request")),
-                "labels": [
-                    {"name": label.get("name")}
-                    for label in issue.get("labels", [])
-                    if isinstance(label, dict)
-                ],
-            }
-            for issue in issues
-        ]
-    if pulls is not None:
-        sanitized_pulls = []
-        for pull in pulls:
-            title = pull.get("title")
-            link = history.get("pulls", {}).get(str(pull["number"]), {})
-            issue_numbers = (
-                set(link.get("issues", []))
-                if targets_main(pull)
-                and _validated_head_sha(pull)
-                and link.get("head") == _validated_head_sha(pull)
-                and link.get("open")
-                else set()
-            )
-            worker_issue = factory_issue(pull)
-            if worker_issue:
-                issue_numbers.add(worker_issue)
-            sanitized_pulls.append(
-                {
-                    "number": pull.get("number"),
-                    "title": title,
-                    "draft": pull.get("draft"),
-                    "head_sha": _validated_head_sha(pull),
-                    "issue_numbers": sorted(issue_numbers),
-                    "created_at": pull.get("created_at"),
-                    **(review_status(github, pull, link) if issue_numbers else {}),
-                }
-            )
-        results["pulls"]["data"] = sanitized_pulls
     switch = results["worker_switch"].get("data")
     if switch is not None:
         value = switch.get("value")

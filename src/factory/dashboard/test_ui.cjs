@@ -60,6 +60,30 @@ test("Focus keeps review and CI blockers visible together when checks are partia
   assert.match(text(ui), /PR 445.*Changes requested.*backend.*failure.*Partial/);
 });
 
+test("Focus labels a failed Copilot review as optional", async () => {
+  const data = fixture();
+  data.checks["445"].data.check_runs.push({
+    name: "copilot-pull-request-reviewer",
+    status: "completed",
+    conclusion: "failure",
+    optional_review: true,
+  });
+  const ui = await setup(data, { hash: "#view=focus&issue=433" });
+  assert.match(text(ui), /copilot-pull-request-reviewer.*Optional review · failure/);
+});
+
+test("Focus identifies checks with unknown provenance", async () => {
+  const data = fixture();
+  data.checks["445"].data.check_runs.push({
+    name: "Publish review decision",
+    status: "completed",
+    conclusion: "failure",
+    provenance_unknown: true,
+  });
+  const ui = await setup(data, { hash: "#view=focus&issue=433" });
+  assert.match(text(ui), /Publish review decision.*Unverified check · failure/);
+});
+
 test("age excludes untracked work from time buckets but keeps it accessible", async () => {
   const data = fixture();
   data.flow.items[0].since = null;

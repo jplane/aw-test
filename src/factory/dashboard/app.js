@@ -29,7 +29,7 @@ const stages = ["backlog", "triage", "build", "validate", "approve"];
 const views = { flow: "board", focus: "queue", age: "age" };
 const $ = (id) => document.getElementById(id);
 const valid = (n) => Number.isSafeInteger(n) && n > 0;
-const title = (s) => s[0].toUpperCase() + s.slice(1);
+const title = (s) => (s === "approve" ? "Review (optional)" : s[0].toUpperCase() + s.slice(1));
 const fmt = (n) => (Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—");
 const compact = (n) =>
   Number.isFinite(n) ? n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 }) : "—";
@@ -729,16 +729,15 @@ function jobs(items, base) {
   return div(
     "jobs",
     items.map((job) => {
-      const status =
-        job.review_outcome === "approval_required" ? "Owner review" : job.conclusion || job.status || "Unknown";
+      const status = job.conclusion || job.status || "Unknown";
       const style =
-        status === "success"
+        job.optional_review || job.provenance_unknown
+          ? "review"
+          : status === "success"
           ? "good"
           : ["failure", "startup_failure", "timed_out"].includes(status)
             ? "bad"
-            : status === "Owner review"
-              ? "ask"
-              : "review";
+            : "review";
       const end = job.status === "in_progress" ? clock() * 1000 : Date.parse(job.completed_at);
       const duration = elapsed((end - Date.parse(job.started_at)) / 1000);
       const item = div(
@@ -749,7 +748,7 @@ function jobs(items, base) {
           icon(style),
           valid(job.id) ? gh(job.name || "Check", base + job.id) : job.name || "Check",
         ),
-        small(`${status} · ${duration}`),
+        small(`${job.optional_review ? "Optional review · " : job.provenance_unknown ? "Unverified check · " : ""}${status} · ${duration}`),
       );
       item.title = [job.name, job.started_at, job.completed_at].filter(Boolean).join(" · ");
       return item;
