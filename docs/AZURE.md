@@ -7,7 +7,7 @@ variable are enabled; live finding publication remains a separate verification.
 **POC cutover status:** the application, private database, dashboard and
 internal Collector are deployed in `centralus`. Application sign-in, CRUD,
 persistence, database privilege separation, frontend readiness and hosted
-Observe have passed. The former review relay is being retired after the
+Observe have passed. The former review relay was retired after the
 independent validation check replaced the required review gate.
 See the acceptance evidence and explicitly deferred hardening below.
 Automatic component deployment and periodic validation were enabled after
@@ -436,11 +436,13 @@ correlated native logs/spans and the matching instance's request histogram.
 It does not create Jobs, mutate projects, dispatch reviews or replace interactive
 Entra acceptance.
 
-The relay webhook and its Azure resources must be removed only after this
-retirement is merged and deployed; incremental Bicep does not delete them.
-Confirm the webhook identity, target and consumers before removal. Preserve
-shared storage, app/dashboard resources, and the independent validation App,
-its key and the `factory-review` environment it still uses.
+The relay webhook, dedicated Azure resources, table-scoped grants and relay-only
+tables have been removed after the retirement was merged and deployed.
+Incremental Bicep does not delete removed resources. The two relay Key Vault
+secrets are soft-deleted; deletion of the stored dispatch token does not revoke
+the GitHub credential at its issuer. Preserve shared storage, app/dashboard
+resources, and the independent validation App, its key and the
+`factory-review` environment it still uses.
 
 After acceptance and a separate explicit operator decision, automatic component
 deployment and six-hour live checks were enabled. For a new installation, enable
