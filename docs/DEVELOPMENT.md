@@ -502,6 +502,18 @@ the result before retrying because an uncertain response may have created a
 request. This manual probe neither exposes review text to an agent nor enables
 automation.
 
+After the review finishes, inspect its recorded commit independently, replacing
+`PR_NUMBER` below with the probe PR number:
+
+```bash
+gh api --paginate repos/jplane/aw-test/pulls/PR_NUMBER/reviews \
+  --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | {state, commit_id, submitted_at, html_url}'
+```
+
+Compare `commit_id` with the expected SHA and inspect the submitted review;
+request acceptance, a mismatched review, or a failed review is not coverage.
+This manual check is not an automated merge authorization.
+
 The repository's Copilot approval setting may allow bot approvals to satisfy
 merge requirements. Do not enable it for this design until its exact behavior
 is verified and the existing human-review policy remains protected.

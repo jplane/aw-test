@@ -40,7 +40,9 @@ without merging and its unchanged branch was conditionally deleted. A separate
 manual probe path now accepts a repository-scoped maintainer fine-grained token
 in a dedicated main-restricted environment, not shared with agent jobs. Only
 the designated maintainer can dispatch or rerun it. The request's head checks
-are best-effort, and its live scope, eligibility and rotation remain
+are best-effort; a separate manual review-commit check is documented.
+Requester jobs have separate concurrency groups so an App dispatch cannot
+replace a pending maintainer probe. Live scope, eligibility and rotation remain
 unverified. The repository UI indicates that enabling Copilot approval may
 also make it count toward merge requirements, so that behavior needs
 verification before enabling it. None of this resolves the integrity gateway

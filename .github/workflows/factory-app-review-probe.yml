@@ -23,14 +23,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: factory-app-review-probe
-  cancel-in-progress: false
-
 jobs:
   probe:
     if: github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' && inputs.requester == 'app'
     runs-on: ubuntu-latest
+    concurrency:
+      group: factory-app-review-probe-app
+      cancel-in-progress: false
     environment: aw-test-dev-otel
     timeout-minutes: 10
     steps:
@@ -72,6 +71,9 @@ jobs:
       inputs.requester == 'maintainer' && github.actor_id == '3279259' &&
       github.actor == 'jplane' && github.triggering_actor == 'jplane'
     runs-on: ubuntu-latest
+    concurrency:
+      group: factory-app-review-probe-maintainer
+      cancel-in-progress: false
     environment: factory-copilot-review-requester
     timeout-minutes: 10
     steps:

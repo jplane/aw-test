@@ -83,11 +83,17 @@ test("isolates the requester secret and checks dispatcher and rerunner before th
   const workflow = fs.readFileSync(path.join(__dirname, "../workflows/factory-app-review-probe.yml"), "utf8");
   const job = workflow.split("\n  maintainer-probe:\n")[1];
   assert.ok(job);
+  const condition = job.match(/^    if: >-\n((?:      .+\n)+)/m);
+  assert.ok(condition);
+  assert.equal(condition[1].trim().replace(/\s+/g, " "),
+    "github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' && " +
+    "inputs.requester == 'maintainer' && github.actor_id == '3279259' && " +
+    "github.actor == 'jplane' && github.triggering_actor == 'jplane'");
   assert.match(job, /environment: factory-copilot-review-requester/);
-  assert.match(job, /github\.actor_id == '3279259'/);
-  assert.match(job, /github\.actor == 'jplane'/);
-  assert.match(job, /github\.triggering_actor == 'jplane'/);
   assert.doesNotMatch(workflow.split("\n  maintainer-probe:\n")[0], /FACTORY_COPILOT_REVIEW_TOKEN/);
+  assert.doesNotMatch(workflow, /^concurrency:/m);
+  assert.match(workflow.split("\n  maintainer-probe:\n")[0], /group: factory-app-review-probe-app/);
+  assert.match(job, /group: factory-app-review-probe-maintainer/);
 });
 
 test("rejects other PRs and malformed targets before requesting review", async () => {
