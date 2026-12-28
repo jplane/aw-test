@@ -461,6 +461,16 @@ arbitrary workflows. Otherwise GitHub can block an event before any job starts.
 Keep main-only environments and producer validation unchanged. See the
 [GitHub event policy guidance](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
 
+The manual `factory-app-preflight.yml` workflow verifies the separately
+installed factory automation App without modifying repository content. Its
+main-restricted `aw-test-dev-otel` environment needs the
+`FACTORY_AUTOMATION_APP_CLIENT_ID` variable and
+`FACTORY_AUTOMATION_APP_PRIVATE_KEY` secret. After this workflow is merged,
+run `gh workflow run factory-app-preflight.yml --ref main` and inspect the
+result. It requests a token scoped to this repository and verifies the App,
+bot and configured permissions; it does not verify signed commits, branch
+protection, events or merging. It does not enable unattended automation.
+
 ## Issue research
 
 After the Issue Researcher workflow is merged into `main`, an admin, maintainer,
