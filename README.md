@@ -59,6 +59,7 @@ turn observed patterns into human-triaged findings, subject to its gates.
 Automation settings and missing data must not be mistaken for successful runs.
 
 [Factory roadmap](docs/factory/ROADMAP.md) ·
+[Worker scope](docs/factory/worker-scope.md) ·
 [Dashboard and preview](src/factory/dashboard/README.md) ·
 [Azure deployment and operations](docs/AZURE.md) ·
 [Evolution diary](docs/agentic-evolution-diary.md)
