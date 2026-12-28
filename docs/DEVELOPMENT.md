@@ -257,75 +257,26 @@ The experimental unattended-delivery report and controller are retired.
 Publication and deployment still have their independent release and lineage
 checks; a PR's merged state alone is not proof of deployment.
 
-The installed factory automation App's probe uses the main-restricted
-`aw-test-dev-otel` environment, with `FACTORY_AUTOMATION_APP_CLIENT_ID` and
-the `FACTORY_AUTOMATION_APP_PRIVATE_KEY` environment secret. Run
-`gh workflow run factory-app-preflight.yml --ref main` and inspect the run.
-This main-only preflight requests a repository-scoped App token, verifies the
-pinned App and bot identities and configured permissions, and makes no
-repository writes. It does not prove signed publication, event delivery,
-branch protections, or merge behavior; those remain separate live gates.
+The experimental automation App workflow and its manual preflight, publication
+and review probes are retired. The current worker's publication identity and
+automatic Copilot review were verified on [PR #171](https://github.com/jplane/aw-test/pull/171).
+See the [worker scope guide](factory/worker-scope.md#publication-identity)
+for the active credentials and operational boundaries.
 
-The manual `factory-app-publication-probe.yml` workflow can create one
-temporary, App-authored draft PR per run attempt from `main`. It verifies the
-App and a signed, expected-head commit before opening the PR. Do not merge the
-probe PR. Inspect its CI and review events, then close it and delete its
-`factory/app-probe-<run>-<attempt>` branch only with a conditional ref deletion
-against the verified probe head. Failed runs can leave a branch or PR for
-inspection; they never delete one automatically. The probe does not test the
-worker's protected branch rules or merging and does not enable unattended
-automation.
+The owner should confirm that `aw-test-factory-automation` (App ID 6427084)
+has no other consumers, then uninstall or delete it and revoke its private keys.
+The owners of the former review-requester and relay-dispatch GitHub tokens
+must revoke them at their issuers; removing stored copies does not revoke them.
+Do not remove the independent validation App, its key, the `factory-review`
+environment, or the worker publication token.
 
-The manual `factory-app-review-probe.yml` workflow requests a Copilot review
-for an open App-authored draft probe PR, using its PR number and exact head
-SHA. Its `app` requester was ineligible in the live test. The separate
-`maintainer` requester needs a finite-lived fine-grained token owned by `jplane`,
-restricted to this repository with Pull requests: write. Store it as
-`FACTORY_COPILOT_REVIEW_TOKEN` in the dedicated
-`factory-copilot-review-requester` environment, explicitly restricted to
-`main`; do not share that environment with agent jobs. The job runs only when
-both its dispatcher and rerunner are the designated maintainer. A repository
-administrator must verify token scope when creating or rotating it; the probe
-checks its format and owner, not its complete grants. The token can act as that
-maintainer within its grants and must never be exposed to an agent. Rotate it
-before expiry and pause the requester if its owner loses eligibility.
-
-Head checks before and after the API request are best-effort: the request itself
-does not pin a commit. A pending request is not proof of completed review; a
-completed review must independently match the expected `commit_id`. Inspect
-the result before retrying because an uncertain response may have created a
-request. This manual probe neither exposes review text to an agent nor enables
-automation.
-
-After the review finishes, inspect its recorded commit independently, replacing
-`PR_NUMBER` below with the probe PR number:
-
-```bash
-gh api --paginate repos/jplane/aw-test/pulls/PR_NUMBER/reviews \
-  --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | {state, commit_id, submitted_at, html_url}'
-```
-
-For a maintainer-token live test, use a fresh probe PR with no prior Copilot
-request or review, require the workflow to report `requested`, not
-`already_pending`, and record the successful request step's completion time
-from the Actions run. Compare `commit_id` with the expected SHA, require
-`submitted_at` to be strictly later than that completion time, and inspect the
-submitted review. A review at or before that cutoff is inconclusive, even if it
-was actually requested by this run. Request acceptance, a mismatched or failed
-review, and a preexisting request are not evidence of coverage from this test.
-Requested-reviewer and review lists can omit a pending request, so missing
-entries alone do not prove there was no earlier request. A matching timestamp
-and commit cannot establish atomic request-to-review attribution; conflicting
-or uncertain evidence is inconclusive. This manual check is not an automated
-merge authorization.
-
-The repository's Copilot approval setting may allow bot approvals to satisfy
-merge requirements. Do not enable it for this design until its exact behavior
-is verified and the existing human-review policy remains protected.
-
-Automatic review of an actual factory-created PR has not yet been verified.
-Retain the probe identities and credentials until a separate post-merge test
-establishes which publication and review-request mechanism is needed.
+The shared factory-data account still has a historical `deployments` table
+outside the current Bicep declarations. Its contents and ownership are
+unverified; preserve it until an operator has inspected its data and consumers
+and decided whether it can be removed. Historical GitHub deployments and
+four-image release artifacts are retained as evidence. Package inventory was
+not available to the cleanup credential; an owner can inspect it in GitHub
+package settings without deleting artifacts needed for historical releases.
 
 The three image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,
@@ -485,7 +436,6 @@ uv run --project src/factory --locked python -m unittest discover -s scripts -p 
 node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_validation.cjs
-node --test .github/aw/test_standard_*.cjs
 node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
 ```
 

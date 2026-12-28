@@ -376,20 +376,20 @@ Recorded live evidence includes:
 - [Post-cutover read-only live smoke](https://github.com/jplane/aw-test/actions/runs/51574789204)
   verifying immutable serving receipts, ingress, fresh relay status and actual
   application span/log correlation and native request metrics.
-- Existing hook `727386993` changed to the Azure relay without changing its
+- The former hook `727386993` changed to the Azure relay without changing its
   event, signing secret, JSON or TLS policy. GitHub's signed ping returned 200;
   a genuine owner COMMENT review from PR #99 was redelivered and durably queued
   with 202. The [protected main gate](https://github.com/jplane/aw-test/actions/runs/51574658516)
   succeeded, rereading the now-merged PR and correctly publishing no review
-  check. This proves transport/refresh, not approval of an open PR.
+  check. This proved transport/refresh, not approval of an open PR. The hook,
+  relay and review gate have since been removed.
 
 The historical relay drills are no longer applicable. Cloud telemetry outage
 injection and different-version application rollback remain deferred.
 Deterministic failure coverage and the disposable real Azure Table contract
 have passed; they are not substitutes for claiming those deferred live drills
 ran. Different-version rollback can accompany suitable subsequent releases.
-Approval-specific live evidence waits for the next legitimate current-head
-owner approval; do not manufacture one.
+The former approval gate and its approval-specific drills are retired.
 
 These deferred hardening items do not block POC acceptance. Legacy retirement
 and automation activation were separate operator decisions.
