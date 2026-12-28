@@ -812,6 +812,28 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(
             pr_state({"draft": False}, checks), ("validate", "Checks unknown", None)
         )
+        review.update(status="completed", conclusion="success")
+        self.assertEqual(pr_state({"draft": False}, checks)[0], "delivery")
+
+    def test_attention_remains_partial_with_known_and_unknown_failures(self):
+        snap = fixture()
+        checks = evidence()
+        checks["data"]["check_runs"].extend(
+            [
+                {"name": "other", "status": "completed", "conclusion": "failure"},
+                {
+                    "name": "evaluate",
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "provenance_unknown": True,
+                },
+            ]
+        )
+        snap["checks"]["9"] = checks
+        snap["pulls"]["data"] = [{"number": 9, "issue_numbers": [7], "draft": False}]
+        result = project(snap)
+        self.assertTrue(result["attention_partial"])
+        self.assertEqual(result["attention"][0]["action"], "CI failed")
 
     def test_issue_needs_every_pr_and_component_with_a_known_first_ready(self):
         snap = fixture()

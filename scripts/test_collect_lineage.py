@@ -672,6 +672,69 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(saved["validation_at"], collector.now - 30)
         self.assertLessEqual(sanitize.call_args.args[2], collector.deadline - 3)
 
+    def test_unknown_provenance_preserves_confirmed_gate_for_new_head(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        head = "a" * 40
+        pr = {
+            "number": 72,
+            "user": {"id": 1},
+            "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+            "head": {"ref": "factory/issue-71", "sha": head},
+            "draft": False,
+            "state": "open",
+            "created_at": collect.iso(collector.now - 300),
+        }
+        checks = [
+            {"name": name, "status": "completed", "conclusion": "success"}
+            for name in ("frontend", "backend", "dashboard", "factory-policy")
+        ]
+        checks.extend(
+            [
+                {
+                    "name": "factory-validation",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "app": {"slug": "aw-test-review-app", "id": 6304265},
+                    "output": {"title": "Factory validation passed"},
+                },
+                {
+                    "name": "Publish review decision",
+                    "status": "in_progress",
+                    "app": {"id": 15368},
+                },
+            ]
+        )
+        collector.save("pulls", 72, {"at_gate": True, "head": head})
+        github.get.return_value = {"data": pr}
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", side_effect=[checks, [], []]),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertTrue(saved["at_gate"])
+        pr["head"]["sha"] = "b" * 40
+        new_checks = [
+            {
+                "name": "frontend",
+                "status": "in_progress",
+                "started_at": collect.iso(collector.now - 30),
+            }
+        ]
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue"),
+            patch.object(collector, "pages", side_effect=[new_checks, [], []]),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["validation_at"], collector.now - 30)
+
     def test_human_changes_request_returns_collected_pr_to_validation(self):
         table = Table()
         service = Mock()

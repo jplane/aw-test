@@ -108,6 +108,7 @@ def pr_state(pr, result):
         or not checks
         or any(
             c.get("provenance_unknown")
+            and (c.get("status") != "completed" or c.get("conclusion") != "success")
             for c in ((result.get("data") or {}).get("check_runs") or [])
         )
     ):
@@ -337,6 +338,10 @@ def project(snapshot, history=None):
             or result.get("error")
             or result.get("truncated")
             or not (result.get("data") or {}).get("check_runs")
+            or any(
+                c.get("provenance_unknown")
+                for c in ((result.get("data") or {}).get("check_runs") or [])
+            )
         ):
             attention_partial = True
         for number in pr["issue_numbers"]:

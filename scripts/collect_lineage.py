@@ -494,6 +494,18 @@ class Collector:
             reviewed = {**pr, **decisions, **reopening, "head_sha": head}
             stage, status, _ = pr_state(reviewed, check_state)
             item["at_gate"] = stage in ("approve", "delivery")
+            if (
+                not item["at_gate"]
+                and status == "Checks unknown"
+                and previous.get("at_gate")
+                and previous.get("head") == head
+            ):
+                known_state = {
+                    **check_state,
+                    "data": {"check_runs": readiness_checks(check_state)},
+                }
+                known_stage, _, _ = pr_state(reviewed, known_state)
+                item["at_gate"] = known_stage in ("approve", "delivery")
             if not item["at_gate"]:
                 # A changed head after review is a new validation interval. Only
                 # use a source event; polling time would understate the wait.
