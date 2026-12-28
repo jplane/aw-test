@@ -180,6 +180,8 @@ def validation_start(pr, result, previous, status):
     if stage == "validate":
         return since
     for check in result["data"]["check_runs"]:
+        if check.get("name") == "factory-review":
+            continue
         completed = timestamp(check.get("completed_at"))
         if completed is None or completed >= requested:
             return since
@@ -402,11 +404,11 @@ def project(snapshot, history=None):
             stage, status, job = pr_states[pr["number"]]
             if pr.get("review_unknown"):
                 attention_partial = True
-            if stage == "delivery":
+            if stage in ("delivery", "approve"):
                 waiting = pending.setdefault(number, [])
                 if pr["number"] not in waiting:
                     waiting.append(pr["number"])
-            elif status == "Checks unknown":
+            if status == "Checks unknown":
                 attention_partial = True
             elif stage == "approve" or status in ("CI failed", "Changes requested"):
                 alert = {

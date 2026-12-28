@@ -285,7 +285,32 @@ def factory_issue(pull):
     return int(branch[1]) if branch else None
 
 
-def sanitize_check_result(result):
+def retired_review_job(github, check):
+    if not github or check.get("name") != "Publish review decision":
+        return False
+    app = check.get("app")
+    if not isinstance(app, dict) or app.get("id") != 15368:
+        return False
+    match = re.fullmatch(
+        r"https://github\.com/jplane/aw-test/actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)",
+        check.get("details_url") or "",
+    )
+    if not match or int(match[2]) != check.get("id"):
+        return False
+    result = github.get(f"/actions/runs/{match[1]}")
+    run = result.get("data") or {}
+    return (
+        not result.get("error")
+        and not result.get("truncated")
+        and run.get("id") == int(match[1])
+        and run.get("path") == ".github/workflows/factory-review-gate.yml"
+        and (run.get("repository") or {}).get("full_name") == FULL_REPO
+        and run.get("head_sha") == check.get("head_sha")
+        and bool(_validated_head_sha({"head": {"sha": check.get("head_sha")}}))
+    )
+
+
+def sanitize_check_result(result, github=None):
     check_data = result.get("data")
     if check_data is None:
         return result
@@ -293,13 +318,21 @@ def sanitize_check_result(result):
     for check in check_data.get("check_runs", []):
         if not isinstance(check, dict):
             continue
+        app = check.get("app")
+        if check.get("name") == "factory-review" or retired_review_job(github, check):
+            continue
+        if check.get("name") == "factory-validation" and (
+            not isinstance(app, dict)
+            or app.get("id") != VALIDATION_APP_ID
+            or app.get("slug") != "aw-test-review-app"
+        ):
+            continue
         sanitized = {key: check.get(key) for key in ("name", "status", "conclusion")}
         if positive(check.get("id")):
             sanitized["id"] = check["id"]
         for field in ("started_at", "completed_at"):
             if timestamp(check.get(field)):
                 sanitized[field] = check[field]
-        app = check.get("app")
         output = check.get("output")
         title = output.get("title") if isinstance(output, dict) else None
         if (
@@ -1276,7 +1309,7 @@ def snapshot(github, history=None):
                     github, f"/commits/{sha}/check-runs?per_page=100", "check_runs"
                 )
     for key, check_result in checks.items():
-        checks[key] = sanitize_check_result(check_result)
+        checks[key] = sanitize_check_result(check_result, github)
     results["checks"] = checks
     if workflows is not None:
         results["workflows"]["data"] = {

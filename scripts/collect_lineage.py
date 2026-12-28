@@ -478,7 +478,9 @@ class Collector:
         if ids and (merged or item["open"]):
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
-            check_state = server.sanitize_check_result({"data": {"check_runs": checks}})
+            check_state = server.sanitize_check_result(
+                {"data": {"check_runs": checks}}, self.github
+            )
             events = []
             reopening = {}
             if item["open"]:

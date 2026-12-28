@@ -999,7 +999,8 @@ class FlowTests(unittest.TestCase):
                 with self.subTest(stage=stage, first=order[0]["number"]):
                     snap["pulls"]["data"] = order
                     result = project(snap, history)
-                    self.assertEqual(result["pending"], [{"issue": 7, "prs": [8, 9]}])
+                    expected = {8, 9, 10} if not draft else {8, 9}
+                    self.assertEqual(set(result["pending"][0]["prs"]), expected)
                     self.assertEqual(
                         [(i["stage"], i["pr"]) for i in result["items"]], [(stage, 10)]
                     )
