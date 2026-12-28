@@ -164,8 +164,8 @@ class CheckRunSanitizationTests(unittest.TestCase):
         with patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]):
             result = dashboard.snapshot(github, history)
         self.assertEqual(github.deadline, 115.0)
-        self.assertIn(("/issues/9/events?per_page=100", 113.0), observed)
-        self.assertIn(("/actions/runs/99", 113.3), observed)
+        self.assertIn(("/issues/9/events?per_page=100", 112.0), observed)
+        self.assertIn(("/actions/runs/99", 112.3), observed)
         paths = [path for path, _ in observed]
         self.assertLess(
             paths.index("/actions/runs/99"),
@@ -176,6 +176,87 @@ class CheckRunSanitizationTests(unittest.TestCase):
         self.assertTrue(
             result["checks"]["9"]["data"]["check_runs"][0]["optional_review"]
         )
+        github.responses["/actions/workflows?per_page=100"] = {"workflows": []}
+        clock[0] = 100.0
+        observed.clear()
+        with patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]):
+            dashboard.snapshot(github, history)
+        self.assertIn(("/issues/9/events?per_page=100", 113.0), observed)
+        self.assertIn(("/actions/runs/99", 113.3), observed)
+
+    def test_slow_enrichment_leaves_time_for_publication_history(self):
+        clock = [100.0]
+        observed = []
+        checks = [
+            {
+                "id": number,
+                "name": "copilot-pull-request-reviewer",
+                "head_sha": SHA,
+                "status": "in_progress",
+                "app": {"id": 15368},
+                "details_url": (
+                    f"https://github.com/jplane/aw-test/actions/runs/{number}/job/{number}"
+                ),
+            }
+            for number in range(1, 8)
+        ]
+        publication_path = "/actions/workflows/publish-images.yml/runs?branch=main&status=success&per_page=100"
+
+        class DeadlineGitHub(FakeGitHub):
+            def __init__(self):
+                super().__init__(checks)
+                self.deadline = 115.0
+                self.responses["/actions/workflows?per_page=100"] = {
+                    "workflows": [{"path": ".github/workflows/publish-images.yml"}]
+                }
+                self.responses[publication_path] = {
+                    "workflow_runs": [
+                        {
+                            "head_sha": SHA,
+                            "head_branch": "main",
+                            "status": "completed",
+                            "conclusion": "success",
+                        }
+                    ]
+                }
+                self.responses["/pulls?state=open&per_page=100"][0]["base"] = {
+                    "ref": "main",
+                    "repo": {"full_name": "jplane/aw-test"},
+                }
+                self.responses["/pulls/9/reviews?per_page=100"] = []
+
+            def get(self, path, *, deadline=None):
+                effective = min(self.deadline, deadline or self.deadline)
+                observed.append((path, clock[0], effective))
+                if path == "/issues/9/events?per_page=100":
+                    clock[0] = effective
+                    return {"data": None, "error": "timeout"}
+                if clock[0] >= effective:
+                    return {"data": None, "error": "timeout"}
+                if path.startswith("/actions/runs/"):
+                    number = int(path.rsplit("/", 1)[-1])
+                    clock[0] = effective
+                    return {
+                        "data": {
+                            "id": number,
+                            "path": "dynamic/agents/copilot-pull-request-reviewer",
+                            "head_sha": SHA,
+                            "repository": {"full_name": "jplane/aw-test"},
+                        }
+                    }
+                return super().get(path, deadline=deadline)
+
+        github = DeadlineGitHub()
+        history = {"pulls": {"9": {"pr": 9, "head": SHA, "open": True, "issues": [7]}}}
+        release = {"images": {"app": "published"}}
+        with (
+            patch.object(dashboard.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(dashboard, "fetch_release", return_value=release) as fetch,
+        ):
+            result = dashboard.snapshot(github, history)
+        self.assertIn((publication_path, 114.0, 115.0), observed)
+        self.assertEqual(result["release"]["data"], release)
+        fetch.assert_called_once_with(SHA)
 
     def test_only_name_status_and_conclusion_are_retained(self):
         github = FakeGitHub(

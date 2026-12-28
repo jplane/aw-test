@@ -43,6 +43,7 @@ WEB = f"https://github.com/{OWNER}/{REPO}"
 VALIDATION_APP_ID = 6304265
 PROVENANCE_LOOKUP_SECONDS = 0.3
 PROVENANCE_ENRICHMENT_SECONDS = 2
+PUBLICATION_HISTORY_SECONDS = 1
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -1429,22 +1430,34 @@ def enrichment_order(github, checks, linked):
 def snapshot(github, history=None):
     history = history or {}
     enrichment_reader = github
-    deadline = getattr(github, "deadline", None)
-    if type(deadline) in (int, float):
+    snapshot_deadline = getattr(github, "deadline", None)
+    if type(snapshot_deadline) in (int, float):
         github = copy.copy(github)
-        github.deadline = deadline - PROVENANCE_ENRICHMENT_SECONDS
+        github.deadline = (
+            snapshot_deadline
+            - PROVENANCE_ENRICHMENT_SECONDS
+            - PUBLICATION_HISTORY_SECONDS
+        )
     paths = {
         "workflows": "/actions/workflows?per_page=100",
         "runs": "/actions/runs?per_page=100",
         "issues": "/issues?state=open&per_page=100",
         "pulls": "/pulls?state=open&per_page=100",
     }
-    results = {
-        name: pages(github, path)
-        if name in ("issues", "pulls")
-        else copy.deepcopy(github.get(path))
-        for name, path in paths.items()
-    }
+    results = {"workflows": copy.deepcopy(github.get(paths["workflows"]))}
+    workflows = results["workflows"].get("data")
+    publication_workflow = workflows is not None and any(
+        workflow.get("path") == ".github/workflows/publish-images.yml"
+        for workflow in workflows.get("workflows", [])
+    )
+    if type(snapshot_deadline) in (int, float) and not publication_workflow:
+        github.deadline = snapshot_deadline - PROVENANCE_ENRICHMENT_SECONDS
+    for name in ("runs", "issues", "pulls"):
+        results[name] = (
+            pages(github, paths[name])
+            if name in ("issues", "pulls")
+            else copy.deepcopy(github.get(paths[name]))
+        )
     if github.token:
         results["worker_switch"] = copy.deepcopy(
             github.get("/actions/variables/FACTORY_CODING_WORKER_ENABLED")
@@ -1456,7 +1469,6 @@ def snapshot(github, history=None):
             "error": "Requires authenticated repository variable access.",
         }
 
-    workflows = results["workflows"].get("data")
     pulls = results["pulls"].get("data")
     checks = {}
     if pulls is not None:
@@ -1577,6 +1589,10 @@ def snapshot(github, history=None):
         results["pulls"]["data"] = sanitized_pulls
     github = enrichment_reader
     enrichment_deadline = time.monotonic() + PROVENANCE_ENRICHMENT_SECONDS
+    if type(snapshot_deadline) in (int, float) and publication_workflow:
+        enrichment_deadline = min(
+            enrichment_deadline, snapshot_deadline - PUBLICATION_HISTORY_SECONDS
+        )
     linked = {
         str(pull["number"])
         for pull in (results["pulls"].get("data") or [])
@@ -1587,10 +1603,7 @@ def snapshot(github, history=None):
         checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
     results["checks"] = checks
     results["release"] = {"data": None, "error": "No successful publication observed."}
-    if workflows is not None and any(
-        workflow.get("path") == ".github/workflows/publish-images.yml"
-        for workflow in workflows.get("workflows", [])
-    ):
+    if publication_workflow:
         successes = sanitize_runs(
             copy.deepcopy(
                 github.get(
