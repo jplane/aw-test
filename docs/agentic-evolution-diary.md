@@ -40,7 +40,8 @@ without merging and its unchanged branch was conditionally deleted. A separate
 manual probe path now accepts a repository-scoped maintainer fine-grained token
 in a dedicated main-restricted environment, not shared with agent jobs. Only
 the designated maintainer can dispatch or rerun it. The request's head checks
-are best-effort; a separate manual review-commit check is documented.
+are best-effort; a separate manual review-commit and timing check is documented,
+but cannot atomically attribute a review to a particular request.
 Requester jobs have separate concurrency groups so an App dispatch cannot
 replace a pending maintainer probe. Live scope, eligibility and rotation remain
 unverified. The repository UI indicates that enabling Copilot approval may
