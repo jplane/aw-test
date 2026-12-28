@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Publisher transition limitation
+
+[Copilot review of #169](https://github.com/jplane/aw-test/pull/169#discussion_r5076410536)
+identified that the still-required old review gate rejects the designated
+owner's approval when the publisher is also that owner. Consequently, worker
+PRs classified as elevated by that gate cannot pass until the old check is
+removed. Leave those PRs unmerged; the validation check and real publisher
+test must succeed before removing the old check. Automatic review of a
+worker-created PR and the hosted publisher credentials remain unverified.
+
 ## 2026-12-28: Simplify factory merge policy
 
 The maintainer chose optional approvals for all PRs and manual merges, with

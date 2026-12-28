@@ -6,11 +6,13 @@ by a maintainer. Required CI remains in effect.
 
 **Transition:** `main` currently requires the existing `factory-review` App
 check, which can still require designated-owner approval for some worker PRs.
-The validation-only replacement is not active until it has been merged,
-permitted by the Actions event policy, tested on a separate PR, and required
-by branch protection. Do not remove the existing check or relay before that
-transition. Automated Copilot review of an actual factory-created PR also
-remains to be verified.
+When the publisher is `jplane`, those PRs cannot satisfy that requirement:
+the gate rejects approval by the PR author. Leave them unmerged until the
+old required check is removed; do not bypass the gate to unblock them.
+The validation-only replacement is required alongside it and has passed
+separate probes, but the new publisher has not been tested end to end.
+Do not remove the existing check or relay before that test. Automated Copilot
+review of an actual factory-created PR also remains to be verified.
 
 ## Boundaries
 
@@ -93,13 +95,12 @@ Pause the worker and rotate or revoke the token if it is compromised.
 ## Transition and operation
 
 Keep backend, frontend, dashboard and factory-policy CI required, and keep
-auto-merge disabled. Preserve the active Copilot review ruleset. Before
-removing the required `factory-review` check, configure the workflow-specific
-Actions event policy for `.github/workflows/factory-validation-gate.yml`,
-verify the independent App check on a separate PR after merge, and add it as
-a required check bound to the App. Then remove the old required check. Do
-not retire the relay or review credentials until nothing active depends on
-them.
+auto-merge disabled. Preserve the active Copilot review ruleset. The
+workflow-specific Actions event policy and App-bound `factory-validation`
+required check are in place and have passed separate probes. Verify the
+publisher on a new worker-created PR before removing the old required
+`factory-review` check. Do not retire the relay or review credentials until
+nothing active depends on them.
 
 Factory-created PRs have not yet demonstrated automatic Copilot review under
 the current publication identity. App-authored publication triggered CI in a
