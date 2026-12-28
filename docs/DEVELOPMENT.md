@@ -482,11 +482,51 @@ test the worker's protected branch rules or merging and does not enable
 unattended automation.
 
 After review and merge, `factory-app-review-probe.yml` can request a Copilot
-review as the App for an open App-authored draft probe PR, using its PR number
-and exact head SHA. A pending request is not proof of a completed review or
-current-head coverage. Inspect the result and review evidence before retrying:
-an uncertain API response may already have created a request. This manual
-probe neither exposes review text to an agent nor enables automation.
+review for an open App-authored draft probe PR, using its PR number and exact
+head SHA. Its `app` requester was ineligible in the live test. The separate
+`maintainer` requester needs a finite-lived fine-grained token owned by `jplane`,
+restricted to this repository with Pull requests: write. Store it as
+`FACTORY_COPILOT_REVIEW_TOKEN` in the dedicated
+`factory-copilot-review-requester` environment, explicitly restricted to
+`main`; do not share that environment with agent jobs. The job runs only when
+both its dispatcher and rerunner are the designated maintainer. A repository
+administrator must verify token scope when creating or rotating it; the probe
+checks its format and owner, not its complete grants. The token can act as that
+maintainer within its grants and must never be exposed to an agent. Rotate it
+before expiry and pause the requester if its owner loses eligibility.
+
+Head checks before and after the API request are best-effort: the request itself
+does not pin a commit. A pending request is not proof of completed review; a
+completed review must independently match the expected `commit_id`. Inspect
+the result before retrying because an uncertain response may have created a
+request. This manual probe neither exposes review text to an agent nor enables
+automation.
+
+After the review finishes, inspect its recorded commit independently, replacing
+`PR_NUMBER` below with the probe PR number:
+
+```bash
+gh api --paginate repos/jplane/aw-test/pulls/PR_NUMBER/reviews \
+  --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | {state, commit_id, submitted_at, html_url}'
+```
+
+For a maintainer-token live test, use a fresh probe PR with no prior Copilot
+request or review, require the workflow to report `requested`, not
+`already_pending`, and record the successful request step's completion time
+from the Actions run. Compare `commit_id` with the expected SHA, require
+`submitted_at` to be strictly later than that completion time, and inspect the
+submitted review. A review at or before that cutoff is inconclusive, even if it
+was actually requested by this run. Request acceptance, a mismatched or failed
+review, and a preexisting request are not evidence of coverage from this test.
+Requested-reviewer and review lists can omit a pending request, so missing
+entries alone do not prove there was no earlier request. A matching timestamp
+and commit cannot establish atomic request-to-review attribution; conflicting
+or uncertain evidence is inconclusive. This manual check is not an automated
+merge authorization.
+
+The repository's Copilot approval setting may allow bot approvals to satisfy
+merge requirements. Do not enable it for this design until its exact behavior
+is verified and the existing human-review policy remains protected.
 
 ## Issue research
 
