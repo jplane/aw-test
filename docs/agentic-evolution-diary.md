@@ -7,6 +7,16 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Publisher transition limitation
+
+[Copilot review of #169](https://github.com/jplane/aw-test/pull/169#discussion_r5076410536)
+identified that the still-required old review gate rejects the designated
+owner's approval when the publisher is also that owner. Consequently, worker
+PRs classified as elevated by that gate cannot pass until the old check is
+removed. Leave those PRs unmerged; the validation check and real publisher
+test must succeed before removing the old check. Automatic review of a
+worker-created PR and the hosted publisher credentials remain unverified.
+
 ## 2026-12-28: Simplify factory merge policy
 
 The maintainer chose optional approvals for all PRs and manual merges, with
@@ -29,6 +39,24 @@ received no observed automatic review during its observation window. Keep
 publication and review-request credentials until a representative end-to-end
 test determines what is needed. The GH-AW Gallery was reviewed; this is a
 bounded update to the existing coding worker rather than a new gallery workflow.
+
+## 2026-12-28: Prepare a maintainer publication identity
+
+The real [worker probe #167](https://github.com/jplane/aw-test/pull/167) was
+created with `GITHUB_TOKEN`. Its frontend, backend, and dashboard CI runs
+entered `action_required`, and no independent validation check was observed
+on its head. No automatic Copilot review was observed initially. The
+maintainer selected a dedicated fine-grained publication token rather than an
+App publisher plus a separate requester. The compiled worker confines token
+references to the issue recheck and Safe Outputs jobs; the existing path
+policy and manual merge remain unchanged.
+
+The token's repository-wide write grants and account lifecycle remain an
+operator responsibility. This change is not evidence that CI or Copilot review
+will work automatically: configure the main-restricted environment first,
+then verify a separate worker PR after the reviewed workflow is merged. The
+dashboard's fixed-branch association is not provenance. Retain the old gate
+and relay until the replacement and publication behavior are verified.
 
 The following experimental entries are historical descriptions, not current
 operating instructions. Superseded local helpers have been removed.

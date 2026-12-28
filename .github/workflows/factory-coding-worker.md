@@ -82,6 +82,7 @@ safe-outputs:
     hide-older-comments: true
   create-pull-request:
     max: 1
+    github-token: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
     title-prefix: "[factory:code] "
     draft: true
     auto-close-issue: false
@@ -215,6 +216,7 @@ jobs:
     if: needs.admit_issue.outputs.issue_ready == 'true' && needs.admit_issue.outputs.run_attempt == github.run_attempt
   recheck_issue:
     runs-on: ubuntu-latest
+    environment: aw-test-dev-otel
     needs: [agent, detection]
     timeout-minutes: 5
     permissions:
@@ -225,6 +227,21 @@ jobs:
       run_attempt: ${{ steps.eligibility.outputs.run_attempt }}
     steps:
       - *check_issue
+      - name: Verify the publication identity
+        if: steps.eligibility.outputs.ready == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PUBLICATION_TOKEN: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
+        with:
+          github-token: ${{ secrets.FACTORY_WORKER_PUBLICATION_TOKEN }}
+          script: |
+            if (!process.env.PUBLICATION_TOKEN?.startsWith("github_pat_")) {
+              throw new Error("A fine-grained publication token is required.");
+            }
+            const { data: user } = await github.rest.users.getAuthenticated();
+            if (user.id !== 3279259 || user.login !== "jplane") {
+              throw new Error("Publication token does not belong to the designated maintainer.");
+            }
   safe_outputs:
     if: needs.recheck_issue.result == 'success' && needs.recheck_issue.outputs.issue_ready == 'true' && needs.recheck_issue.outputs.run_attempt == github.run_attempt
 ---

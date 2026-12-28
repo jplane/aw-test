@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import textwrap
 import unittest
@@ -167,6 +168,53 @@ class WorkerScopeTest(unittest.TestCase):
         safe_outputs = LOCK.split("\n  safe_outputs:\n", 1)[1]
         self.assertIn("needs.recheck_issue.outputs.issue_ready == 'true'", safe_outputs)
         self.assertIn("needs.recheck_issue.outputs.run_attempt == github.run_attempt", safe_outputs)
+
+    def test_publication_token_is_confined_to_trusted_jobs(self):
+        secret = "FACTORY_WORKER_PUBLICATION_TOKEN"
+        jobs = LOCK.split("\njobs:\n", 1)[1]
+        parts = re.split(r"(?m)^  ([a-zA-Z0-9_-]+):\n", jobs)
+        secret_jobs = {
+            name for name, body in zip(parts[1::2], parts[2::2]) if secret in body
+        }
+        recheck = jobs.split("\n  recheck_issue:\n", 1)[1].split(
+            "\n  safe_outputs:\n", 1
+        )[0]
+        safe = jobs.split("\n  safe_outputs:\n", 1)[1]
+        self.assertEqual(secret_jobs, {"recheck_issue", "safe_outputs"})
+        self.assertIn(secret, recheck)
+        self.assertIn(secret, safe)
+        self.assertIn("needs.recheck_issue.result == 'success'", safe)
+        self.assertIn("environment: aw-test-dev-otel", recheck)
+
+    def test_publication_identity_guard_fails_closed(self):
+        recheck = LOCK.split("\n  recheck_issue:\n", 1)[1].split(
+            "\n  safe_outputs:\n", 1
+        )[0]
+        guard = recheck.split("      - name: Verify the publication identity\n", 1)[1]
+        script = textwrap.dedent(guard.split("          script: |\n", 1)[1])
+        harness = """
+          const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+          process.env.PUBLICATION_TOKEN = process.argv[1];
+          const github = {rest: {users: {getAuthenticated: async () => ({
+            data: {id: Number(process.argv[2]), login: process.argv[3]}
+          })}}};
+          new AsyncFunction("github", process.argv[4])(github)
+            .then(() => process.exit(0)).catch(() => process.exit(1));
+        """
+        for token, user_id, login, expected in (
+            ("github_pat_test", "3279259", "jplane", 0),
+            ("", "3279259", "jplane", 1),
+            ("ghp_test", "3279259", "jplane", 1),
+            ("github_pat_test", "1", "jplane", 1),
+            ("github_pat_test", "3279259", "other", 1),
+        ):
+            with self.subTest(token=token, user_id=user_id, login=login):
+                result = subprocess.run(
+                    ["node", "-e", harness, token, user_id, login, script],
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, expected)
 
     def test_eligibility_requires_open_issue_and_current_ready_label(self):
         steps = LOCK.split("      - name: Check issue eligibility\n")[1:]
