@@ -66,7 +66,7 @@ class WorkerScopeTest(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 self.assertEqual(list(blocked_paths(LOCK, paths)), [])
 
-    def test_tier_one_and_two_files_are_publishable(self):
+    def test_supported_application_files_are_publishable(self):
         paths = [
             "src/app/frontend/src/components/Widget.tsx",
             "src/app/frontend/src/projects/global.css",

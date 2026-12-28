@@ -1,0 +1,144 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const test = require("node:test");
+const { checkValidation, publishValidation } = require("./factory_validation.cjs");
+
+const BASE = "a".repeat(40);
+const HEAD = "b".repeat(40);
+const MERGE_BASE = "c".repeat(40);
+const manifest = "src/app/frontend/package.json";
+
+test("validation runs when a pull request is retargeted to main", () => {
+  const workflow = readFileSync(join(__dirname, "../workflows/factory-validation-gate.yml"), "utf8");
+  assert.match(workflow, /pull_request_target:\s*\n\s+branches:\s*\[main\]\s*\n\s+types:\s*\[[^\]]*\bedited\b/);
+});
+
+function fixture(files, options = {}) {
+  const pr = {
+    state: "open", changed_files: files.length,
+    head: { ref: options.branch || "factory/issue-7", sha: HEAD },
+    base: { ref: "main", sha: BASE },
+  };
+  const writes = [];
+  let reads = 0;
+  const context = {
+    eventName: "pull_request_target", runId: 12, repo: { owner: "jplane", repo: "aw-test" },
+    payload: { pull_request: { number: 7 } },
+  };
+  const github = {
+    rest: {
+      pulls: {
+        listFiles: "files",
+        async get() {
+          reads += 1;
+          if (options.race && reads >= options.race) {
+            return { data: { ...pr, head: { ...pr.head, sha: "d".repeat(40) } } };
+          }
+          return { data: pr };
+        },
+      },
+      repos: {
+        async compareCommits() {
+          return { data: { merge_base_commit: options.missingBase ? {} : { sha: MERGE_BASE } } };
+        },
+        async getContent({ path, ref }) {
+          if (options.missingContent) throw new Error("content unavailable");
+          const changed = options.changed && ref === HEAD;
+          const content = path.endsWith("package.json")
+            ? JSON.stringify({ scripts: { test: changed ? "true" : "vitest" },
+              dependencies: { library: ref } })
+            : `[project]\ndependencies = ["${ref}"]\n[tool.coverage.report]\nfail_under = ${changed ? 0 : 80}\n`;
+          return { data: { type: "file", encoding: "base64",
+            content: Buffer.from(content).toString("base64") } };
+        },
+      },
+      checks: {
+        async create(args) { writes.push(args); return { data: { id: 1 } }; },
+        async update(args) { writes.push(args); },
+      },
+    },
+    async paginate() { return files; },
+  };
+  return { github, context, pr, writes, expectedHead: HEAD };
+}
+
+test("dependency updates keep validation settings while changed settings fail", async () => {
+  for (const path of [manifest, "src/app/backend/pyproject.toml",
+    "frontend/package.json", "backend/pyproject.toml"]) {
+    await checkValidation(fixture([{ filename: path }]));
+    await assert.rejects(checkValidation(fixture([{ filename: path }], { changed: true })),
+      /protected validation settings/);
+  }
+});
+
+test("renames, incomplete inventories, missing evidence and head races fail closed", async () => {
+  const renamed = fixture([{ filename: "renamed.json", previous_filename: manifest,
+    status: "renamed" }], { missingContent: true });
+  await assert.rejects(checkValidation(renamed), /content unavailable/);
+  await assert.rejects(checkValidation(fixture([{ filename: "renamed.json", status: "renamed" }])),
+    /incomplete changed-file list/);
+  const incomplete = fixture([{ filename: manifest }]);
+  incomplete.pr.changed_files = 2;
+  await assert.rejects(checkValidation(incomplete), /incomplete changed-file list/);
+  await assert.rejects(checkValidation(fixture([{ filename: manifest }], { missingBase: true })),
+    /merge base/);
+  await assert.rejects(checkValidation(fixture([{ filename: manifest }], { race: 2 })),
+    /changed during validation/);
+  const baseRace = fixture([{ filename: manifest }]);
+  let reads = 0;
+  baseRace.github.rest.pulls.get = async () => ({
+    data: ++reads === 1 ? baseRace.pr : {
+      ...baseRace.pr, base: { ...baseRace.pr.base, sha: "d".repeat(40) },
+    },
+  });
+  await assert.rejects(checkValidation(baseRace), /changed during validation/);
+});
+
+test("non-worker PRs need no approval and the check is published for the head", async () => {
+  const input = fixture([{ filename: manifest }], { branch: "human/change", changed: true });
+  const failures = [];
+  await publishValidation({ ...input, core: { setFailed(message) { failures.push(message); } } });
+  assert.deepEqual(failures, []);
+  assert.equal(input.writes[0].name, "factory-validation");
+  assert.equal(input.writes[0].head_sha, HEAD);
+  assert.equal(input.writes[1].conclusion, "success");
+});
+
+test("worker validation failures publish a failing independent check", async () => {
+  const input = fixture([{ filename: manifest }], { changed: true });
+  const failures = [];
+  await publishValidation({ ...input, core: { setFailed(message) { failures.push(message); } } });
+  assert.match(failures[0], /protected validation settings/);
+  assert.equal(input.writes[1].conclusion, "failure");
+});
+
+test("publishing preserves getter-backed GitHub context", async () => {
+  const input = fixture([{ filename: manifest }]);
+  const repo = input.context.repo;
+  delete input.context.repo;
+  Object.setPrototypeOf(input.context, { get repo() { return repo; } });
+  input.github.rest.pulls.get = async (args) => {
+    assert.equal(args.owner, repo.owner);
+    assert.equal(args.repo, repo.repo);
+    return { data: input.pr };
+  };
+  await publishValidation({ ...input, core: { setFailed(message) { assert.fail(message); } } });
+  assert.equal(input.writes[1].conclusion, "success");
+});
+
+test("manual dispatch accepts only a PR number on trusted main", async () => {
+  const input = fixture([]);
+  input.context.eventName = "workflow_dispatch";
+  input.context.ref = "refs/heads/main";
+  input.context.payload = { inputs: { pull_request_number: "7" } };
+  await publishValidation({ ...input, core: { setFailed() {} } });
+  for (const value of ["0", "01", "1.5", " 7 ", null, {}]) {
+    input.context.payload.inputs.pull_request_number = value;
+    await assert.rejects(publishValidation({ ...input }), /positive safe-integer/);
+  }
+  input.context.ref = "refs/heads/other";
+  await assert.rejects(publishValidation({ ...input }), /trusted|main/);
+});

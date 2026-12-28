@@ -75,6 +75,7 @@ jobs:
       - run: node --test .github/aw/test_standard_*.cjs
       - run: uv run --project src/factory --locked python -m unittest discover -s scripts -p 'test_*.py'
       - run: node --test .github/aw/test_factory_review.cjs
+      - run: node --test .github/aw/test_factory_validation.cjs
       - run: uv run --project src/factory --locked python -m unittest discover -s src/factory/relay
       - run: uv run --project src/factory --locked python -m unittest discover -s src/factory/learn -p 'test_*.py'
       - run: docker build -f src/factory/relay/Dockerfile -t factory-relay:test .

@@ -1,7 +1,7 @@
 ---
-description: Propose standard and elevated-scope implementation changes with human review.
+description: Propose implementation changes for manual merging.
 run-name: "Factory Coding Worker - Issue #${{ github.event.issue.number }}"
-intent: Reduce implementation effort while preserving independent review of sensitive changes.
+intent: Reduce implementation effort while preserving protected responsibilities and manual merge control.
 on:
   issues:
     types: [labeled]
@@ -244,12 +244,9 @@ Read `AGENTS.md`, `docs/factory/worker-scope.md`, and the relevant code. Search
 for dependent tests before planning. The Safe Outputs allowed-files list is
 the publication boundary, not permission to change protected responsibilities.
 
-Standard worker scope covers UI, application logic, documentation, and
-non-security tests. Elevated worker scope covers App.tsx, api.ts,
-project_routes.py, dashboard server/data plumbing, backend composition and new
-route modules, models, migrations, and dependency manifests. Elevated changes
-need a fresh designated-owner approval and risk-specific checks before merge;
-mixed changes are elevated scope. Identify the scope and sensitive files in the PR.
+Worker scope covers permitted UI, application logic, documentation, tests,
+data plumbing, migrations, and dependency changes. Identify sensitive mixed
+files and relevant risks in the PR. Approvals are optional and merges are manual.
 
 Do not change authentication, authorization, owner/tenant isolation, credential
 handling, security regressions, CI/coverage gates, workflow files, worker policy,
@@ -289,7 +286,7 @@ dependencies and, in the agent sandbox, run the checks for each app you change:
 - `src/factory/dashboard/`: `python3 -m unittest discover -s src/factory/dashboard -p 'test_*.py'`
   and `node --test src/factory/dashboard/test_*.cjs`.
 
-For elevated worker scope, add focused data-exposure, route, schema/migration, or dependency
+For applicable changes, add focused data-exposure, route, schema/migration, or dependency
 regressions as applicable without weakening protected tests. Migration changes
 need upgrade and Alembic checks against disposable PostgreSQL in Backend CI.
 Dependency changes must update their lockfile; report if the offline sandbox

@@ -21,6 +21,12 @@ unverified.
 See the [Azure runbook](../AZURE.md#factory-telemetry-rollout) and actual runs
 for rollout status.
 
+Unattended merging and tiered worker scope are being retired. The target policy
+keeps approvals optional and merges manual for every PR. The existing required
+review gate remains active until its validation-only replacement has been
+verified and required; see the [scope guide](worker-scope.md). Automatic
+Copilot review of an actual factory-created PR remains unverified.
+
 The stages below describe historical milestones and possible future work,
 not an inventory of currently enabled workflows.
 
@@ -72,14 +78,9 @@ workflows.
 ## 3. Propose changes
 
 Allow a coding workflow to act only on issues explicitly marked `factory:ready`.
-It opens draft pull requests with a plan and test evidence. A bounded finisher
-may address CI failures or review feedback for at most two attempts before
-handing the work back. People approve and merge every change.
-
-Disable the existing GH-AW reviewer during Stage 3 and pilot Copilot code review
-on draft PRs. Assess useful findings, noise, cost, and review freshness. The
-finisher may address feedback within its two-attempt limit; people still approve
-and merge.
+It opens draft pull requests with a plan and test evidence. Copilot reviews are
+automatic where the GitHub ruleset applies. Approvals are optional and
+maintainers merge manually.
 
 Start with the [GH-AW coding worker](../../.github/workflows/factory-coding-worker.md).
 An admin or maintainer applies `factory:ready` to an open issue with concrete
@@ -88,33 +89,23 @@ and unchanged in title and body, and that no worker PR already exists for it
 (including closed PRs). It repeats these checks just before publishing. To
 approve a revised issue, remove and reapply the label.
 
-The proposed [tiered implementation scope](worker-scope.md) permits routine
-UI/business logic/documentation changes (standard worker scope) and server/data,
-composition, model, migration and dependency changes (elevated worker scope). Both produce
-drafts with required CI and human review; elevated scope additionally requires fresh
-designated-owner approval and risk-specific regressions. Authentication,
-authorization, credential handling, ownership isolation, protected security
-tests, workflow/config gates and worker authority remain maintainer-only scope
-work. Existing ownership routes and token-transport files are not writable.
-
-The dashboard HTML, README and shared UI tests can change; its server can
-receive reviewed elevated-scope data-path changes. Presentation features still receive
-only sanitized data and narrow operations. Credential handling, request
-security and protected security regressions remain unchanged. The policy is
-not a runtime sandbox or a detector of every indirect security effect.
+The [implementation scope](worker-scope.md) permits bounded UI, business
+logic, documentation, server/data, composition, model, migration and
+dependency changes. Authentication, authorization, credential handling,
+ownership isolation, protected security tests, workflow/config gates and
+worker authority remain maintainer-only. Permitted mixed files may receive
+non-security changes only. Presentation features receive sanitized data and
+narrow operations. The policy is not a runtime sandbox or a detector of every
+indirect security effect.
 
 Before requesting a draft, the worker runs
 `python3 .github/aw/check_worker_scope.py` against `origin/main`. This feedback
 does not replace Safe Outputs' independent publication check. Recompile policy
 changes and run `python3 -m unittest discover -s .github/aw` plus
-`node --test .github/aw/test_factory_review.cjs`. Follow the scope guide's
-activation checklist: require dashboard/policy checks, the dedicated App's
-head-bound review check, and independent human review for broader dispatch.
-The [solo-maintainer exception](../agentic-evolution-diary.md) removes the
-repository-wide human/Code Owner approval gates, leaving standard-scope review as a
-working agreement rather than an enforced branch gate. Keep the App key in a
-main-only environment. These repository files do not themselves change live
-branch protection.
+`node --test .github/aw/test_factory_review.cjs .github/aw/test_factory_validation.cjs`.
+Follow the scope guide's transition steps for the required validation check.
+Keep the App key in a main-only environment. These repository files do not
+themselves change live branch protection.
 
 Later, explore a "fuzzy allowlist" between allowing every file and a strict
 file list: a GH-AW check that interprets a proposed change's intent (for
@@ -123,7 +114,7 @@ gives reviewers guidance. It would add to the strict allowlist, not replace it.
 
 Create the `factory:ready` label and set the Actions variable
 `FACTORY_CODING_WORKER_ENABLED` to `true` only after the scope guide's
-review-gate activation checks pass. Tiered scope is the default.
+validation-gate activation checks pass.
 Check that Actions can create PRs with its repository token. Label one fresh
 issue, inspect the resulting draft and its check evidence, and verify
 Backend CI and Frontend CI against the final PR head. GitHub may require a
@@ -134,8 +125,7 @@ in-flight run if publication must stop immediately.
 To switch later, a GH-AW dispatcher could instead use
 [`assign-to-agent`](https://github.github.com/gh-aw/reference/copilot-cloud-agent/)
 to assign eligible issues to Copilot cloud agent. That requires a separately
-scoped assignment token and equivalent eligibility, file-scope, retry, CI, and
-human-approval safeguards; verify them before switching.
+scoped assignment token and equivalent eligibility, file-scope, retry, CI, and manual-merge safeguards; verify them before switching.
 
 One possible future extension is a weekly GH-AW workflow comparing repository
 configuration with the README's factory architecture summary and proposing
@@ -146,7 +136,7 @@ as branch protection.
 manageable. **Undo:** remove the dispatch label or disable the coding and
 finisher workflows; re-enable the GH-AW reviewer if needed.
 
-## 4. Automate bounded low-risk changes
+## 4. Automated review
 
 At Stage 4 kickoff, if the Stage 3 pilot shows useful feedback, enable and
 verify a branch ruleset that automatically requests Copilot code review for
@@ -156,19 +146,8 @@ current `main` protection requires CI checks but zero approving reviews; this
 rollout does not add an approval requirement. Assess review quality before
 considering any merge requirement.
 
-Define a narrower allowlist for auto-merge than for draft creation. Permit eligible changes to
-merge only after required checks and independent review pass. Keep
-authentication, authorization, migrations, workflow/security changes, and
-anything outside the allowlist under human approval. Track reverts, escaped
-bugs, and stalled work.
-
-Define and enforce what counts as independent review of the final change before
-enabling auto-merge. Do not treat a clean AI review as proof of safety.
-Explicitly approve any use of Copilot approvals as a merge requirement.
-
-**Advance when:** observed outcomes meet thresholds agreed by maintainers, who
-also approve the next autonomy increase. **Undo:** disable auto-merge and return
-to human approval.
+Do not treat a clean AI review as proof of safety. Approvals remain optional;
+maintainers manually merge all PRs. Track reverts, escaped bugs and stalled work.
 
 ### Post-Stage 4 follow-up: CI approval for worker PRs
 
@@ -197,7 +176,7 @@ and [GH-AW publisher credentials](https://github.github.com/gh-aw/reference/safe
 Accept bounded feature work from a human-approved spec with acceptance
 criteria, scope limits, and explicit exclusions. A planner proposes a task
 breakdown; people approve the plan and acceptance tests before implementation.
-Agents implement the tasks using stage 4's merge boundaries. Keep new behavior
+Agents implement the tasks using the same manual-merge policy. Keep new behavior
 off until a person verifies it in a preview or behind a feature flag and
 approves activation.
 
