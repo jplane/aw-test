@@ -285,29 +285,39 @@ def factory_issue(pull):
     return int(branch[1]) if branch else None
 
 
-def retired_review_job(github, check):
-    if not github or check.get("name") != "Publish review decision":
-        return False
+def check_workflow(github, check):
+    if not github or check.get("name") not in (
+        "Publish review decision",
+        "copilot-pull-request-reviewer",
+    ):
+        return None
     app = check.get("app")
     if not isinstance(app, dict) or app.get("id") != 15368:
-        return False
+        return None
+    details_url = check.get("details_url")
+    if not isinstance(details_url, str) or not positive(check.get("id")):
+        return None
     match = re.fullmatch(
         r"https://github\.com/jplane/aw-test/actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)",
-        check.get("details_url") or "",
+        details_url,
     )
     if not match or int(match[2]) != check.get("id"):
-        return False
+        return None
     result = github.get(f"/actions/runs/{match[1]}")
     run = result.get("data") or {}
-    return (
-        not result.get("error")
-        and not result.get("truncated")
-        and run.get("id") == int(match[1])
-        and run.get("path") == ".github/workflows/factory-review-gate.yml"
-        and (run.get("repository") or {}).get("full_name") == FULL_REPO
-        and run.get("head_sha") == check.get("head_sha")
-        and bool(_validated_head_sha({"head": {"sha": check.get("head_sha")}}))
-    )
+    repository = run.get("repository") if isinstance(run, dict) else None
+    if (
+        result.get("error")
+        or result.get("truncated")
+        or not isinstance(run, dict)
+        or run.get("id") != int(match[1])
+        or not isinstance(repository, dict)
+        or repository.get("full_name") != FULL_REPO
+        or run.get("head_sha") != check.get("head_sha")
+        or not _validated_head_sha({"head": {"sha": check.get("head_sha")}})
+    ):
+        return None
+    return run.get("path")
 
 
 def sanitize_check_result(result, github=None):
@@ -319,7 +329,11 @@ def sanitize_check_result(result, github=None):
         if not isinstance(check, dict):
             continue
         app = check.get("app")
-        if check.get("name") == "factory-review" or retired_review_job(github, check):
+        workflow = check_workflow(github, check)
+        if check.get("name") == "factory-review" or (
+            check.get("name") == "Publish review decision"
+            and workflow == ".github/workflows/factory-review-gate.yml"
+        ):
             continue
         if check.get("name") == "factory-validation" and (
             not isinstance(app, dict)
@@ -328,6 +342,11 @@ def sanitize_check_result(result, github=None):
         ):
             continue
         sanitized = {key: check.get(key) for key in ("name", "status", "conclusion")}
+        if (
+            check.get("name") == "copilot-pull-request-reviewer"
+            and workflow == "dynamic/agents/copilot-pull-request-reviewer"
+        ):
+            sanitized["optional_review"] = True
         if positive(check.get("id")):
             sanitized["id"] = check["id"]
         for field in ("started_at", "completed_at"):

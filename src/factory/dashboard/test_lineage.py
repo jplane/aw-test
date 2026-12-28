@@ -580,6 +580,18 @@ class FlowTests(unittest.TestCase):
 
         checks = snap["checks"]["9"] = evidence()
         self.assertEqual(age_start(), NOW - 10)
+        checks["data"]["check_runs"].extend(
+            [
+                {"name": "factory-review", "status": "in_progress"},
+                {
+                    "name": "copilot-pull-request-reviewer",
+                    "status": "in_progress",
+                    "optional_review": True,
+                },
+            ]
+        )
+        self.assertEqual(age_start(), NOW - 10)
+        del checks["data"]["check_runs"][-2:]
         checks["truncated"] = True
         self.assertEqual(age_start(), NOW - 50)
         checks["truncated"] = False
@@ -781,6 +793,21 @@ class FlowTests(unittest.TestCase):
             status="completed", conclusion="failure"
         )
         self.assertEqual(pr_state(snap["pulls"]["data"][0], checks)[0], "delivery")
+
+    def test_optional_copilot_review_does_not_block_merge_readiness(self):
+        checks = evidence()
+        review = {
+            "name": "copilot-pull-request-reviewer",
+            "status": "in_progress",
+            "conclusion": None,
+            "optional_review": True,
+        }
+        checks["data"]["check_runs"].append(review)
+        self.assertEqual(pr_state({"draft": False}, checks)[0], "delivery")
+        review.update(status="completed", conclusion="failure")
+        self.assertEqual(pr_state({"draft": False}, checks)[0], "delivery")
+        review.pop("optional_review")
+        self.assertEqual(pr_state({"draft": False}, checks)[0], "validate")
 
     def test_issue_needs_every_pr_and_component_with_a_known_first_ready(self):
         snap = fixture()

@@ -78,13 +78,17 @@ def admission(github, run, items, deadline):
     return None
 
 
-def pr_state(pr, result):
-    """Classify only the current head. Passing publisher jobs are not approvals."""
-    checks = [
+def readiness_checks(result):
+    return [
         c
         for c in ((result.get("data") or {}).get("check_runs") or [])
-        if c.get("name") != "factory-review"
+        if c.get("name") != "factory-review" and not c.get("optional_review")
     ]
+
+
+def pr_state(pr, result):
+    """Classify only the current head. Passing publisher jobs are not approvals."""
+    checks = readiness_checks(result)
     # Partial evidence can establish a blocker, never readiness.
     failed = [
         c
@@ -179,9 +183,7 @@ def validation_start(pr, result, previous, status):
     stage, _, _ = pr_state({**pr, "changes_requested": False}, result)
     if stage == "validate":
         return since
-    for check in result["data"]["check_runs"]:
-        if check.get("name") == "factory-review":
-            continue
+    for check in readiness_checks(result):
         completed = timestamp(check.get("completed_at"))
         if completed is None or completed >= requested:
             return since

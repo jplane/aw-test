@@ -102,3 +102,32 @@ class ValidationGateSanitizationTests(unittest.TestCase):
                 run[field] = original
         github.get.return_value = {"data": None, "error": "unavailable"}
         self.assertEqual(len(sanitized()), 1)
+
+    def test_confirmed_copilot_review_remains_visible_but_optional(self):
+        check = {
+            "id": 42,
+            "name": "copilot-pull-request-reviewer",
+            "head_sha": "a" * 40,
+            "status": "in_progress",
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        run = {
+            "id": 99,
+            "path": "dynamic/agents/copilot-pull-request-reviewer",
+            "head_sha": "a" * 40,
+            "repository": {"full_name": "jplane/aw-test"},
+        }
+        github = Mock()
+        github.get.return_value = {"data": run}
+
+        def sanitized():
+            return dashboard.sanitize_check_result(
+                {"data": {"check_runs": [check]}}, github
+            )["data"]["check_runs"][0]
+
+        self.assertTrue(sanitized()["optional_review"])
+        run["path"] = ".github/workflows/other.yml"
+        self.assertNotIn("optional_review", sanitized())
+        github.get.return_value = {"data": None, "error": "unavailable"}
+        self.assertNotIn("optional_review", sanitized())
