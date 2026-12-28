@@ -16,9 +16,15 @@ registered App `6427084` and selected it in the disabled
 [worker](https://github.com/jplane/aw-test/rules/30678085) rulesets. A manual,
 main-only [preflight](../.github/workflows/factory-app-preflight.yml) requests
 a repository-scoped token and checks App identity and permissions without
-writing repository content. It must be merged before it can be run, and has
-only mock-based tests so far. Signed App commits, protected branch updates,
-downstream events, review feedback handling and automated merging remain
+writing repository content. [Run 52285063372](https://github.com/jplane/aw-test/actions/runs/52285063372)
+passed from `main` and verified the App and its repository-scoped token.
+
+The separate, manually dispatched
+[publication probe](../.github/workflows/factory-app-publication-probe.yml)
+is designed to create a signed, App-authored draft PR with a fixed temporary
+file. It must not be merged; after observing CI and review events a maintainer
+closes the PR and safely removes its dedicated branch. It has not yet run live.
+Protected branch updates, review feedback handling and automated merging remain
 unverified; the new rulesets and unattended automation remain disabled.
 
 ## 2026-12-27: Separate app responsibilities and expand reviewed worker drafts
