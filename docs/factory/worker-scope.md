@@ -19,6 +19,14 @@ every PR. In particular, branch protection alone does not enforce that review
 for standard-scope proposals. The App check described below still enforces the
 current-head owner approval for applicable elevated-scope factory branches.
 
+Unattended standard-scope merge and deployment are **not enabled**. A proposed
+positive allowlist is narrower than the worker's publication policy; it does not
+change the review requirements above. The separate automation App, bounded
+repair workflow, trustworthy required merge gate and live end-to-end verification
+remain prerequisites. Keep the existing factory-review App and designated-owner
+approval for elevated work. See the [evolution diary](../agentic-evolution-diary.md)
+for the current blockers; do not activate the experimental gate or App wiring.
+
 Mixed PRs are elevated scope. The deterministic **factory-review** check reads the
 complete changed-file list (including rename sources) and effective reviews
 through GitHub APIs. Both the evaluator workflow and helper execute from trusted

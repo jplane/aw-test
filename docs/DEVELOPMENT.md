@@ -252,6 +252,36 @@ GitHub environment variables after acceptance; see the
 [Azure runbook](AZURE.md#acceptance-activation-and-webhook-cutover). The local
 launcher retains its existing public release-reader behavior.
 
+After this reporting workflow is merged, a maintainer can inspect a recent
+merged PR with `gh workflow run factory-delivery-report.yml --ref main -f
+pull_request=NUMBER`. It uses the read-only lineage identity and requires the
+merge to be less than six days old. Its summary distinguishes publication,
+component workflow outcomes, and verified Azure deployment or unchanged
+receipts; missing receipts remain pending, not successful. Deployment outcomes
+are recorded only by runs after this change. This manual report does not
+authorize a merge or enable unattended automation.
+
+For a future unattended-automation activation, audit the App-only ledger and
+worker branch rules as a repository ruleset administrator:
+
+```sh
+node .github/aw/check_standard_protection.cjs APP_ID LEDGER_RULESET_ID WORKER_RULESET_ID TEST_ISSUE_NUMBER
+```
+
+Both branches must already exist, including `factory/issue-TEST_ISSUE_NUMBER`.
+The audit verifies effective creation, update and deletion rules and their
+exclusive App bypass; it does not establish prior ledger history or prevent an
+administrator from later changing the rules. Do not give the automation App
+ruleset-administration permission to run it.
+
+`FACTORY_STANDARD_AUTOMATION_ENABLED` must remain unset or false until the
+separate App, protected branches, review integrity and merge gate have passed
+live verification. When enabled, the worker requires the App client ID and
+private key in the main-restricted `aw-test-dev-otel` environment and uses
+the App to publish new worker PRs. Elevated worker PRs remain drafts subject
+to the existing designated-owner gate; App publication does not enroll any PR
+in auto-merge.
+
 The four image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,
 an owner must check and, if necessary, change each package's visibility in its
@@ -412,6 +442,7 @@ uv run --project src/factory --locked python -m unittest discover -s scripts -p 
 node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
 node --test .github/aw/test_factory_review.cjs
+node --test .github/aw/test_standard_*.cjs
 node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
 ```
 

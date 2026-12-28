@@ -1,5 +1,5 @@
-# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"db01cdeaf9da9e241f906f5d078119f2d935e5b12b842d73db984c60d13bfc92","body_hash":"f3ba6ae39d0ab50f347f2e848bdf8b6127cc547a258424ca888df64455ce2b40","compiler_version":"v1.5.6","strict":true,"agent_id":"copilot","engine_versions":{"copilot":"1.0.115"}}
-# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/setup-python","sha":"6d4fd22b20465ccc0f7354476588e8df7c9ca0e0","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"astral-sh/setup-uv","sha":"37802adc94f370d6bfd71619e3f0bf239e1f3b78","version":"v7.6.0"},{"repo":"github/gh-aw-actions/setup","sha":"29b01478ccbdb65ea27177feaa565e847ff2c698","version":"v1.5.6"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.30.2@sha256:0891f0cd50bd24b82581f5035870fe6c8b3762ed29a43de4640491c263bd4b9b"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.30.2@sha256:0e288afc7d6b8cf429bf5a880d5dda9c49d4b75350e4726874ec6942637e7ad9"},{"image":"ghcr.io/github/gh-aw-firewall/router:0.30.2@sha256:aa75f3a053ba165f797beefe509c35c8a14d7ca9465737d34f863813d2b568b8"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.30.2@sha256:2a78e543c1cdce11e7970d87aab8c2c9320991308d22ff222f2c23cefdd0de1f"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.6.0","digest":"sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.6.0@sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["add_comment","create_pull_request","noop","report_incomplete","report_missing_data","report_missing_tool"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{}}
+# gh-aw-metadata: {"schema_version":"v4","frontmatter_hash":"f27a9a01d32b3c73e9e0f6284b048179511c12455d226522a8c5ed3de44ca515","body_hash":"f3ba6ae39d0ab50f347f2e848bdf8b6127cc547a258424ca888df64455ce2b40","compiler_version":"v1.5.6","strict":true,"agent_id":"copilot","engine_versions":{"copilot":"1.0.115"}}
+# gh-aw-manifest: {"version":1,"secrets":["COPILOT_GITHUB_TOKEN","FACTORY_AUTOMATION_APP_PRIVATE_KEY","GH_AW_GITHUB_MCP_SERVER_TOKEN","GH_AW_GITHUB_TOKEN","GITHUB_TOKEN"],"actions":[{"repo":"actions/checkout","sha":"3d3c42e5aac5ba805825da76410c181273ba90b1","version":"v7.0.1"},{"repo":"actions/create-github-app-token","sha":"f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc","version":"v3.4.0"},{"repo":"actions/download-artifact","sha":"9000827ccba6bdab643e8b6fd33ac0654aef8333","version":"v8.0.2"},{"repo":"actions/github-script","sha":"3a2844b7e9c422d3c10d287c895573f7108da1b3","version":"v9.0.0"},{"repo":"actions/setup-node","sha":"8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce","version":"v7.2.0"},{"repo":"actions/setup-python","sha":"6d4fd22b20465ccc0f7354476588e8df7c9ca0e0","version":"v7.1.0"},{"repo":"actions/upload-artifact","sha":"cf430e030ddbb5b0abf93d22962f4752f3646cd9","version":"v7.0.2"},{"repo":"astral-sh/setup-uv","sha":"37802adc94f370d6bfd71619e3f0bf239e1f3b78","version":"v7.6.0"},{"repo":"github/gh-aw-actions/setup","sha":"29b01478ccbdb65ea27177feaa565e847ff2c698","version":"v1.5.6"}],"containers":[{"image":"ghcr.io/github/gh-aw-firewall/agent:0.30.2@sha256:0891f0cd50bd24b82581f5035870fe6c8b3762ed29a43de4640491c263bd4b9b"},{"image":"ghcr.io/github/gh-aw-firewall/api-proxy:0.30.2@sha256:0e288afc7d6b8cf429bf5a880d5dda9c49d4b75350e4726874ec6942637e7ad9"},{"image":"ghcr.io/github/gh-aw-firewall/router:0.30.2@sha256:aa75f3a053ba165f797beefe509c35c8a14d7ca9465737d34f863813d2b568b8"},{"image":"ghcr.io/github/gh-aw-firewall/squid:0.30.2@sha256:2a78e543c1cdce11e7970d87aab8c2c9320991308d22ff222f2c23cefdd0de1f"},{"image":"ghcr.io/github/gh-aw-mcpg:v0.6.0","digest":"sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630","pinned_image":"ghcr.io/github/gh-aw-mcpg:v0.6.0@sha256:5eee4c6cbe6185ae729019e070470a82a915297bf8c8fb26702f79636185e630"},{"image":"ghcr.io/github/gh-aw-node","digest":"sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f","pinned_image":"ghcr.io/github/gh-aw-node@sha256:1ee08ba84b321ff231ca905b73e6e7da8f5fd177bcc6433a56631fce2b5a0f2f"}],"mcp_servers":[{"name":"safeoutputs","tools":["add_comment","create_pull_request","noop","report_incomplete","report_missing_data","report_missing_tool"]}],"threat_detection":{"mode":"enabled"},"admission":false,"agent_metadata":{}}
 # This file was automatically generated by gh-aw (v1.5.6). DO NOT EDIT. To debug this workflow, load the skill at https://github.com/github/gh-aw/blob/main/debug.md
 #
 #    ___                   _   _
@@ -33,12 +33,14 @@
 #
 # Secrets used:
 #   - COPILOT_GITHUB_TOKEN
+#   - FACTORY_AUTOMATION_APP_PRIVATE_KEY
 #   - GH_AW_GITHUB_MCP_SERVER_TOKEN
 #   - GH_AW_GITHUB_TOKEN
 #   - GITHUB_TOKEN
 #
 # Custom actions used:
 #   - actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#   - actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
 #   - actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
 #   - actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
 #   - actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -779,10 +781,27 @@ jobs:
             decide(true, "Issue is eligible.");
       - name: Record admitted issue
         if: steps.eligibility.outputs.ready == 'true'
-        env:
-          ISSUE: ${{ github.event.issue.number }}
-        run: |
-          printf '{"issue":%s,"run":%s,"attempt":%s}\n' "$ISSUE" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/admission.json"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { createHash } = require("node:crypto");
+            const { writeFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const issue = context.payload.issue;
+            const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+            if (!Number.isSafeInteger(issue?.number) || issue.number < 1 ||
+                !Number.isSafeInteger(context.runId) || context.runId < 1 ||
+                !Number.isSafeInteger(attempt) || attempt < 1 ||
+                typeof issue.title !== "string" ||
+                !(typeof issue.body === "string" || issue.body === null) ||
+                !/^[a-f0-9]{40}$/.test(context.sha)) {
+              throw new Error("Cannot record an invalid admission snapshot.");
+            }
+            const snapshot = createHash("sha256")
+              .update(JSON.stringify([issue.title, issue.body]), "utf8").digest("hex");
+            const receipt = { version: 2, issue: issue.number, run: context.runId,
+              attempt, snapshot, workflow_sha: context.sha };
+            writeFileSync(join(process.env.RUNNER_TEMP, "admission.json"), `${JSON.stringify(receipt)}\n`);
       - name: Publish admission receipt
         if: steps.eligibility.outputs.ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1960,6 +1979,7 @@ jobs:
       - agent
       - detection
       - recheck_issue
+      - record_publication
       - safe_outputs
     if: >
       always() && (needs.agent.result != 'skipped' || needs.activation.result == 'failure' || needs.activation.outputs.lockdown_check_failed == 'true' ||
@@ -1980,9 +2000,9 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
-      GH_AW_JOB_DISPLAY_NAMES: "{\"activation\":\"activation\",\"admit_issue\":\"admit_issue\",\"agent\":\"agent\",\"conclusion\":\"conclusion\",\"detection\":\"detection\",\"pre_activation\":\"pre_activation\",\"recheck_issue\":\"recheck_issue\",\"safe_outputs\":\"safe_outputs\"}"
-      GH_AW_JOB_RESULTS: "{\"activation\":{\"result\":\"${{ needs.activation.result }}\"},\"admit_issue\":{\"result\":\"${{ needs.admit_issue.result }}\"},\"agent\":{\"result\":\"${{ needs.agent.result }}\"},\"detection\":{\"result\":\"${{ needs.detection.result }}\"},\"recheck_issue\":{\"result\":\"${{ needs.recheck_issue.result }}\"},\"safe_outputs\":{\"result\":\"${{ needs.safe_outputs.result }}\"}}"
-      GH_AW_JOB_TIMING_ELIGIBLE: "{\"activation\":true,\"admit_issue\":true,\"agent\":true,\"conclusion\":true,\"detection\":true,\"pre_activation\":true,\"recheck_issue\":true,\"safe_outputs\":true}"
+      GH_AW_JOB_DISPLAY_NAMES: "{\"activation\":\"activation\",\"admit_issue\":\"admit_issue\",\"agent\":\"agent\",\"conclusion\":\"conclusion\",\"detection\":\"detection\",\"pre_activation\":\"pre_activation\",\"recheck_issue\":\"recheck_issue\",\"record_publication\":\"record_publication\",\"safe_outputs\":\"safe_outputs\"}"
+      GH_AW_JOB_RESULTS: "{\"activation\":{\"result\":\"${{ needs.activation.result }}\"},\"admit_issue\":{\"result\":\"${{ needs.admit_issue.result }}\"},\"agent\":{\"result\":\"${{ needs.agent.result }}\"},\"detection\":{\"result\":\"${{ needs.detection.result }}\"},\"recheck_issue\":{\"result\":\"${{ needs.recheck_issue.result }}\"},\"record_publication\":{\"result\":\"${{ needs.record_publication.result }}\"},\"safe_outputs\":{\"result\":\"${{ needs.safe_outputs.result }}\"}}"
+      GH_AW_JOB_TIMING_ELIGIBLE: "{\"activation\":true,\"admit_issue\":true,\"agent\":true,\"conclusion\":true,\"detection\":true,\"pre_activation\":true,\"recheck_issue\":true,\"record_publication\":true,\"safe_outputs\":true}"
       GH_AW_RUNTIME_FEATURES: ${{ vars.GH_AW_RUNTIME_FEATURES }}
     outputs:
       incomplete_count: ${{ steps.report_incomplete.outputs.incomplete_count }}
@@ -3517,6 +3537,7 @@ jobs:
       - detection
     if: "${{ needs.detection.result == 'success' && needs.detection.outputs.detection_success == 'true' }}"
     runs-on: ubuntu-latest
+    environment: aw-test-dev-otel
     # Permissions for the recheck_issue job (workflow permissions default to none).
     permissions:
       issues: read # Read issues and comments for workflow context.
@@ -3574,6 +3595,76 @@ jobs:
               return decide(false, `Worker pull request #${prs[0].number} already exists for this issue.`);
             }
             decide(true, "Issue is eligible.");
+      - name: Require automation publication credentials
+        if: vars.FACTORY_STANDARD_AUTOMATION_ENABLED == 'true' && steps.eligibility.outputs.ready == 'true'
+        env:
+          AUTOMATION_CLIENT_ID: ${{ vars.FACTORY_AUTOMATION_APP_CLIENT_ID }}
+          AUTOMATION_PRIVATE_KEY: ${{ secrets.FACTORY_AUTOMATION_APP_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$AUTOMATION_CLIENT_ID" || -z "$AUTOMATION_PRIVATE_KEY" ]]; then
+            echo "::error::Automation App publication credentials are unavailable."
+            exit 1
+          fi
+
+  record_publication:
+    name: record_publication
+    needs:
+      - detection
+      - recheck_issue
+      - safe_outputs
+    if: "${{ needs.detection.result == 'success' && needs.detection.outputs.detection_success == 'true' && (needs.detection.result == 'success' && needs.safe_outputs.result == 'success' && needs.recheck_issue.outputs.issue_ready == 'true' && needs.safe_outputs.outputs.created_pr_number != '') }}"
+    runs-on: ubuntu-latest
+    # Permissions for the record_publication job (workflow permissions default to none).
+    permissions:
+      pull-requests: read # Read pull requests and review comments for workflow context.
+    timeout-minutes: 5
+    steps:
+      - name: Configure GH_HOST for enterprise compatibility
+        id: ghes-host-config
+        shell: bash
+        run: | # zizmor: ignore[github-env] - GITHUB_SERVER_URL is set by GitHub Actions, not user input.
+          # Derive GH_HOST from GITHUB_SERVER_URL so the gh CLI targets the correct
+          # GitHub instance (GHES/GHEC). On github.com this is a harmless no-op.
+          GH_HOST="${GITHUB_SERVER_URL#https://}"
+          GH_HOST="${GH_HOST#http://}"
+          echo "GH_HOST=${GH_HOST}" >> "$GITHUB_ENV"
+      - name: Record published worker PR
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          CREATED_PR: ${{ needs.safe_outputs.outputs.created_pr_number }}
+        with:
+          script: |
+            const { writeFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const issue = context.payload.issue?.number;
+            const number = Number(process.env.CREATED_PR);
+            const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+            if (!Number.isSafeInteger(issue) || issue < 1 ||
+                !Number.isSafeInteger(number) || number < 1 ||
+                !Number.isSafeInteger(context.runId) || context.runId < 1 ||
+                !Number.isSafeInteger(attempt) || attempt < 1) {
+              throw new Error("Cannot record an invalid publication target.");
+            }
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            const repository = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
+            if (pr.state !== "open" || pr.base.ref !== "main" ||
+                pr.base.repo?.full_name?.toLowerCase() !== repository ||
+                pr.head.repo?.full_name?.toLowerCase() !== repository ||
+                pr.head.ref !== `factory/issue-${issue}` ||
+                !/^[a-f0-9]{40}$/.test(pr.head.sha) ||
+                !Number.isSafeInteger(pr.user?.id) || pr.user.id < 1) {
+              throw new Error("Published PR does not match the admitted issue.");
+            }
+            const receipt = { version: 1, issue, pull_request: number,
+              run: context.runId, attempt, head: pr.head.sha, author_id: pr.user.id };
+            writeFileSync(join(process.env.RUNNER_TEMP, "publication.json"), `${JSON.stringify(receipt)}\n`);
+      - name: Publish worker PR receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          name: factory-publication-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication.json
+          retention-days: ${{ vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '0' }}
 
   safe_outputs:
     name: safe_outputs
@@ -3941,6 +4032,21 @@ jobs:
           GH_HOST="${GITHUB_SERVER_URL#https://}"
           GH_HOST="${GH_HOST#http://}"
           echo "GH_HOST=${GH_HOST}" >> "$GITHUB_ENV"
+      - name: Generate GitHub App token (create-pull-request)
+        id: create-pull-request-app-token
+        if: (vars.FACTORY_STANDARD_AUTOMATION_ENABLED == 'true' && vars.FACTORY_AUTOMATION_APP_CLIENT_ID || '') != '' && env.GH_AW_IGNORE_IF_MISSING_PRIVATE_KEY != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        env:
+          GH_AW_IGNORE_IF_MISSING_PRIVATE_KEY: ${{ secrets.FACTORY_AUTOMATION_APP_PRIVATE_KEY }}
+        with:
+          client-id: ${{ (vars.FACTORY_STANDARD_AUTOMATION_ENABLED == 'true' && vars.FACTORY_AUTOMATION_APP_CLIENT_ID || '') }}
+          private-key: ${{ secrets.FACTORY_AUTOMATION_APP_PRIVATE_KEY }}
+          skip-token-revoke: false
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          github-api-url: ${{ github.api_url }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Process Safe Outputs
         id: process_safe_outputs
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -3952,7 +4058,7 @@ jobs:
           GH_AW_ALLOWED_DOMAINS: "*.pythonhosted.org,anaconda.org,binstar.org,bootstrap.pypa.io,conda.anaconda.org,conda.binstar.org,files.pythonhosted.org,login.microsoftonline.com,pip.pypa.io,pypi.org,pypi.python.org,repo.anaconda.com,repo.continuum.io"
           GITHUB_SERVER_URL: ${{ github.server_url }}
           GITHUB_API_URL: ${{ github.api_url }}
-          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"add_comment\":{\"hide_older_comments\":true,\"max\":1,\"target\":\"triggering\"},\"create_pull_request\":{\"allowed_branches\":\"${{ format('factory/issue-{0}', github.event.issue.number) }}\",\"allowed_files\":[\"src/app/frontend/src/*/**.tsx\",\"src/app/frontend/src/*/**.ts\",\"src/app/frontend/src/*/**.css\",\"src/app/frontend/src/style.css\",\"src/app/frontend/src/App.tsx\",\"src/app/frontend/src/api.ts\",\"src/app/frontend/index.html\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/app/*/**.py\",\"src/app/backend/app/__init__.py\",\"src/app/backend/app/main.py\",\"src/app/backend/app/project_model.py\",\"src/app/backend/app/project_routes.py\",\"src/app/backend/tests/projects/test_*.py\",\"src/app/backend/tests/projects/**/test_*.py\",\"src/app/backend/tests/test_feature_*.py\",\"src/app/backend/migrations/versions/**.py\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\",\"src/factory/dashboard/app.js\",\"src/factory/dashboard/style.css\",\"src/factory/dashboard/index.html\",\"src/factory/dashboard/server.py\",\"src/factory/dashboard/README.md\",\"src/factory/dashboard/features/**.py\",\"src/factory/dashboard/test_feature_*.py\",\"src/factory/dashboard/test_feature_*.cjs\",\"src/factory/dashboard/test_ui.cjs\",\"src/factory/dashboard/ui_test_helpers.cjs\",\"README.md\",\"docs/DEVELOPMENT.md\"],\"auto_close_issue\":false,\"base_branch\":\"main\",\"draft\":true,\"exclude_lock_yml\":true,\"fallback_as_issue\":false,\"if_no_changes\":\"error\",\"max\":1,\"max_artifacts\":0,\"max_patch_files\":100,\"max_patch_size\":4096,\"preserve_branch_name\":true,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_path_exclude\":[\"README.md\",\"docs/DEVELOPMENT.md\",\"src/factory/dashboard/README.md\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\"],\"protected_files_policy\":\"blocked\",\"title_prefix\":\"[factory:code] \"},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
+          GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: "{\"add_comment\":{\"hide_older_comments\":true,\"max\":1,\"target\":\"triggering\"},\"create_pull_request\":{\"allowed_branches\":\"${{ format('factory/issue-{0}', github.event.issue.number) }}\",\"allowed_files\":[\"src/app/frontend/src/*/**.tsx\",\"src/app/frontend/src/*/**.ts\",\"src/app/frontend/src/*/**.css\",\"src/app/frontend/src/style.css\",\"src/app/frontend/src/App.tsx\",\"src/app/frontend/src/api.ts\",\"src/app/frontend/index.html\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/app/*/**.py\",\"src/app/backend/app/__init__.py\",\"src/app/backend/app/main.py\",\"src/app/backend/app/project_model.py\",\"src/app/backend/app/project_routes.py\",\"src/app/backend/tests/projects/test_*.py\",\"src/app/backend/tests/projects/**/test_*.py\",\"src/app/backend/tests/test_feature_*.py\",\"src/app/backend/migrations/versions/**.py\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\",\"src/factory/dashboard/app.js\",\"src/factory/dashboard/style.css\",\"src/factory/dashboard/index.html\",\"src/factory/dashboard/server.py\",\"src/factory/dashboard/README.md\",\"src/factory/dashboard/features/**.py\",\"src/factory/dashboard/test_feature_*.py\",\"src/factory/dashboard/test_feature_*.cjs\",\"src/factory/dashboard/test_ui.cjs\",\"src/factory/dashboard/ui_test_helpers.cjs\",\"README.md\",\"docs/DEVELOPMENT.md\"],\"auto_close_issue\":false,\"base_branch\":\"main\",\"draft\":true,\"exclude_lock_yml\":true,\"fallback_as_issue\":false,\"github-token\":\"${{ steps.create-pull-request-app-token.outputs.token }}\",\"if_no_changes\":\"error\",\"max\":1,\"max_artifacts\":0,\"max_patch_files\":100,\"max_patch_size\":4096,\"preserve_branch_name\":true,\"protect_top_level_dot_folders\":true,\"protected_files\":[\"package.json\",\"bun.lockb\",\"bunfig.toml\",\"deno.json\",\"deno.jsonc\",\"deno.lock\",\"global.json\",\"NuGet.Config\",\"Directory.Packages.props\",\"mix.exs\",\"mix.lock\",\"go.mod\",\"go.sum\",\"stack.yaml\",\"stack.yaml.lock\",\"pom.xml\",\"build.gradle\",\"build.gradle.kts\",\"settings.gradle\",\"settings.gradle.kts\",\"gradle.properties\",\"package-lock.json\",\"yarn.lock\",\"pnpm-lock.yaml\",\"npm-shrinkwrap.json\",\"requirements.txt\",\"Pipfile\",\"Pipfile.lock\",\"pyproject.toml\",\"setup.py\",\"setup.cfg\",\"Gemfile\",\"Gemfile.lock\",\"uv.lock\",\"CODEOWNERS\",\"DESIGN.md\",\"README.md\",\"CONTRIBUTING.md\",\"SECURITY.md\",\"CODE_OF_CONDUCT.md\",\"AGENTS.md\"],\"protected_files_path_exclude\":[\"README.md\",\"docs/DEVELOPMENT.md\",\"src/factory/dashboard/README.md\",\"src/app/frontend/package.json\",\"src/app/frontend/package-lock.json\",\"src/app/backend/pyproject.toml\",\"src/app/backend/uv.lock\"],\"protected_files_policy\":\"blocked\",\"title_prefix\":\"[factory:code] \"},\"noop\":{\"max\":2,\"report-as-issue\":\"false\"},\"report_incomplete\":{},\"report_missing_data\":{},\"report_missing_tool\":{}}"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_AW_GITHUB_TOKEN_SOURCE: "github_actions"
         with:

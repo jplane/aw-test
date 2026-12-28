@@ -7,6 +7,163 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Start standard-scope automation with fail-closed primitives
+
+The proposed unattended standard-scope flow needs a positive path boundary and
+a conditional PR-branch publication, not just the existing review classifier's
+list of elevated paths. The new
+[scope helper](../.github/aw/standard_scope.cjs) intersects a narrower standard
+allowlist with the compiled worker policy and rejects incomplete file lists and
+out-of-scope rename sources. The
+[publication helper](../.github/aw/standard_publish.cjs) validates the patch and
+uses GitHub's expected-head commit mutation. The
+[round accounting helper](../.github/aw/standard_rounds.cjs) defines separate
+two-round CI and five-round review limits. Focused tests run in factory-policy
+CI. None of the helpers is connected to a workflow or authorizes a merge.
+
+The worker now records a versioned digest of the admitted issue and, after
+successful Safe Output publication, a separate receipt binding the run and
+attempt to the PR returned by Safe Outputs. The
+[admission verifier](../.github/aw/standard_admission.cjs) checks those
+receipts, the unchanged issue and current PR against an activation boundary,
+expected bot identity and complete ancestry evidence. A caller must still fetch
+the unique artifacts for the correct run and attempt. Until the repair receipt
+chain is connected to trusted, protected storage, only the original published
+head is accepted; ancestry alone cannot authenticate later commits. The
+[artifact helper](../.github/aw/standard_artifacts.cjs) checks their run,
+repository and revision metadata and decodes only one bounded JSON member.
+The [evidence evaluator](../.github/aw/standard_evidence.cjs) treats a PR's
+run marker only as a lookup hint, rechecks live issue, PR and file data, and
+rejects admission revocation events. Event propagation and later changes can
+still race the check; this helper does not itself enforce merge policy.
+
+The worker's PR Safe Output can use a separate GitHub App only when
+`FACTORY_STANDARD_AUTOMATION_ENABLED` is `true`; it remains off by default.
+Missing App credentials stop publication rather than silently enrolling a
+different author. The generated handler requests contents, issues and
+pull-request write permissions, scoped to this repository. The new
+`FACTORY_AUTOMATION_APP_PRIVATE_KEY` secret is referenced only by the trusted
+pre-publication check and the pinned
+`actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc`
+Safe Output step, not the agent job. Both jobs use the existing
+main-restricted `aw-test-dev-otel` environment. When enabled the App would
+publish all new worker PRs, including elevated drafts; the independent
+branch-based factory-review gate still requires the designated owner's
+approval for elevated files. The App has not been registered, and its
+permissions, event triggers and signed publication need a live test.
+
+GitHub documents [Copilot approvals](https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-code-review#pull-request-approvals-from-copilot)
+as a current-review signal that is dismissed on new commits. The
+[review helper](../.github/aw/standard_review.cjs) requires such an approval,
+complete review and thread inventories, and no unresolved threads; it rejects
+explicit incomplete-review messages. It is not a proof of file coverage.
+The [review evidence reader](../.github/aw/standard_review_evidence.cjs)
+paginates threads, checks pending requests and rechecks the PR revision.
+Recent reviews on [#140](https://github.com/jplane/aw-test/pull/140) and
+[#138](https://github.com/jplane/aw-test/pull/138) used `COMMENTED`, not
+`APPROVED`. GitHub documents that approvals are off by default and require
+repository configuration; enabling Copilot to submit approvals is distinct
+from letting them count toward required approvals. The proposed gate needs
+the former, not the latter. Approval availability, incomplete-review behavior
+and freshness still need a separate live test before using this signal in an
+unattended gate.
+
+The [GH-AW finisher guidance](https://github.com/github/gh-aw/blob/main/.github/aw/pr-finisher.md)
+requires verified team-member feedback. The repository collaborator-permission
+API returned `none` for `copilot-pull-request-reviewer[bot]`. A supported way
+to authorize Copilot feedback without weakening integrity filtering remains
+unverified; do not expose the comments to an agent as a workaround.
+The [gateway pinned by the worker](https://github.com/github/gh-aw-mcpg/blob/v0.6.0/guards/github-guard/rust-guard/src/labels/helpers.rs)
+trusts the Copilot coding agent but does not list the distinct code-review bot
+among its built-in trusted actors; the review API reports that bot as
+`CONTRIBUTOR` on [#140](https://github.com/jplane/aw-test/pull/140).
+The newer [gateway v0.6.1](https://github.com/github/gh-aw-mcpg/blob/v0.6.1/guards/github-guard/rust-guard/src/labels/helpers.rs)
+also omits that reviewer from its built-in trusted actors, so upgrading alone
+does not establish the missing authorization.
+[Copilot automations](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations)
+are documented for private and internal repositories only; this repository
+is public.
+
+The [CI evidence reader](../.github/aw/standard_ci.cjs) classifies the four
+required GitHub Actions checks for an exact PR head, distinguishing failures
+that might be repaired from pending, canceled and ambiguous results. It
+rechecks the PR revision and is not connected to a finisher. The classifier
+accepted the existing successful checks on
+[#140](https://github.com/jplane/aw-test/pull/140); new App-origin PR checks,
+reruns and event timing still require live testing.
+
+The [standard gate prototype](../.github/workflows/factory-standard-gate.yml)
+is hard-disabled. GitHub check results attach to commits, so a pass-through
+success for a non-enrolled PR could also apply to an automation candidate
+with the same head. The prototype deliberately fails non-App PRs and must not
+be made required or enabled until this isolation issue, elevated and ordinary
+PR behavior, event reconciliation and external-state races are resolved and
+tested. It neither enrolls PRs in auto-merge nor resolves review feedback.
+
+The [ledger helper](../.github/aw/standard_ledger.cjs) reserves rounds using
+an expected-head commit to a separate branch, so concurrent reservations do
+not silently overwrite one another. It can record a reserved repair only after
+checking the current PR head, App-authored verified commit and direct parent;
+the [chain matcher](../.github/aw/standard_repair_chain.cjs) requires a receipt
+for every later commit. These helpers are not connected to a workflow and
+cannot establish ledger trust on their own. Before use, the ledger branch must
+be created and protected against unauthorized writes. Recovery after a crash
+between publication and recording checks a signed commit's reservation
+fingerprint and exact parent; it has only been tested with mocked GitHub
+responses. Until ledger protection, App signing and recovery are verified
+live, the admission verifier rejects every later head.
+The [protection audit](../.github/aw/standard_protection.cjs) requires
+effective creation, update and deletion rules with only the automation App
+allowed to bypass them, on separate exact ledger and worker-branch patterns.
+Reading bypass actors requires a ruleset administrator; do not grant the
+automation App administration permissions just to run this audit. Its checks
+do not establish the ledger's initial history or protect against an
+administrator later changing the rules, and have not yet been verified
+against the future automation App. An isolated ruleset on the unused ledger
+ref was created with the existing review App solely to verify the API schema,
+then removed; no App permissions were changed. GitHub omitted the update
+rule's fork-sync parameter even when explicitly supplied. The audit therefore
+requires this repository to remain a non-fork, rejects an explicit enabled
+value and unknown update parameters, and does not rely on that omitted
+parameter to protect a fork. A second isolated probe rejected creation by the
+repository administrator with App-only bypass, while the same creation
+succeeded after removing the rule; the temporary branch and rule were removed.
+App-authorized bypass and ledger history are still unverified.
+
+The [publication reader](../.github/aw/standard_publication.cjs) selects the
+exact-commit push run and reuses the existing immutable release verifier. It
+distinguishes missing, pending, failed and canceled publication; the verifier
+also read the receipt and registry manifest for
+[run 52181010914](https://github.com/jplane/aw-test/actions/runs/52181010914).
+The [deployment classifier](../.github/aw/standard_deployment.cjs) correlates
+an independently verified publication with complete Azure component receipts
+for the exact merge commit and publication attempt. It distinguishes verified
+deployment, verified unchanged inputs and missing evidence; it does not treat
+a successful workflow as deployment. A
+[bounded read-only Table reader](../.github/aw/standard_deployment_evidence.py)
+and [delivery evaluator](../.github/aw/standard_delivery.cjs) connect those
+steps. A manual [delivery report](../.github/workflows/factory-delivery-report.yml)
+uses the existing lineage identity, but is not an unattended controller. The
+deployment workflow now
+records a bounded per-component outcome tied to its verified publication,
+without treating a successful job as proof of deployment. The
+[outcome reader](../.github/aw/standard_deploy_outcomes.cjs) can distinguish
+failed, canceled and not-started automatic deployments. These new artifacts
+need a post-merge live test; old runs will not have them. The local Azure
+account lacked permission to read the deployment tables, so the Table reader
+has only mock tests and needs live verification with the existing lineage
+identity. Superseded publications still need explicit reconciliation.
+
+The [GH-AW v1.5.6 PR-push handler](https://github.com/github/gh-aw/blob/v1.5.6/actions/setup/js/push_to_pull_request_branch.cjs)
+does not pass the evaluated PR head as an expected remote head to its signed
+push helper, so the proposed finisher cannot rely on that handler alone for
+the required atomic publication. The custom primitive still needs a trusted
+caller, real App credentials, and live concurrency testing. Copilot review
+completion and coverage evidence, durable admission and atomic retry state, the
+App-bound auto-merge gate, and deployment reporting also remain unverified
+or unimplemented. Unattended operation is not enabled; existing standard and
+elevated review policies remain unchanged.
+
 ## 2026-12-27: Separate app responsibilities and expand reviewed worker drafts
 
 The coding worker could not complete [issue #130](https://github.com/jplane/aw-test/issues/130):

@@ -21,6 +21,14 @@ unverified.
 See the [Azure runbook](../AZURE.md#factory-telemetry-rollout) and actual runs
 for rollout status.
 
+Unattended standard-scope delivery is under development, not active. The
+proposed flow reserves at most two CI repairs and five review repairs for newly
+admitted issues; elevated work retains designated-owner approval. App
+registration, trusted feedback handling, an isolated merge gate and a separate
+post-merge end-to-end test remain blockers. See the
+[evolution diary](../agentic-evolution-diary.md) for verified evidence and
+limitations.
+
 The stages below describe historical milestones and possible future work,
 not an inventory of currently enabled workflows.
 
