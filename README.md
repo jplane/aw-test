@@ -58,6 +58,7 @@ accepts signed review events and dispatches a fixed review gate. Learn can
 turn observed patterns into human-triaged findings, subject to its gates.
 Automation settings and missing data must not be mistaken for successful runs.
 
+[Worker scope](docs/factory/worker-scope.md) ·
 [Factory roadmap](docs/factory/ROADMAP.md) ·
 [Dashboard and preview](src/factory/dashboard/README.md) ·
 [Azure deployment and operations](docs/AZURE.md) ·
