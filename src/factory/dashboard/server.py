@@ -1404,8 +1404,10 @@ def review_status(github, pr, previous=None):
     )
     decisions = review_decisions(pr, reviews, events or [])
     decisions.update(pull_reopening(events, previous or {}))
-    decisions["review_unknown"] = data.get("data") is None or bool(
-        data.get("truncated")
+    decisions["review_unknown"] = (
+        data.get("data") is None
+        or bool(data.get("error"))
+        or bool(data.get("truncated"))
     )
     if requested:
         decisions["review_required"] = True

@@ -24,8 +24,9 @@ current worker attempt and reported usage. Follow a failed check to GitHub,
 or **Changes** to review the diff. An outstanding change request keeps the
 issue in Validate across pushes. A review request is informational, not a
 merge requirement. A maintainer merges manually; approval is optional.
-Missing review data is reported as partial attention coverage, not as a
-failed required check.
+Missing review data leaves the PR in Validate with **Review status unknown**
+and partial attention coverage; it is not treated as a failed required check
+or an approval requirement.
 **Deployments** shows pending work, verified history, serving revisions and
 publication links. **Activity** opens relay, worker and workflow status.
 If an alert source is incomplete, **Needs attention** shows a lower bound

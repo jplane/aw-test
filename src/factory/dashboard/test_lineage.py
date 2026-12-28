@@ -788,7 +788,7 @@ class FlowTests(unittest.TestCase):
             check["conclusion"] = "success"
         self.assertEqual(pr_state(pr, checks)[0], "validate")
 
-    def test_retired_gate_and_unknown_review_do_not_require_approval(self):
+    def test_unknown_reviews_are_not_reported_ready_to_ship(self):
         snap = fixture()
         snap["pulls"]["data"] = [
             {"number": 9, "issue_numbers": [7], "draft": False, "review_unknown": True}
@@ -799,12 +799,51 @@ class FlowTests(unittest.TestCase):
         )
         snap["checks"]["9"] = checks
         result = project(snap)
-        self.assertEqual(result["pending"], [{"issue": 7, "prs": [9]}])
+        self.assertEqual(result["pending"], [])
+        self.assertEqual(result["items"][0]["status"], "Review status unknown")
         self.assertTrue(result["attention_partial"])
         checks["data"]["check_runs"][-1].update(
             status="completed", conclusion="failure"
         )
+        self.assertEqual(
+            pr_state(snap["pulls"]["data"][0], checks),
+            ("validate", "Review status unknown", None),
+        )
+        snap["pulls"]["data"][0]["review_unknown"] = False
         self.assertEqual(pr_state(snap["pulls"]["data"][0], checks)[0], "delivery")
+
+    def test_unavailable_review_reads_keep_their_status_unknown(self):
+        github = Mock()
+        pr = {"number": 9, "draft": False, "user": {"id": 1}}
+        for reviews, expected in (
+            ({"data": None, "error": "timeout"}, "Review status unknown"),
+            ({"data": [], "truncated": True}, "Review status unknown"),
+            ({"data": [], "error": "incomplete"}, "Review status unknown"),
+            ({"data": []}, "Awaiting merge"),
+        ):
+            with self.subTest(reviews=reviews):
+                github.get.side_effect = lambda path: (
+                    reviews if "/reviews?" in path else {"data": []}
+                )
+                state = pr_state({**pr, **review_status(github, pr)}, evidence())
+                self.assertEqual(state[1], expected)
+        github.get.side_effect = lambda path: (
+            {
+                "data": [
+                    {
+                        "user": {"id": 2, "type": "User"},
+                        "state": "CHANGES_REQUESTED",
+                    }
+                ],
+                "truncated": True,
+            }
+            if "/reviews?" in path
+            else {"data": []}
+        )
+        self.assertEqual(
+            pr_state({**pr, **review_status(github, pr)}, evidence())[1],
+            "Changes requested",
+        )
 
     def test_optional_copilot_review_does_not_block_merge_readiness(self):
         checks = evidence()

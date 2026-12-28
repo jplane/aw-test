@@ -128,6 +128,8 @@ def pr_state(pr, result):
         or gate.get("conclusion") != "success"
     ):
         return "validate", "Checks unknown", None
+    if pr.get("review_unknown"):
+        return "validate", "Review status unknown", None
     if pr.get("review_required"):
         return "approve", "Optional review requested", None
     return "delivery", "Awaiting merge", None
