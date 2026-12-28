@@ -731,7 +731,7 @@ function jobs(items, base) {
     items.map((job) => {
       const status = job.conclusion || job.status || "Unknown";
       const style =
-        job.optional_review
+        job.optional_review || job.provenance_unknown
           ? "review"
           : status === "success"
           ? "good"
@@ -748,7 +748,7 @@ function jobs(items, base) {
           icon(style),
           valid(job.id) ? gh(job.name || "Check", base + job.id) : job.name || "Check",
         ),
-        small(`${job.optional_review ? "Optional review · " : ""}${status} · ${duration}`),
+        small(`${job.optional_review ? "Optional review · " : job.provenance_unknown ? "Unverified check · " : ""}${status} · ${duration}`),
       );
       item.title = [job.name, job.started_at, job.completed_at].filter(Boolean).join(" · ");
       return item;

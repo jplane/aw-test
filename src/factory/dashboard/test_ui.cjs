@@ -72,6 +72,18 @@ test("Focus labels a failed Copilot review as optional", async () => {
   assert.match(text(ui), /copilot-pull-request-reviewer.*Optional review · failure/);
 });
 
+test("Focus identifies checks with unknown provenance", async () => {
+  const data = fixture();
+  data.checks["445"].data.check_runs.push({
+    name: "Publish review decision",
+    status: "completed",
+    conclusion: "failure",
+    provenance_unknown: true,
+  });
+  const ui = await setup(data, { hash: "#view=focus&issue=433" });
+  assert.match(text(ui), /Publish review decision.*Unverified check · failure/);
+});
+
 test("age excludes untracked work from time buckets but keeps it accessible", async () => {
   const data = fixture();
   data.flow.items[0].since = null;
