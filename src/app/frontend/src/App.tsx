@@ -1,3 +1,4 @@
+// Temporary shared-head review isolation probe; do not merge.
 import { InteractionRequiredAuthError, InteractionStatus } from '@azure/msal-browser';
 import { useMsal } from '@azure/msal-react';
 import { useMemo, useState } from 'react';
