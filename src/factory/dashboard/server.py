@@ -40,12 +40,7 @@ OWNER = "jplane"
 REPO = "aw-test"
 API = f"https://api.github.com/repos/{OWNER}/{REPO}"
 WEB = f"https://github.com/{OWNER}/{REPO}"
-REVIEW_GATE_TITLES = {
-    "Factory review satisfied": "accepted",
-    "Awaiting current-head owner approval": "approval_required",
-    "PR head changed; rerun review": "head_changed",
-    "Factory review evaluation failed": "evaluation_error",
-}
+VALIDATION_APP_ID = 6304265
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -59,7 +54,7 @@ WORKER_JOB_PATHS = {
     ".github/workflows/backend-ci.yml",
     ".github/workflows/frontend-ci.yml",
     ".github/workflows/dashboard-ci.yml",
-    ".github/workflows/factory-review-gate.yml",
+    ".github/workflows/factory-validation-gate.yml",
     ".github/workflows/publish-images.yml",
     ".github/workflows/deploy-azure.yml",
 }
@@ -308,12 +303,13 @@ def sanitize_check_result(result):
         output = check.get("output")
         title = output.get("title") if isinstance(output, dict) else None
         if (
-            check.get("name") == "factory-review"
+            check.get("name") == "factory-validation"
             and isinstance(app, dict)
+            and app.get("id") == VALIDATION_APP_ID
             and app.get("slug") == "aw-test-review-app"
-            and title in REVIEW_GATE_TITLES
+            and title == "Factory validation passed"
         ):
-            sanitized["review_outcome"] = REVIEW_GATE_TITLES[title]
+            sanitized["validation_outcome"] = "accepted"
         sanitized_checks.append(sanitized)
     result["data"] = {"check_runs": sanitized_checks}
     return result
@@ -1185,13 +1181,9 @@ def review_timing(reviews, events):
 
 def review_decisions(pr, reviews, events=()):
     """Apply the same human review decisions to live and collected PRs."""
-    head = _validated_head_sha(pr)
     latest = {}
     decisions = []
     author = (pr.get("user") or {}).get("id")
-    worker = bool(
-        re.fullmatch(r"factory/issue-[1-9][0-9]*", pr["head"].get("ref") or "")
-    )
     for review in sorted(
         reviews,
         key=lambda r: (r.get("submitted_at") or "", r.get("id", 0)),
@@ -1205,17 +1197,12 @@ def review_decisions(pr, reviews, events=()):
         ):
             latest[user["id"]] = review
             decisions.append(review)
-    # A push does not clear a change request or restore a superseded approval.
-    approved = head is not None and any(
-        review["state"] == "APPROVED" and review.get("commit_id") == head
-        for review in latest.values()
-    )
     return {
         **review_timing(decisions, events),
         "changes_requested": any(
             r["state"] == "CHANGES_REQUESTED" for r in latest.values()
         ),
-        "review_required": worker and not approved,
+        "review_required": False,
     }
 
 

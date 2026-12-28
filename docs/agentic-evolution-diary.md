@@ -7,6 +7,31 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Stage the independent validation check
+
+The trusted validation workflow rejected a manifest-script edit on
+[probe #165](https://github.com/jplane/aw-test/pull/165), accepted the restored
+script, and ran again after retargeting. The independent App also passed an
+[ordinary PR probe #166](https://github.com/jplane/aw-test/pull/166). Both
+probes were closed without merging. Branch protection now requires
+`factory-validation` from App 6304265 alongside the existing `factory-review`
+and four CI checks; the old gate remains required during the transition.
+
+The dashboard change in this PR targets the **subsequent** cutover, when
+`factory-review` is no longer required: it recognizes the App-bound validation
+check and labels explicit review requests as optional. Do not deploy this
+dashboard change before that branch-protection change, or it could report
+readiness while the old required gate is absent. Shared-head checks remain
+commit-bound, not PR-specific.
+
+The [real worker run](https://github.com/jplane/aw-test/actions/runs/52336342460)
+created [draft #167](https://github.com/jplane/aw-test/pull/167) as
+`github-actions[bot]`. Its frontend, backend, and dashboard PR runs entered
+`action_required`; no validation check or Copilot review was visible in the
+initial observation. Do not treat this as proof that automatic review works.
+Publication identity and downstream event delivery still need resolution
+before the cutover. The relay and existing credentials remain active.
+
 ## 2026-12-28: Simplify factory merge policy
 
 The maintainer chose optional approvals for all PRs and manual merges, with

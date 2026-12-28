@@ -645,11 +645,11 @@ class CollectorTests(unittest.TestCase):
         ]
         checks.append(
             {
-                "name": "factory-review",
+                "name": "factory-validation",
                 "status": "completed",
                 "conclusion": "success",
-                "app": {"slug": "aw-test-review-app"},
-                "output": {"title": "Factory review satisfied"},
+                "app": {"slug": "aw-test-review-app", "id": 6304265},
+                "output": {"title": "Factory validation passed"},
             }
         )
         review = {

@@ -16,21 +16,23 @@ oldest known entrants appear first. Select a lane for its full queue.
 | Triage | `factory:ready`, waiting for work or a handoff. |
 | Build | An admitted worker is active, before a PR opens. |
 | Validate | A linked draft, pending checks/review, failures or changes requested. |
-| Approve | Required checks have cleared and a human decision is outstanding. |
+| Review (optional) | Required checks have cleared and an explicit human review is requested. |
 
 **Focus** opens when you select a card or issue alert. Select a different
 stage or page through its issues. Inspect each linked PR, check duration,
 current worker attempt and reported usage. Follow a failed check to GitHub,
 or **Changes** to review the diff. An outstanding change request keeps the
-issue in Validate across pushes. Only a reviewer's latest decision can count
-as approval, and it must match the current head. Automatic clearances bypass Approve.
+issue in Validate across pushes. A review request is informational, not a
+merge requirement. A maintainer merges manually; approval is optional.
+Missing review data is reported as partial attention coverage, not as a
+failed required check.
 **Deployments** shows pending work, verified history, serving revisions and
 publication links. **Activity** opens relay, worker and workflow status.
 If an alert source is incomplete, **Needs attention** shows a lower bound
 such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
 coverage. Only a complete, current read shows **Nothing waiting**.
 Known failed checks and requested changes remain visible together. Partial
-checks keep the PR in Validate, never Approve or Waiting to ship.
+checks keep the PR in Validate, never Review or Waiting to ship.
 **Failed to start** links directly to the workflow run, even when startup
 failed before a worker could be associated with an issue.
 **Worker timed out** opens the affected issue in Triage. A newer admitted
@@ -41,17 +43,16 @@ but the collector has not yet recorded its outcome.
 
 **Age** groups the same issues by elapsed time in their current stage:
 under 30 minutes, 30 minutes to 2 hours, 2 to 24 hours, or at least one day.
-Select a tile to return to Focus. Mandatory worker review starts when the
-required checks clear, even without a named reviewer. Explicit requests,
-including owner reviews, use the later of check completion and the current
-request. Requested changes return work to Validate; the approval wait resumes
+Select a tile to return to Focus. Explicit review requests use the later of
+check completion and the current request. Requested changes return work to
+Validate; the review wait resumes
 when the last change request is approved or dismissed. Overlapping requests
 count as one block. Dismissing a request already cleared by a newer approval
 does not restart the wait. If changes are requested again after checks clear
 and the previous block ends, Validate starts at the new request even when
 both decisions arrived between refreshes. If GitHub omits the dismissal event
 or only shows a previous request round, the age stays unknown. After a PR
-reopens, neither Validate nor Approve counts time before the latest reopening.
+reopens, neither Validate nor Review counts time before the latest reopening.
 Incomplete PR event history leaves the wait unknown.
 Issues with no reliable start are listed separately.
 
@@ -87,7 +88,7 @@ one minute; automatic refresh starts off.
   the original delivery time or restarting the seven-day window. An issue
   with only unchanged components has no cycle sample.
   **Waiting to ship** lists each PR ready to merge or awaiting rollout,
-  even when another PR keeps the same issue in Validate or Approve or the
+  even when another PR keeps the same issue in Validate or Review or the
   linked issue has closed.
 - **Service health:** select 15m, 1h or 24h. Application shows requests/s,
   5xx fraction and p95 latency. Dashboard and relay show operations/s,

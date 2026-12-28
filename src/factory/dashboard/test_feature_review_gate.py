@@ -10,15 +10,15 @@ dashboard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dashboard)
 
 
-def check_result(app_slug, title):
+def check_result(app_slug, title, app_id=6304265):
     return {
         "data": {
             "check_runs": [
                 {
-                    "name": "factory-review",
+                    "name": "factory-validation",
                     "status": "completed",
-                    "conclusion": "failure",
-                    "app": {"slug": app_slug},
+                    "conclusion": "success",
+                    "app": {"slug": app_slug, "id": app_id},
                     "output": {"title": title, "summary": "private review details"},
                 }
             ]
@@ -27,32 +27,35 @@ def check_result(app_slug, title):
     }
 
 
-class ReviewGateSanitizationTests(unittest.TestCase):
+class ValidationGateSanitizationTests(unittest.TestCase):
     def test_trusted_gate_title_becomes_a_sanitized_outcome(self):
-        result = dashboard.sanitize_check_result(check_result(
-            "aw-test-review-app", "Awaiting current-head owner approval"
-        ))
+        result = dashboard.sanitize_check_result(
+            check_result("aw-test-review-app", "Factory validation passed")
+        )
         self.assertEqual(
             result["data"]["check_runs"],
             [
                 {
-                    "name": "factory-review",
+                    "name": "factory-validation",
                     "status": "completed",
-                    "conclusion": "failure",
-                    "review_outcome": "approval_required",
+                    "conclusion": "success",
+                    "validation_outcome": "accepted",
                 }
             ],
         )
         self.assertNotIn("private review details", json.dumps(result))
 
     def test_untrusted_or_unrecognized_gate_titles_do_not_set_an_outcome(self):
-        for app_slug, title in (
-            ("other-app", "Awaiting current-head owner approval"),
-            ("aw-test-review-app", "Unexpected gate result"),
+        for app_slug, title, app_id in (
+            ("other-app", "Factory validation passed", 6304265),
+            ("aw-test-review-app", "Factory validation passed", 123),
+            ("aw-test-review-app", "Unexpected gate result", 6304265),
         ):
-            with self.subTest(app_slug=app_slug, title=title):
-                result = dashboard.sanitize_check_result(check_result(app_slug, title))
+            with self.subTest(app_slug=app_slug, title=title, app_id=app_id):
+                result = dashboard.sanitize_check_result(
+                    check_result(app_slug, title, app_id)
+                )
                 check = result["data"]["check_runs"][0]
-                self.assertNotIn("review_outcome", check)
+                self.assertNotIn("validation_outcome", check)
                 self.assertNotIn("app", check)
                 self.assertNotIn("output", check)

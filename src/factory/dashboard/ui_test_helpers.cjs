@@ -107,7 +107,7 @@ function fixture() {
     [433, "Fix duplicate names", "validate", 159, "CI failed", 445],
     [438, "Paginate audit history", "validate", 38, "CI running", 446],
     [442, "Polish project search", "validate", 17, "Draft", 447],
-    [431, "Restore a project", "approve", 66, "Owner review", 434],
+    [431, "Restore a project", "approve", 66, "Optional review requested", 434],
   ].map(([number, title, stage, m, status, pr, run]) => ({
     number,
     title,
@@ -150,7 +150,7 @@ function fixture() {
       attention: [
         { issue: 433, pr: 445, action: "CI failed", reason: "Backend" },
         { issue: 436, run: 11, action: "Needs input" },
-        { issue: 431, pr: 434, action: "Owner review" },
+        { issue: 431, pr: 434, action: "Optional review requested" },
       ],
     },
     ai_usage: { ...usage, runs, by_workflow: [{ workflow: "Coding worker", ...usage }], available: true },
@@ -236,7 +236,7 @@ function fixture() {
         .map((i) => [
           i.pr,
           result({
-            check_runs: ["frontend", "backend", "dashboard", "factory-policy", "factory-review"].map(
+            check_runs: ["frontend", "backend", "dashboard", "factory-policy", "factory-validation"].map(
               (name, j) => ({
                 id: i.pr * 10 + j,
                 name,

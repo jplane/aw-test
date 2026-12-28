@@ -20,8 +20,8 @@ def evidence():
         }
         for name in sorted(REQUIRED)
     ]
-    gate = next(check for check in checks if check["name"] == "factory-review")
-    gate.update(review_outcome="approval_required", conclusion="failure")
+    gate = next(check for check in checks if check["name"] == "factory-validation")
+    gate.update(validation_outcome="accepted")
     return {"data": {"check_runs": checks}}
 
 
@@ -44,7 +44,7 @@ def fixture():
 
 
 class FlowTests(unittest.TestCase):
-    def test_human_review_is_specific_to_current_head_and_can_be_revoked(self):
+    def test_human_approval_is_optional_and_change_requests_remain_visible(self):
         github = Mock()
         pr = {
             "number": 8,
@@ -61,7 +61,7 @@ class FlowTests(unittest.TestCase):
                     "state": "APPROVED",
                 }
             )
-        self.assertTrue(review_status(github, pr)["review_required"])
+        self.assertFalse(review_status(github, pr)["review_required"])
         current = {
             "user": {"id": 3, "type": "User"},
             "commit_id": "a" * 40,
@@ -94,9 +94,9 @@ class FlowTests(unittest.TestCase):
         github.get.side_effect = lambda path: {"data": list(reversed(reviews))}
         checks = evidence()
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
         )
-        gate.update(review_outcome="accepted", conclusion="success")
+        gate.update(validation_outcome="accepted", conclusion="success")
 
         def stage():
             return pr_state({**pr, **review_status(github, pr)}, checks)[0]
@@ -105,7 +105,7 @@ class FlowTests(unittest.TestCase):
         reviews.append(
             {"id": 4, "user": reviewer, "commit_id": other, "state": "APPROVED"}
         )
-        self.assertEqual(stage(), "approve")
+        self.assertEqual(stage(), "delivery")
         reviews.append(
             {"id": 5, "user": reviewer, "commit_id": head, "state": "APPROVED"}
         )
@@ -113,15 +113,15 @@ class FlowTests(unittest.TestCase):
         reviews.append(
             {"id": 6, "user": reviewer, "commit_id": other, "state": "DISMISSED"}
         )
-        self.assertEqual(stage(), "approve")
+        self.assertEqual(stage(), "delivery")
 
     def test_late_review_request_starts_approval_wait_after_checks(self):
         snap = fixture()
         checks = evidence()
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
         )
-        gate.update(review_outcome="accepted", conclusion="success")
+        gate.update(validation_outcome="accepted", conclusion="success")
         snap["checks"]["9"] = checks
         history = {"cutover": NOW - DAY}
         pr = {
@@ -171,7 +171,7 @@ class FlowTests(unittest.TestCase):
                     self.assertEqual(item["stage"], "approve")
                     self.assertEqual(item["since"], expected)
 
-    def test_owner_gate_respects_a_later_explicit_request_or_unknown_request_time(self):
+    def test_review_request_uses_later_request_or_unknown_request_time(self):
         snap = fixture()
         snap["checks"]["9"] = evidence()
         pr = {
@@ -189,7 +189,7 @@ class FlowTests(unittest.TestCase):
             with self.subTest(requested=requested):
                 pr["review_requested_at"] = requested
                 item = project(snap, {"cutover": NOW - DAY})["items"][0]
-                self.assertEqual(item["status"], "Owner review")
+                self.assertEqual(item["status"], "Optional review requested")
                 self.assertEqual(item["since"], expected)
 
     def test_a_pending_reviewer_cannot_inherit_a_previous_rounds_request_time(self):
@@ -220,7 +220,7 @@ class FlowTests(unittest.TestCase):
         events.append({**events[0], "created_at": "2024-12-31T23:59:50Z"})
         self.assertEqual(review_status(github, pr)["review_requested_at"], NOW - 10)
 
-    def test_implicit_worker_review_wait_starts_at_checks_without_a_request_event(self):
+    def test_worker_does_not_wait_for_an_unrequested_approval(self):
         snap = fixture()
         pr = {
             "number": 9,
@@ -234,13 +234,13 @@ class FlowTests(unittest.TestCase):
         snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
         checks = evidence()
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
         )
-        gate.update(review_outcome="accepted", conclusion="success")
+        gate.update(validation_outcome="accepted", conclusion="success")
         snap["checks"]["9"] = checks
         result = project(snap, {"cutover": NOW - DAY})
-        self.assertEqual(result["items"][0]["stage"], "approve")
-        self.assertEqual(result["items"][0]["since"], NOW - 60)
+        self.assertEqual(result["pending"], [{"issue": 7, "prs": [9]}])
+        self.assertEqual(result["items"], [])
 
     def test_wait_resumes_only_after_the_last_change_request_clears(self):
         snap = fixture()
@@ -268,7 +268,9 @@ class FlowTests(unittest.TestCase):
                     "submitted_at": f"2024-12-31T23:59:{second}Z",
                 }
             )
-            snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+            snap["pulls"]["data"] = [
+                {**pr, **review_status(github, pr), "review_required": True}
+            ]
             item = project(snap, {"cutover": NOW - DAY})["items"][0]
             self.assertEqual(item["stage"], "validate" if second < 40 else "approve")
         self.assertEqual(item["since"], NOW - 20)
@@ -317,7 +319,9 @@ class FlowTests(unittest.TestCase):
                     if path.startswith("/issues/9/events?")
                     else {"data": [review]}
                 )
-                snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+                snap["pulls"]["data"] = [
+                    {**pr, **review_status(github, pr), "review_required": True}
+                ]
                 item = project(snap, {"cutover": NOW - DAY})["items"][0]
                 self.assertEqual(item["stage"], "approve")
                 self.assertEqual(item["since"], expected)
@@ -408,7 +412,9 @@ class FlowTests(unittest.TestCase):
                     {"data": list(reversed(reviews))},
                     {"data": [dismissal]},
                 ]
-                snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
+                snap["pulls"]["data"] = [
+                    {**pr, **review_status(github, pr), "review_required": True}
+                ]
                 item = project(snap, {"cutover": NOW - DAY})["items"][0]
                 self.assertEqual(item["stage"], "approve")
                 self.assertEqual(item["since"], expected)
@@ -616,14 +622,21 @@ class FlowTests(unittest.TestCase):
             for draft, stage in ((True, "validate"), (False, "approve")):
                 with self.subTest(stage=stage, source=source):
                     snap["pulls"]["data"] = [
-                        {**pr, "draft": draft, **review_status(github, pr)}
+                        {
+                            **pr,
+                            "draft": draft,
+                            **review_status(github, pr),
+                            "review_required": True,
+                        }
                     ]
                     item = project(snap, history)["items"][0]
                     self.assertEqual(item["stage"], stage)
                     self.assertEqual(item["since"], expected)
 
         github.get.side_effect = [{"data": []}, {"data": events}]
-        snap["pulls"]["data"] = [{**pr, "draft": False, **review_status(github, pr)}]
+        snap["pulls"]["data"] = [
+            {**pr, "draft": False, **review_status(github, pr), "review_required": True}
+        ]
         snap["checks"]["9"]["data"]["check_runs"][0]["completed_at"] = (
             "2024-12-31T23:59:50Z"
         )
@@ -681,13 +694,15 @@ class FlowTests(unittest.TestCase):
         snap["checks"]["9"] = evidence()
         self.assertFalse(lane("validate", 300)["attention"])
         pr["draft"] = False
+        pr["review_required"] = True
         self.assertEqual(lane("approve", 60)["attention"][0]["pr"], 9)
         gate = next(
             c
             for c in snap["checks"]["9"]["data"]["check_runs"]
-            if c["name"] == "factory-review"
+            if c["name"] == "factory-validation"
         )
-        gate.update(review_outcome="accepted", conclusion="success")
+        gate.update(validation_outcome="accepted", conclusion="success")
+        pr["review_required"] = False
         cleared = project(snap, history)
         self.assertEqual(cleared["items"], [])
         self.assertEqual(cleared["pending"], [{"issue": 7, "prs": [9]}])
@@ -745,9 +760,27 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(pr_state(pr, checks)[0], "validate")
         checks = evidence()
         for check in checks["data"]["check_runs"]:
-            check.pop("review_outcome", None)
+            check.pop("validation_outcome", None)
             check["conclusion"] = "success"
         self.assertEqual(pr_state(pr, checks)[0], "validate")
+
+    def test_retired_gate_and_unknown_review_do_not_require_approval(self):
+        snap = fixture()
+        snap["pulls"]["data"] = [
+            {"number": 9, "issue_numbers": [7], "draft": False, "review_unknown": True}
+        ]
+        checks = evidence()
+        checks["data"]["check_runs"].append(
+            {"name": "factory-review", "status": "in_progress", "conclusion": None}
+        )
+        snap["checks"]["9"] = checks
+        result = project(snap)
+        self.assertEqual(result["pending"], [{"issue": 7, "prs": [9]}])
+        self.assertTrue(result["attention_partial"])
+        checks["data"]["check_runs"][-1].update(
+            status="completed", conclusion="failure"
+        )
+        self.assertEqual(pr_state(snap["pulls"]["data"][0], checks)[0], "delivery")
 
     def test_issue_needs_every_pr_and_component_with_a_known_first_ready(self):
         snap = fixture()
@@ -925,9 +958,9 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(validating["pending"], [{"issue": 7, "prs": [8]}])
         pr["draft"] = False
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
         )
-        gate.update(review_outcome="accepted", conclusion="success")
+        gate.update(validation_outcome="accepted", conclusion="success")
         self.assertEqual(
             project(snap, history)["pending"], [{"issue": 7, "prs": [8, 9]}]
         )
@@ -944,9 +977,9 @@ class FlowTests(unittest.TestCase):
         gate = next(
             c
             for c in snap["checks"]["9"]["data"]["check_runs"]
-            if c["name"] == "factory-review"
+            if c["name"] == "factory-validation"
         )
-        gate.update(review_outcome="accepted", conclusion="success")
+        gate.update(validation_outcome="accepted", conclusion="success")
         history = {
             "cutover": NOW - 8 * DAY,
             "merges": [
@@ -961,6 +994,7 @@ class FlowTests(unittest.TestCase):
         }
         for draft, stage in ((True, "validate"), (False, "approve")):
             sibling["draft"] = draft
+            sibling["review_required"] = not draft
             for order in ([ready, sibling], [sibling, ready]):
                 with self.subTest(stage=stage, first=order[0]["number"]):
                     snap["pulls"]["data"] = order
@@ -1068,14 +1102,22 @@ class FlowTests(unittest.TestCase):
 
     def test_shipping_readiness_does_not_require_the_issue_to_still_be_open(self):
         snap = fixture()
-        snap["pulls"]["data"] = [{"number": 9, "issue_numbers": [7, 8], "draft": False}]
+        snap["pulls"]["data"] = [
+            {
+                "number": 9,
+                "issue_numbers": [7, 8],
+                "draft": False,
+                "review_required": True,
+            }
+        ]
         checks = evidence()
         snap["checks"]["9"] = checks
         self.assertEqual({a["issue"] for a in project(snap)["attention"]}, {7, 8})
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-review"
+            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
         )
-        gate.update(review_outcome="accepted", conclusion="success")
+        gate.update(validation_outcome="accepted", conclusion="success")
+        snap["pulls"]["data"][0]["review_required"] = False
         result = project(snap)
         self.assertEqual(
             result["pending"], [{"issue": 7, "prs": [9]}, {"issue": 8, "prs": [9]}]
