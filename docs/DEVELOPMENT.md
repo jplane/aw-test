@@ -465,11 +465,20 @@ The manual `factory-app-preflight.yml` workflow verifies the separately
 installed factory automation App without modifying repository content. Its
 main-restricted `aw-test-dev-otel` environment needs the
 `FACTORY_AUTOMATION_APP_CLIENT_ID` variable and
-`FACTORY_AUTOMATION_APP_PRIVATE_KEY` secret. After this workflow is merged,
-run `gh workflow run factory-app-preflight.yml --ref main` and inspect the
+`FACTORY_AUTOMATION_APP_PRIVATE_KEY` secret. Run
+`gh workflow run factory-app-preflight.yml --ref main` and inspect the
 result. It requests a token scoped to this repository and verifies the App,
 bot and configured permissions; it does not verify signed commits, branch
 protection, events or merging. It does not enable unattended automation.
+
+After review and merge, the manual `factory-app-publication-probe.yml`
+workflow can create one temporary, App-authored draft PR per run attempt from `main`.
+It verifies the App and a signed, expected-head commit before opening the PR.
+Do not merge the probe PR. Inspect its CI and review events, then close it and
+delete its `factory/app-probe-<run>-<attempt>` branch only after verifying the
+head has not changed. Failed runs can leave a branch or PR for inspection;
+they never delete one automatically. The probe does not test the worker's
+protected branch rules or merging and does not enable unattended automation.
 
 ## Issue research
 
