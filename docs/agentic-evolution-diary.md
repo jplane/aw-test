@@ -28,6 +28,7 @@ not revoke the GitHub credential at its issuer; issuer-side revocation remains
 an operator task. The Actions event policy now names only the surviving
 validation gate and retains its previous allowed events. A separate
 [post-cleanup lineage run](https://github.com/jplane/aw-test/actions/runs/52370517944)
+and [live smoke](https://github.com/jplane/aw-test/actions/runs/52370511558)
 passed. The earlier full foundation what-if still has unresolved table-role
 expressions and unrelated platform differences; it was not applied.
 
