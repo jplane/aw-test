@@ -16,6 +16,8 @@ script, and ran again after retargeting. The independent App also passed an
 probes were closed without merging. Branch protection now requires
 `factory-validation` from App 6304265 alongside the existing `factory-review`
 and four CI checks; the old gate remains required during the transition.
+The three disabled experimental branch-integrity, ledger-only and worker-only
+rulesets were removed; the active Copilot review ruleset remains enabled.
 
 The dashboard change in this PR targets the **subsequent** cutover, when
 `factory-review` is no longer required: it recognizes the App-bound validation
