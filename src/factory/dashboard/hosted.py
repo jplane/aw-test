@@ -143,9 +143,6 @@ def create_app(preview_port=None):
             )
             factory_telemetry.record("dashboard.request", outcome, started)
 
-    def relay():
-        return status.relay() if status else {"enabled": False}
-
     def remember_runs(result, workflows):
         ids = {
             item.get("id")
@@ -182,7 +179,6 @@ def create_app(preview_port=None):
             value = copy.deepcopy(cached)
             workflows = value.get("workflows", {}).get("data")
             remember_runs(value.get("runs", {}).get("data"), workflows)
-            value["relay"] = relay()
             value["deployments"] = deployments.read()
             history = status.deployment_history() if status else None
             value["deployment_history"] = history if isinstance(history, dict) else None

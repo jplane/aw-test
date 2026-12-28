@@ -5,7 +5,7 @@ param prefix string
 param tenantId string
 
 var suffix = uniqueString(subscription().id, resourceGroup().id)
-var identityNames = ['api', 'migration', 'bootstrap', 'dashboard', 'relay', 'collector', 'validation', 'deploy-app', 'deploy-dashboard', 'deploy-relay', 'learn', 'lineage']
+var identityNames = ['api', 'migration', 'bootstrap', 'dashboard', 'collector', 'validation', 'deploy-app', 'deploy-dashboard', 'learn', 'lineage']
 
 resource identities 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = [for name in identityNames: {
   name: '${prefix}-${name}'
@@ -151,15 +151,15 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
 
 resource collectorWriter 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: rule
-  name: guid(rule.id, identities[5].id, 'monitoring-metrics-publisher')
+  name: guid(rule.id, identities[4].id, 'monitoring-metrics-publisher')
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '3913510d-42f4-4e42-8a64-420c390055eb')
-    principalId: identities[5].properties.principalId
+    principalId: identities[4].properties.principalId
     principalType: 'ServicePrincipal'
   }
 }
 
-resource logReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [6]: {
+resource logReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [5]: {
   scope: workspace
   name: guid(workspace.id, identities[index].id, 'log-reader')
   properties: {
@@ -169,7 +169,7 @@ resource logReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for 
   }
 }]
 
-resource metricReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [3, 6, 10]: {
+resource metricReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [3, 5, 8]: {
   scope: metrics
   name: guid(metrics.id, identities[index].id, 'metrics-data-reader')
   properties: {

@@ -921,6 +921,26 @@ class FlowTests(unittest.TestCase):
         history["cutover"] = NOW - 950
         self.assertIsNone(project(snap, history)["median"])
 
+    def test_retired_unresolved_relay_does_not_block_or_invent_a_delivery(self):
+        history = {
+            "cutover": NOW - 8 * DAY,
+            "issues": {"7": {"first": NOW - 1000}},
+            "merges": [
+                {
+                    "issues": [7],
+                    "pr": 1,
+                    "merged": NOW - 500,
+                    "complete": True,
+                    "parts": {"app": {"at": NOW - 200}},
+                    "retired_parts": {"relay": None},
+                }
+            ],
+        }
+        result = project(fixture(), history)
+        self.assertFalse(result["pending"])
+        self.assertFalse(result["cycles"])
+        self.assertIsNone(result["median"])
+
     def test_usage_includes_only_covered_attempts_in_the_reporting_window(self):
         usage = {
             "aic": 2.5,

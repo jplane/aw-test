@@ -157,7 +157,7 @@ test("partial spend, missing values and empty deployment reads never imply zeros
   const data = fixture();
   data.ai_usage.incomplete = true;
   data.ai_usage.input_tokens = null;
-  data.deployment_history = { count: 0, components: { relay: { error: "Failed" } } };
+  data.deployment_history = { count: 0, components: { dashboard: { error: "Failed" } } };
   const ui = await setup(data);
   assert.match(ui.control("Tokens").textContent, /—.*Partial/);
   assert.match(ui.control("Deployments").textContent, /—.*Partial/);
@@ -364,9 +364,6 @@ test("attention distinguishes an empty queue from incomplete sources", async () 
       s.workflows = { data: null, error: "Unavailable" };
     },
     (s) => {
-      s.relay.state = "unknown";
-    },
-    (s) => {
       s.flow.stale = true;
     },
     (s) => {
@@ -392,6 +389,29 @@ test("attention distinguishes an empty queue from incomplete sources", async () 
   assert.match(failed.control("attention").textContent, /—/);
 });
 
+test("deployment totals show app and dashboard counts without a relay", async () => {
+  const ui = await setup(fixture());
+  assert.match(text(ui), /5 app · 1 factory/);
+});
+
+test("deployment details support current and historical release images", async () => {
+  for (const legacy of [false, true]) {
+    const data = fixture();
+    data.release = { data: { images: {
+      "app-frontend": "frontend-digest",
+      "app-backend": "backend-digest",
+      "factory-dashboard": "dashboard-digest",
+      ...(legacy ? { "factory-relay": "legacy-digest" } : {}),
+    } } };
+    const ui = await setup(data);
+    ui.control("Deployments").click();
+    const details = ui.elements.dialog.textContent;
+    assert.match(details, /dashboard-digest/);
+    if (legacy) assert.match(details, /factory-relay.*legacy-digest/);
+    else assert.doesNotMatch(details, /factory-relay/);
+  }
+});
+
 test("zero, missing and independently failed health samples stay distinct", async () => {
   const data = fixture();
   const ui = await setup(data, {
@@ -399,7 +419,7 @@ test("zero, missing and independently failed health samples stay distinct", asyn
       ok: true,
       json: async () => {
         if (url.includes("source=factory"))
-          return { services: { dashboard: { available: true, data: {} }, relay: { available: false } } };
+          return { services: { dashboard: { available: true, data: {} } } };
         if (url.includes("source=metrics"))
           return {
             sources: { metrics: { available: true, data: { request_rate: 0, error_rate: 0, p95_ms: null } } },
@@ -408,7 +428,7 @@ test("zero, missing and independently failed health samples stay distinct", asyn
       },
     }),
   });
-  assert.match(text(ui), /Application00%—Factory · DashboardNo samplesFactory · RelayUnavailable/);
+  assert.match(text(ui), /Application00%—Factory · DashboardNo samples/);
 });
 
 test("resource shortcuts use fixed Azure URLs and exclude foreign targets", async () => {

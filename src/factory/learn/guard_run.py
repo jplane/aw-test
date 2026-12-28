@@ -25,7 +25,7 @@ def main():
     backend_sha = None
     if any(item["detector"].startswith("app-") for item in evidence["candidates"]):
         prefix = os.environ["AZURE_RESOURCE_PREFIX"]
-        groups = {name: f"{prefix}-{name}" for name in ("app", "dashboard", "relay")}
+        groups = {name: f"{prefix}-{name}" for name in ("app", "dashboard")}
         cloud = CloudDeployments(
             os.environ["AZURE_SUBSCRIPTION_ID"],
             prefix,

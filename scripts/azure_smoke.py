@@ -158,23 +158,11 @@ def run(config):
         probe(config["origins"]["api"] + "/api/v1/me", statuses=(401,))
         probe(config["origins"]["frontend"] + "/")
         probe(config["origins"]["dashboard"] + "/", statuses=(302, 401))
-        probe(config["origins"]["relay"] + "/healthz")
         dashboard = {
             "id": f"/subscriptions/{config['subscriptionId']}/resourceGroups/{config['componentGroups']['dashboard']}"
             f"/providers/Microsoft.App/containerApps/{config['prefix']}-dashboard",
         }
         authentication(config, dashboard)
-        heartbeat = service.get_table_client("relaystatus").get_entity(
-            "relay", "current"
-        )
-        payload = json.loads(heartbeat["payload"])
-        if (
-            not 0 <= time.time() - heartbeat["checked_at"] < 60
-            or payload.get("running") is not True
-        ):
-            raise ValueError("Relay heartbeat is stale or stopped")
-        if any(payload["counts"][key] for key in ("failed", "retrying")):
-            raise ValueError("Relay deliveries require attention")
         trace = uuid.uuid4().hex
         request = Request(
             config["origins"]["api"] + "/api/v1/auth-mode",

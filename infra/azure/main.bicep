@@ -27,7 +27,7 @@ resource factoryDataGroup 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   tags: { project: 'aw-test', environment: 'development', lifecycle: 'factory-data' }
 }
 
-resource componentGroups 'Microsoft.Resources/resourceGroups@2024-03-01' = [for component in ['app', 'dashboard', 'relay']: {
+resource componentGroups 'Microsoft.Resources/resourceGroups@2024-03-01' = [for component in ['app', 'dashboard']: {
   name: '${prefix}-${component}'
   location: location
   tags: { project: 'aw-test', environment: 'development', lifecycle: component }
@@ -65,7 +65,6 @@ module factoryState 'state.bicep' = {
   params: {
     location: location
     prefix: prefix
-    relayPrincipalId: identities.relay.principalId
     dashboardPrincipalId: identities.dashboard.principalId
     lineagePrincipalId: identities.lineage.principalId
   }
@@ -80,7 +79,7 @@ output configuration object = {
   platformGroup: platformGroup.name
   dataGroup: dataGroup.name
   factoryDataGroup: factoryDataGroup.name
-  componentGroups: { app: componentGroups[0].name, dashboard: componentGroups[1].name, relay: componentGroups[2].name }
+  componentGroups: { app: componentGroups[0].name, dashboard: componentGroups[1].name }
   environmentId: platform.outputs.environmentId
   environmentDomain: platform.outputs.environmentDomain
   identities: identities

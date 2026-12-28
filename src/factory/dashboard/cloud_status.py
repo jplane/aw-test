@@ -9,8 +9,7 @@ from azure.core.exceptions import AzureError, ResourceNotFoundError
 from azure.data.tables import TableServiceClient
 from azure.identity import ManagedIdentityCredential
 
-STATES = ("queued", "dispatching", "retrying", "failed", "accepted")
-COMPONENTS = ("app", "dashboard", "relay")
+COMPONENTS = ("app", "dashboard")
 EVENT_LIMIT = 1000
 
 
@@ -135,48 +134,6 @@ class CloudStatus:
             return read_lineage(self.service.get_table_client("factorylineage"))
         except (AzureError, ValueError, TypeError, KeyError, OSError):
             return {"partial": True}
-
-    def relay(self):
-        try:
-            row = self.service.get_table_client("relaystatus").get_entity(
-                "relay", "current"
-            )
-            age = time.time() - row["checked_at"]
-            payload = json.loads(row["payload"])
-            if not isinstance(payload, dict):
-                raise ValueError("Invalid relay status")
-            counts = payload.get("counts")
-            if not isinstance(counts, dict) or any(
-                type(counts.get(state)) is not int or counts[state] < 0
-                for state in STATES
-            ):
-                raise ValueError("Invalid relay status")
-            if not 0 <= age < 60:
-                return {
-                    "enabled": True,
-                    "state": "stale",
-                    "reason": "Relay heartbeat is stale.",
-                }
-            healthy = (
-                payload.get("running") is True
-                and not counts["failed"]
-                and not counts["retrying"]
-            )
-            return {
-                "enabled": True,
-                "state": "up" if healthy else "error",
-                "reason": (
-                    "Relay worker responded; GitHub reviews remain authoritative."
-                    if healthy
-                    else "Worker stopped or deliveries need attention."
-                ),
-            }
-        except (AzureError, ValueError, TypeError, KeyError):
-            return {
-                "enabled": True,
-                "state": "unknown",
-                "reason": "Relay status unavailable.",
-            }
 
     def deployment_history(self):
         now = time.time()

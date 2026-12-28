@@ -204,9 +204,9 @@ class ReleaseBuildTests(unittest.TestCase):
         )
         self.assertIsNotNone(names)
         self.assertEqual(
-            set(re.findall(r'"([^"]+)"', names.group(1))), set(builder.DOCKERFILES)
+            set(re.findall(r'"([^"]+)"', names.group(1))), set(registry.IMAGE_NAMES)
         )
-        self.assertEqual(set(builder.DOCKERFILES), set(registry.IMAGE_NAMES))
+        self.assertEqual(set(builder.DOCKERFILES), set(registry.REQUIRED_IMAGE_NAMES))
 
     def test_build_manifest_contains_exact_pushed_digests(self):
         sha = "a" * 40

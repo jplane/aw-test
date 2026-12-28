@@ -28,7 +28,7 @@ Missing review data leaves the PR in Validate with **Review status unknown**
 and partial attention coverage; it is not treated as a failed required check
 or an approval requirement.
 **Deployments** shows pending work, verified history, serving revisions and
-publication links. **Activity** opens relay, worker and workflow status.
+publication links. **Activity** opens worker and workflow status.
 If an alert source is incomplete, **Needs attention** shows a lower bound
 such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
 coverage. Only a complete, current read shows **Nothing waiting**.
@@ -92,7 +92,7 @@ one minute; automatic refresh starts off.
   even when another PR keeps the same issue in Validate or Review or the
   linked issue has closed.
 - **Service health:** select 15m, 1h or 24h. Application shows requests/s,
-  5xx fraction and p95 latency. Dashboard and relay show operations/s,
+  5xx fraction and p95 latency. The dashboard shows operations/s,
   failure fraction and p95 duration. Use **Monitor**, **App Insights** or
   **Log Analytics** for investigation. **Container Apps** opens individual
   deployed resources; PostgreSQL links to its Azure resource.

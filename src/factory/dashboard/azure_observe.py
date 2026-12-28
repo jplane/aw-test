@@ -70,7 +70,7 @@ def metric_query(config, window):
 
 
 def factory_metric_query(service, environment, window):
-    if service not in ("aw-test-factory-dashboard", "aw-test-factory-relay"):
+    if service != "aw-test-factory-dashboard":
         raise ValueError("Invalid factory service")
     selector = (
         '{__name__="factory.operation.duration",'
@@ -212,7 +212,7 @@ class AzureObserve:
             if not self.config.enabled:
                 return result
             deadline = time.monotonic() + READ_BUDGET
-            for name in ("dashboard", "relay") if factory else ("metrics",):
+            for name in ("dashboard",) if factory else ("metrics",):
                 query = (
                     factory_metric_query(
                         "aw-test-factory-" + name, self.config.environment, window

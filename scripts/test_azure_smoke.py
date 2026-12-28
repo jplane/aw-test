@@ -1,11 +1,12 @@
 import copy
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import azure_common
 import azure_deploy
 import azure_smoke
 import azure_validate
+from azure.core.exceptions import AzureError
 from test_azure_deploy import configuration, release
 
 
@@ -44,6 +45,28 @@ class LiveGateTests(unittest.TestCase):
             azure_smoke.verify_receipts(self.observed, self.states, resolve=fetch)
         fetch.assert_called_once_with(self.release["manifest_digest"])
 
+    def test_table_contract_requires_a_rejected_stale_update_and_preserved_value(self):
+        row = Mock()
+        row.metadata = {"etag": "old"}
+        stale = AzureError("stale")
+        stale.status_code = 412
+        table = Mock()
+        table.get_entity.side_effect = [row, {"value": 2}]
+        table.update_entity.side_effect = [None, stale]
+        azure_validate.verify_table(table)
+        self.assertEqual(table.update_entity.call_count, 2)
+
+        table = Mock()
+        table.get_entity.return_value = row
+        with self.assertRaisesRegex(ValueError, "stale Table update"):
+            azure_validate.verify_table(table)
+
+        table = Mock()
+        table.get_entity.side_effect = [row, {"value": 3}]
+        table.update_entity.side_effect = [None, stale]
+        with self.assertRaisesRegex(ValueError, "not preserved"):
+            azure_validate.verify_table(table)
+
     def test_healthy_candidate_changed_image_or_unfinished_operation_cannot_pass(self):
         for field in ("revision", "image", "source_sha", "operation", "last_error"):
             with self.subTest(field=field):
@@ -52,11 +75,13 @@ class LiveGateTests(unittest.TestCase):
                     copy.deepcopy(self.states),
                 )
                 if field == "operation":
-                    states["relay"]["operation"] = {"claim": "in-flight"}
+                    states["dashboard"]["operation"] = {"claim": "in-flight"}
                 elif field == "last_error":
-                    states["relay"]["last_error"] = "mutation failed"
+                    states["dashboard"]["last_error"] = "mutation failed"
                 else:
-                    observed["components"]["relay"]["revisions"][0][field] = "changed"
+                    observed["components"]["dashboard"]["revisions"][0][field] = (
+                        "changed"
+                    )
                 with self.assertRaises(ValueError):
                     azure_smoke.verify_receipts(
                         observed, states, resolve=lambda reference: self.release

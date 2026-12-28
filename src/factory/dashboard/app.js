@@ -240,7 +240,7 @@ function deployDetail() {
       ? snapshot.flow.pending.map((p) => row(issueLink(p.issue), p.prs.map(prLink)))
       : row("None observed"),
     node("h3", "", "Serving revisions"),
-    ...["app", "dashboard", "relay"].map((name) =>
+    ...["app", "dashboard"].map((name) =>
       row(
         bold(title(name)),
         parts[name]?.state || "—",
@@ -261,7 +261,7 @@ function deployDetail() {
       gh("Publications", "actions/workflows/publish-images.yml"),
     ),
     release && node("h3", "", "Published images"),
-    ...(release ? publicationImages.map((name) => row(name, span("meta", release.images[name]))) : []),
+    ...(release ? publicationImages.filter((name) => name in release.images).map((name) => row(name, span("meta", release.images[name]))) : []),
   );
 }
 function metrics() {
@@ -269,7 +269,7 @@ function metrics() {
     f = snapshot.flow,
     d = snapshot.deployment_history;
   const component = (name) => d?.components?.[name]?.count;
-  const counts = ["app", "dashboard", "relay"].map(component);
+  const counts = ["app", "dashboard"].map(component);
   const limited = Object.values(d?.components || {}).some(
     (c) => c.error || c.limit_reached || c.started_at > clock() - 86400,
   );
@@ -323,7 +323,7 @@ function metrics() {
       "Deployments",
       "24h",
       counts.some(Number.isFinite) ? fmt(snapshot.factory_metrics.deploys_24h) : "—",
-      `${fmt(counts[0])} app · ${fmt(counts[1] + counts[2])} factory`,
+      `${fmt(counts[0])} app · ${fmt(counts[1])} factory`,
       limited,
       deployDetail,
       chart(d?.events || [], 86400, deploymentCount, "green", sum),
@@ -355,7 +355,6 @@ function alerts() {
       seen.add(run.id);
     }
   }
-  if (snapshot.relay?.state === "error") result.push({ action: "Check relay", reason: "Delivery error" });
   for (const issue of findings?.issues || []) {
     if (
       issue.state === "open" &&
@@ -390,7 +389,7 @@ function alertButton(a) {
     .join(" · ");
   return button(
     "row",
-    `attention-${a.issue || a.run || a.finding || "relay"}-${a.pr || 0}`,
+    `attention-${a.issue || a.run || a.finding || "other"}-${a.pr || 0}`,
     action,
     span(`symbol ${type}`, icon(type === "review" ? "approve" : type)),
     span("", bold(a.action), small(summary)),
@@ -411,8 +410,7 @@ function attention(vertical = false) {
     [snapshot.runs, snapshot.workflows].some((source) => source.error || source.truncated) ||
     learnLoading ||
     !Array.isArray(findings?.issues) ||
-    findings.incomplete ||
-    (snapshot.relay?.enabled && !["up", "error"].includes(snapshot.relay.state));
+    findings.incomplete;
   const coverage = stale || snapshot.flow.stale ? "Stale" : incomplete ? "Partial" : "";
   const count = coverage ? (all.length ? `${all.length}+` : "—") : all.length;
   return node(
@@ -448,7 +446,6 @@ function health() {
   for (const [key, name] of [
     ["app", "Application"],
     ["dashboard", "Factory · Dashboard"],
-    ["relay", "Factory · Relay"],
   ]) {
     const status = healthData[key],
       m = status?.data;
@@ -501,7 +498,7 @@ function azure() {
   const apps = () =>
     modal(
       "Container Apps",
-      ...["backend", "frontend", "dashboard", "relay"].map((key) => row(azureLink(title(key), key, "box"))),
+      ...["backend", "frontend", "dashboard"].map((key) => row(azureLink(title(key), key, "box"))),
     );
   return node(
     "section",
@@ -714,8 +711,6 @@ function activity() {
     row(
       "Worker",
       enabled == null ? "—" : enabled ? "Enabled" : "Disabled",
-      "Relay",
-      snapshot.relay?.state || "—",
     ),
     row("Snapshot", when(clock()), snapshot.runs?.truncated && small("Partial")),
     ...active.map((r) => row(gh(r.name, `actions/runs/${r.id}`), r.status)),
@@ -880,7 +875,7 @@ function render() {
   const current = snapshot.flow.items.find((i) => i.number === selected);
   if (current) stage = current.stage;
   $("hud").className = views[view];
-  $("activity").textContent = `Relay: ${snapshot.relay?.state || "—"} · Activity`;
+  $("activity").textContent = "Activity";
   for (const id of Object.keys(views)) $(id).setAttribute("aria-pressed", String(view === id));
   $("notice").textContent = [
     stale || snapshot.flow.stale ? "Stale" : "",
@@ -936,7 +931,7 @@ async function loadHealth() {
         value = null;
       }
       if (version !== healthVersion) return;
-      for (const key of source === "metrics" ? ["app"] : ["dashboard", "relay"]) {
+      for (const key of source === "metrics" ? ["app"] : ["dashboard"]) {
         const result = key === "app" ? value?.sources?.metrics : value?.services?.[key];
         healthData[key] = result?.available
           ? result

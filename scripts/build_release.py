@@ -1,4 +1,4 @@
-"""Build four images and record the registry digests emitted by Buildx."""
+"""Build release images and record the registry digests emitted by Buildx."""
 
 import json
 import os
@@ -14,7 +14,6 @@ DOCKERFILES = {
     "app-frontend": "src/app/frontend/Dockerfile",
     "app-backend": "src/app/backend/Dockerfile",
     "factory-dashboard": "src/factory/dashboard/Dockerfile",
-    "factory-relay": "src/factory/relay/Dockerfile",
 }
 
 INPUTS = {
@@ -26,12 +25,6 @@ INPUTS = {
         "src/factory/pyproject.toml",
         "src/factory/uv.lock",
         ".github/workflows/",
-    ),
-    "factory-relay": (
-        "src/factory/relay/",
-        "src/factory/factory_telemetry.py",
-        "src/factory/pyproject.toml",
-        "src/factory/uv.lock",
     ),
 }
 COMMON_INPUTS = (
@@ -81,7 +74,11 @@ def reusable_images(sha):
         print("Previous release reuse unavailable; rebuilding all images", flush=True)
         return {}
     if source == sha:
-        return release["images"]
+        return {
+            name: release["images"][name]
+            for name in DOCKERFILES
+            if name in release["images"]
+        }
     changes = github(f"compare/{source}...{sha}")
     if changes.get("status") != "ahead":
         raise ValueError("Publication must advance the previous trusted release")

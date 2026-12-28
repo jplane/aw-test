@@ -118,9 +118,7 @@ class HostedTests(unittest.TestCase):
                     self.assertEqual(response.status_code, 403)
 
     def test_preview_serves_assets_and_shares_bounded_snapshot_cache(self):
-        with patch.object(
-            hosted.server, "snapshot", return_value={"relay": {"enabled": False}}
-        ) as read:
+        with patch.object(hosted.server, "snapshot", return_value={}) as read:
             with TestClient(self.app(), base_url="http://127.0.0.1:8765") as client:
                 self.assertEqual(client.get("/").status_code, 200)
                 self.assertEqual(client.get("/api/snapshot").status_code, 200)
@@ -246,9 +244,7 @@ class HostedTests(unittest.TestCase):
                 },
                 clear=True,
             ),
-            patch.object(
-                hosted.server, "snapshot", return_value={"relay": {"enabled": False}}
-            ),
+            patch.object(hosted.server, "snapshot", return_value={}),
             patch.object(hosted.AzureObserve, "from_environment") as observe,
             patch.object(hosted.CloudDeployments, "from_environment") as deployments,
             patch("cloud_status.CloudStatus") as status,
@@ -257,7 +253,7 @@ class HostedTests(unittest.TestCase):
             ) as client,
         ):
             snapshot = client.get("/api/snapshot").json()
-            self.assertEqual(snapshot["relay"], {"enabled": False})
+            self.assertNotIn("relay", snapshot)
             self.assertFalse(snapshot["deployments"]["enabled"])
             self.assertFalse(client.get("/api/observe").json()["enabled"])
             observe.assert_not_called()
@@ -275,12 +271,8 @@ class HostedTests(unittest.TestCase):
             ):
                 self.assertEqual(client.get("/", headers=headers).status_code, 403)
 
-    def test_cloud_relay_status_never_falls_back_to_local_settings(self):
+    def test_cloud_snapshot_ignores_obsolete_relay_settings(self):
         status = Mock()
-        states = [
-            {"enabled": True, "state": state} for state in ("up", "stale", "error")
-        ]
-        status.relay.side_effect = states
         with (
             patch.dict(
                 os.environ,
@@ -297,13 +289,11 @@ class HostedTests(unittest.TestCase):
             patch.object(hosted.server, "snapshot", return_value={}) as snapshot,
             TestClient(hosted.create_app(), base_url=ORIGIN) as client,
         ):
-            for path, state in zip(
-                ("/api/snapshot", "/api/snapshot", "/api/snapshot"), states
-            ):
-                response = client.get(
-                    path, headers={"x-ms-client-principal": principal()}
-                )
-                self.assertEqual(response.json()["relay"], state)
+            response = client.get(
+                "/api/snapshot", headers={"x-ms-client-principal": principal()}
+            )
+            self.assertNotIn("relay", response.json())
+            status.relay.assert_not_called()
             snapshot.assert_called_once()
         status.close.assert_called_once()
 

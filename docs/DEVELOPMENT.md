@@ -175,7 +175,7 @@ The browser receives projected metrics, never a log or trace query interface.
 An Application Insights connection string is not an OTLP URL.
 No Azure credentials or direct Azure exporters enter app instrumentation.
 See the [verified schema and ingestion record](AZURE.md#verification-record)
-and [acceptance gate](AZURE.md#acceptance-activation-and-webhook-cutover).
+and [acceptance gate](AZURE.md#acceptance-and-activation).
 
 Cloud database connections use `DATABASE_AUTH_MODE=managed-identity` with the
 dedicated `DATABASE_MANAGED_IDENTITY_CLIENT_ID` and a password-free
@@ -193,9 +193,9 @@ filter locally. Do not put credentials in URLs or browser storage.
 
 | Request | Consumer and result |
 | --- | --- |
-| `GET /api/snapshot` | Cached GitHub projections, `flow` schema 1, usage, component counts, serving revisions, relay and resource links. |
+| `GET /api/snapshot` | Cached GitHub projections, `flow` schema 1, usage, component counts, serving revisions and resource links. |
 | `GET /api/run-phases?run=ID:ATTEMPT` | Focus jobs for up to five observed workflow attempts; repeat `run` per attempt. |
-| `GET /api/observe?source=metrics&window=15m` | Application rate, errors and latency. Use `source=factory` for dashboard and relay. Both accept `15m`, `1h` or `24h`. |
+| `GET /api/observe?source=metrics&window=15m` | Application rate, errors and latency. Use `source=factory` for dashboard metrics. Both accept `15m`, `1h` or `24h`. |
 | `GET /api/learn` | Recent verified finding references, collection and learner runs. |
 
 Flow and Age group the same issue records. Focus pages them locally. GitHub
@@ -222,7 +222,7 @@ reference concepts and the CI artifact manifest alone.
 | Per-refresh agent artifact totals when tracking is active | Collected usage; bounded direct read remains for unconfigured preview. |
 | Old screenshots and fixture-specific stage tests | Synthetic integrated captures, issue-based tests and unchanged protected security assertions. |
 
-Relay, deployment and smoke checks still use all original Azure Tables.
+Deployment and lineage checks use their dedicated Azure Tables.
 There is no HUD-owned PostgreSQL schema. See the [operator checklist](AZURE.md#factory-lineage-cutover)
 before removing any live grant or resource.
 
@@ -235,13 +235,12 @@ loopback command above.
 The [image publication workflow](../.github/workflows/publish-images.yml)
 runs on pushes to `main` and manual dispatch from `main`. It waits up to 30
 minutes for the latest push runs of Backend CI, Frontend CI and Dashboard CI
-to pass for that exact commit, then builds and pushes the four app and factory
+to pass for that exact commit, then builds and pushes the three app and dashboard
 images. Immediately before publishing the release, it checks CI again. It
 publishes a versioned OCI release artifact containing the source SHA and all
-four image digests only after every image push succeeds. After pushing it,
+three image digests only after every image push succeeds. After pushing it,
 publication waits up to five minutes for GHCR to resolve the tag to the exact
-pushed manifest digest. Release readers also accept the exact app-and-dashboard
-three-image set for the planned relay retirement, while retaining support for
+pushed manifest digest. Release readers retain support for historical
 four-image releases. A failed run can leave images or an artifact in GHCR; do
 not treat them as a completed release.
 Rerun the original publication workflow run if CI was rerun after the wait
@@ -251,7 +250,7 @@ Publication itself is not deployment. A separate main-only
 per-attempt manifest receipt, stages changed Azure revisions and checks actual
 serving provenance. Automatic deployment is enabled per component through
 GitHub environment variables after acceptance; see the
-[Azure runbook](AZURE.md#acceptance-activation-and-webhook-cutover). The local
+[Azure runbook](AZURE.md#acceptance-and-activation). The local
 launcher retains its existing public release-reader behavior.
 
 The experimental unattended-delivery report and controller are retired.
@@ -328,7 +327,7 @@ Automatic review of an actual factory-created PR has not yet been verified.
 Retain the probe identities and credentials until a separate post-merge test
 establishes which publication and review-request mechanism is needed.
 
-The four image packages and `aw-test-release` are intended to be **public**.
+The three image packages and `aw-test-release` are intended to be **public**.
 GitHub initially may create new packages as private: after the first publish,
 an owner must check and, if necessary, change each package's visibility in its
 GitHub package settings. Verify public anonymous pulls before relying on them.
@@ -369,8 +368,8 @@ repeatable deployment. The launcher prints the resolved digest and warns
 about tracked local changes. If a SHA has not been published or the release
 package is not public, the launcher stops before changing containers. The
 published images currently target the GitHub-hosted Linux runner architecture.
-Only app images are pulled/exported to Compose; the four-image release schema
-is unchanged. The app is at `http://localhost:5173`. Container ports are published
+Only app images are pulled/exported to Compose; historical four-image releases
+remain readable. The app is at `http://localhost:5173`. Container ports are published
 only on loopback, with no external relay-status network requirement.
 
 Compose runs Alembic migrations after PostgreSQL is healthy and before starting
@@ -388,8 +387,7 @@ Treat backups as sensitive. Test restoration into a separate disposable
 database before relying on it; never restore over a shared database. Roll back
 the release only after confirming schema compatibility, or restore a matching
 backup under an explicit recovery plan. `docker compose --profile app stop`
-stops the app and database without deleting volumes. The Azure relay has a
-separate lifecycle; local app/preview operations cannot stop it.
+stops the app and database without deleting volumes.
 
 The retired `factory`, `all` and `--relay` launcher arguments are rejected.
 Existing local volumes, `.factory-relay`, private launchers and tunnel records
@@ -483,11 +481,9 @@ regressions. Locally:
 ```sh
 uv sync --project src/factory --locked
 uv run --project src/factory --locked python -m unittest discover -s src/factory/dashboard -p 'test_*.py'
-uv run --project src/factory --locked python -m unittest discover -s src/factory/relay
 uv run --project src/factory --locked python -m unittest discover -s scripts -p 'test_*.py'
 node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
-node --test .github/aw/test_factory_review.cjs
 node --test .github/aw/test_factory_validation.cjs
 node --test .github/aw/test_standard_*.cjs
 node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
@@ -514,15 +510,15 @@ Dashboard CI also lint/format-checks cloud control modules and compiles every
 [file selectors](../.github/workflows/dashboard-ci.yml) are the canonical Ruff
 scope. The [Azure runbook](AZURE.md) separates deterministic PR tests from
 isolated operator Table/native contracts and the read-only post-deployment
-smoke workflow. Never point tests at the live app database or active relay
-delivery partition. Existing backend/frontend coverage floors are unchanged.
+smoke workflow. Never point tests at the live app database or active state
+tables. Existing backend/frontend coverage floors are unchanged.
 
 The [worker scope guide](factory/worker-scope.md) defines the worker's allowed
 paths and maintainer-only responsibilities. `factory-validation` is the
 required App-bound manifest guard; `factory-review` is no longer required.
 Approvals are optional and maintainers merge manually. The App credential is
-still required by validation; the old review workflow and relay remain until
-their separate cleanup. The validation check is commit-bound, not a reliable
+still required by validation; retain the `factory-review` environment as well.
+The validation check is commit-bound, not a reliable
 PR-specific enforcement boundary.
 Public repositories require an Actions event policy allowing
 `pull_request_target` and `workflow_dispatch` for each trusted gate workflow.

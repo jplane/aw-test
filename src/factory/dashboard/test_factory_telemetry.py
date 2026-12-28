@@ -33,14 +33,14 @@ class FactoryTelemetryTests(unittest.TestCase):
         telemetry.count = Mock()
         telemetry.duration = Mock()
         telemetry.logger = Mock()
-        telemetry.record("relay.dispatch", "failure", 0.25)
+        telemetry.record("dashboard.request", "failure", 0.25)
         telemetry.record("private issue content", "failure", 0.1)
         spans = exporter.get_finished_spans()
         self.assertEqual(len(spans), 1)
-        self.assertEqual(spans[0].name, "relay.dispatch")
+        self.assertEqual(spans[0].name, "dashboard.request")
         self.assertEqual(
             dict(spans[0].attributes),
-            {"factory.operation": "relay.dispatch", "factory.outcome": "failure"},
+            {"factory.operation": "dashboard.request", "factory.outcome": "failure"},
         )
         self.assertGreaterEqual(spans[0].end_time - spans[0].start_time, 250_000_000)
         telemetry.count.add.assert_called_once()
@@ -70,9 +70,9 @@ class FactoryTelemetryTests(unittest.TestCase):
         telemetry.count = meter.create_counter("factory.operation.count")
         telemetry.duration = meter.create_histogram("factory.operation.duration")
         telemetry.logger = logs.get_logger("test")
-        telemetry.record("relay.webhook", "rejected", 0.1)
+        telemetry.record("dashboard.request", "rejected", 0.1)
         attributes = {
-            "factory.operation": "relay.webhook",
+            "factory.operation": "dashboard.request",
             "factory.outcome": "rejected",
         }
         records = exporter.get_finished_logs()

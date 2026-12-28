@@ -7,8 +7,8 @@ manually. Backend, frontend, dashboard, factory-policy and the App-bound
 
 The new publisher was verified on [worker probe #171](https://github.com/jplane/aw-test/pull/171):
 CI and validation passed and Copilot automatically reviewed the same head.
-The old `factory-review` check is no longer required. Its workflow and relay
-remain in service pending separate cleanup.
+The old `factory-review` check is no longer required; its workflow and relay
+are retired after the staged deployment.
 
 ## Boundaries
 
@@ -92,9 +92,8 @@ Pause the worker and rotate or revoke the token if it is compromised.
 Keep backend, frontend, dashboard and factory-policy CI required, and keep
 auto-merge disabled. Preserve the active Copilot review ruleset. The
 workflow-specific Actions event policy and App-bound `factory-validation`
-required check are in place. Do not retire the relay or review credentials
-until nothing active depends on them; the validation check still uses the
-independent App credential. A manually requested review is not proof of
+required check are in place. Preserve the independent App credential and
+`factory-review` environment, which validation still uses. A manually requested review is not proof of
 automatic review.
 
 Approvals are optional and a maintainer merges each PR manually. A maintainer

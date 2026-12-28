@@ -7,7 +7,7 @@ import subprocess
 from azure_common import az, read_configuration
 from azure_identity import assign
 
-COMPONENTS = ("app", "dashboard", "relay")
+COMPONENTS = ("app", "dashboard")
 REPOSITORY = "jplane/aw-test"
 
 
@@ -235,11 +235,6 @@ def configure(config):
             + component,
         )
         variables(config, environment, identity, "AZURE_DEPLOY_ENABLED")
-    assign(
-        validation["principalId"],
-        "Storage Table Data Reader",
-        config["storageAccountId"] + "/tableServices/default/tables/relaystatus",
-    )
     environment = config["prefix"] + "-validation"
     federate(config, environment, validation)
     variables(config, environment, validation, "AZURE_SMOKE_ENABLED")

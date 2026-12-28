@@ -7,6 +7,36 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-28: Retire the obsolete review relay
+
+The [release-reader compatibility PR](https://github.com/jplane/aw-test/pull/173)
+merged before the producer transition. Its
+[deployment](https://github.com/jplane/aw-test/actions/runs/52361445304)
+succeeded and the compatible dashboard revision serves all traffic. The old review check is no longer
+required, so the review-only workflow and relay can be removed while keeping
+the App-bound `factory-validation` guard, its credentials and its
+`factory-review` environment. Producers now emit three images; readers retain
+historical four-image releases. Legacy Azure component-group configuration
+continues to work during transition.
+
+The lineage collector preserves verified relay receipts and records unresolved
+relay parts as retired rather than inventing a deployment or indefinitely
+blocking new work. Such incomplete historical deliveries are excluded from
+cycle samples. Local deployment tests now exercise the dashboard component,
+including rollout, recovery and rollback, rather than deleting that coverage.
+
+Subscription what-if reported no resource deletions but included unrelated
+platform differences and unresolved expressions. Existing collector,
+dashboard, validation and Learn role-assignment principals were checked against
+their named identities; existing dashboard and lineage table grants were also
+verified. The table role expressions remain unsupported by what-if, so do not
+apply the full foundation automatically. A temporary table-scoped reader grant
+found no relay parts in the current lineage merge records; the grant was then
+removed. The disposable Azure Table conditional-write contract also passed.
+Post-merge deployment, smoke, and deletion of the identified relay-only webhook,
+resources and data remain unverified. Shared storage and validation credentials
+must not be deleted.
+
 ## 2026-12-28: Prepare release compatibility for relay retirement
 
 The merged [dashboard cutover](https://github.com/jplane/aw-test/pull/168)
@@ -1223,7 +1253,7 @@ falsely acknowledged, but required GitHub redelivery.
 The queue now checks the conditional metadata update first within the same
 atomic transaction. A competing writer causes the existing bounded 412 retry
 before pruning. No broader 404 retry or storage-error suppression was added.
-The [queue regression](../src/factory/relay/test_table_queue.py) interleaves two
+The [queue regression](https://github.com/jplane/aw-test/blob/1ab50802b14c3e94c5f60c705ef6ac94922c4057/src/factory/relay/test_table_queue.py) interleaves two
 real queue instances over a transactional in-memory table and verifies both
 incoming deliveries and their deduplication rows persist with correct bounded
 counts. The double now reports a missing-delete 404 rather than a Python
@@ -1237,7 +1267,7 @@ unchanged path keeps its verified receipt, clears an earlier health error and
 releases the claim without deploying or migrating. Both new regressions failed
 before these fixes.
 
-The [relay guide](../src/factory/relay/README.md) and
+The [relay guide](https://github.com/jplane/aw-test/blob/1ab50802b14c3e94c5f60c705ef6ac94922c4057/src/factory/relay/README.md) and
 [runbook](AZURE.md#rollback-and-interrupted-deployment-recovery) document the
 behavior. No live resources, webhook, activation flags, worker authority or
 merge policy changed. Live cloud acceptance remains pending.
@@ -1327,7 +1357,7 @@ preserving history, watermark, rollback hold and an existing health error.
 It also verifies the real previous release remains eligible for rollback and
 no deployment or migration begins.
 
-The [acceptance gate](AZURE.md#acceptance-activation-and-webhook-cutover) now
+The [acceptance gate](AZURE.md#acceptance-and-activation) now
 explicitly requires a subsequent manual app rollout to check the scale-to-zero
 frontend candidate while traffic remains on its predecessor. This Azure behavior
 is unverified, not a confirmed defect. Readiness remains strict; no replica
@@ -1482,7 +1512,7 @@ and scoped identities are configured, but automatic deployment is disabled.
 The [hosted dashboard](../src/factory/dashboard/hosted.py) uses ASGI behind
 mandatory tenant Entra ingress. Its credentials remain server-side and separate
 from relay dispatch. Deploy reads actual traffic-selected Azure revisions,
-not publication success. The [Table queue](../src/factory/relay/table_queue.py)
+not publication success. The [Table queue](https://github.com/jplane/aw-test/blob/1ab50802b14c3e94c5f60c705ef6ac94922c4057/src/factory/relay/table_queue.py)
 uses atomic deduplication/capacity changes, fenced claims and durable retries;
 cloud mode has no public status or retry endpoint. The independent review
 App, designated-owner approval rules, worker scope and human merge decision
@@ -1749,7 +1779,7 @@ local launcher remains ignored to prevent accidental credential commits.
 The numeric tier names did not clearly describe worker authority. Standard
 worker scope replaces Tier 1, elevated worker scope replaces Tier 2, and
 maintainer-only scope replaces Tier 3. The [scope guide](factory/worker-scope.md)
-and [review gate](../.github/aw/factory_review.cjs) retain the existing
+and [review gate](https://github.com/jplane/aw-test/blob/1ab50802b14c3e94c5f60c705ef6ac94922c4057/.github/aw/factory_review.cjs) retain the existing
 boundaries and review requirements; mixed worker proposals remain elevated.
 The `factory:ready` dispatch label and `FACTORY_TIERED_SCOPE_ENABLED` variable
 are unchanged. Historical entries retain their original terminology.
@@ -1892,7 +1922,7 @@ The [corrected result](https://github.com/jplane/aw-test/pull/78#issuecomment-78
 stopped deployment before any review exception was applied. That experiment
 remains unmerged; a job condition does not establish safe admission behavior.
 
-Add a [protected relay](../src/factory/relay/README.md) alongside the read-only
+Add a [protected relay](https://github.com/jplane/aw-test/blob/1ab50802b14c3e94c5f60c705ef6ac94922c4057/src/factory/relay/README.md) alongside the read-only
 dashboard. Signed owner-review events persist in a bounded local queue and
 dispatch the existing evaluator on trusted `main`. Remove the PR-merge-context
 notifier rather than trying another bot filter. The evaluator still rereads

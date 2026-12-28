@@ -205,14 +205,13 @@ class ImageSelectionTests(unittest.TestCase):
                 "app-frontend",
                 "app-backend",
                 "factory-dashboard",
-                "factory-relay",
             )
         }
 
     def selected(self, *paths):
         return unaffected_images(self.images, [{"filename": path} for path in paths])
 
-    def test_missing_or_expired_reuse_receipts_rebuild_all_four_images(self):
+    def test_missing_or_expired_reuse_receipts_rebuild_all_images(self):
         for reason in (
             "Publication needs exactly one immutable release receipt",
             "Invalid or expired publication receipt",
@@ -239,7 +238,7 @@ class ImageSelectionTests(unittest.TestCase):
                     json.dumps({"containerimage.digest": "sha256:" + "1" * 64})
                 )
                 build_release.main()
-                self.assertEqual(build.call_count, 4)
+                self.assertEqual(build.call_count, 3)
                 self.assertEqual(
                     {call.args[0][7] for call in build.call_args_list},
                     set(build_release.DOCKERFILES.values()),
@@ -251,10 +250,10 @@ class ImageSelectionTests(unittest.TestCase):
         self.assertEqual(self.selected("README.md"), self.images)
         self.assertEqual(
             set(self.selected("src/app/backend/app/db.py")),
-            {"app-frontend", "factory-dashboard", "factory-relay"},
+            {"app-frontend", "factory-dashboard"},
         )
 
-    def test_factory_shared_dependencies_invalidate_both_factory_images(self):
+    def test_factory_shared_dependencies_invalidate_dashboard_image(self):
         self.assertEqual(
             set(self.selected("src/factory/factory_telemetry.py")),
             {"app-frontend", "app-backend"},
@@ -265,8 +264,21 @@ class ImageSelectionTests(unittest.TestCase):
         )
         self.assertEqual(
             set(self.selected(".github/workflows/backend-ci.yml")),
-            {"app-frontend", "app-backend", "factory-relay"},
+            {"app-frontend", "app-backend"},
         )
+
+    def test_reuse_of_legacy_release_never_publishes_the_relay_image(self):
+        sha = "a" * 40
+        legacy = self.images | {"factory-relay": "legacy"}
+        with (
+            patch.dict(os.environ, {"RELEASE_REUSE_UNCHANGED": "true"}),
+            patch.object(
+                build_release, "github", return_value={"workflow_runs": [{"id": 123}]}
+            ),
+            patch.object(build_release, "validate_producer", return_value=sha),
+            patch.object(build_release, "publication", return_value={"images": legacy}),
+        ):
+            self.assertEqual(build_release.reusable_images(sha), self.images)
 
     def test_renamed_inputs_and_incomplete_changes_cannot_reuse_stale_images(self):
         reused = unaffected_images(

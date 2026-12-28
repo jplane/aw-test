@@ -21,7 +21,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import Status, StatusCode
 
-_OPERATIONS = frozenset(("dashboard.request", "relay.webhook", "relay.dispatch"))
+_OPERATIONS = frozenset(("dashboard.request",))
 _OUTCOMES = frozenset(("success", "rejected", "retry", "failure"))
 
 

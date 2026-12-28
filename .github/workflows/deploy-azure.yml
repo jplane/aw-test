@@ -18,7 +18,7 @@ on:
         description: Component to deploy
         required: true
         type: choice
-        options: [app, dashboard, relay]
+        options: [app, dashboard]
       rollback:
         description: Restore the recorded previous immutable component release
         type: boolean
@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [app, dashboard, relay]
+        component: [app, dashboard]
     environment:
       name: aw-test-dev-${{ matrix.component }}
     concurrency:
