@@ -1,0 +1,60 @@
+name: Factory App Review Probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Temporary App probe PR number
+        required: true
+        type: string
+      expected_head:
+        description: Exact current probe head SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-app-review-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: aw-test-dev-otel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Create repository-scoped App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_AUTOMATION_APP_PRIVATE_KEY }}
+          owner: jplane
+          repositories: aw-test
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+      - name: Request review of the selected draft probe
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          INSTALLATION_ID: ${{ steps.app.outputs.installation-id }}
+          PULL_REQUEST: ${{ inputs.pull_request }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const { requestProbeReview } = require("./.github/aw/standard_app_review_probe.cjs");
+            const result = await requestProbeReview({
+              github, context, appSlug: process.env.APP_SLUG,
+              installationId: process.env.INSTALLATION_ID,
+              pullRequest: process.env.PULL_REQUEST, expectedHead: process.env.EXPECTED_HEAD,
+            });
+            await core.summary.addRaw(`Review status for probe PR #${result.pullRequest} at ${result.head}: ${result.status}.\n`).write();

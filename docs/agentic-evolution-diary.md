@@ -179,10 +179,16 @@ passed from `main` and verified the App and its repository-scoped token.
 The separate, manually dispatched
 [publication probe](../.github/workflows/factory-app-publication-probe.yml)
 is designed to create a signed, App-authored draft PR with a fixed temporary
-file. It must not be merged; after observing CI and review events a maintainer
-closes the PR and safely removes its dedicated branch. It has not yet run live.
-Protected branch updates, review feedback handling and automated merging remain
-unverified; the new rulesets and unattended automation remain disabled.
+file. [Run 52286760570](https://github.com/jplane/aw-test/actions/runs/52286760570)
+created [draft PR #144](https://github.com/jplane/aw-test/pull/144) with a
+GitHub-verified App-authored commit and passing CI. The PR must not be merged;
+its dedicated branch requires conditional cleanup. No automatic Copilot review
+was visible during the initial observation, which alone does not establish that
+none was requested. A separate main-only manual review-request probe tests
+whether the App can explicitly request review of this kind of draft. Its live
+behavior, protected branch updates, review feedback handling and automated
+merging remain unverified; the new rulesets and unattended automation remain
+disabled.
 
 ## 2026-12-27: Separate app responsibilities and expand reviewed worker drafts
 
