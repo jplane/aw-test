@@ -37,19 +37,18 @@ const when = (t) =>
   Number.isFinite(t) ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "—";
 const clock = () => Date.parse(snapshot.generated_at) / 1000;
 const LOAD_ERROR = "Some data could not be loaded.";
-// One rule for every source: show what loaded and say if anything did not.
-// Run history is a window of the newest runs, so its truncation is expected.
+// One rule for every source: show what loaded and say if a load failed.
+// Size and count limits are expected and are not failures.
 function loadError() {
   const { issues, pulls, runs, workflows, ai_usage, deployment_history, flow } = snapshot;
   return Boolean(
     snapshotError ||
       flow.load_error ||
       [issues, pulls, runs, workflows].some((source) => !source?.data || source.error) ||
-      [issues, pulls, workflows].some((source) => source.truncated) ||
       (ai_usage.error && !ai_usage.error.startsWith("No GH-AW runs")) ||
       ["app", "dashboard"].some((name) => {
         const component = deployment_history?.components?.[name];
-        return !component || component.error || component.limit_reached;
+        return !component || component.error;
       }) ||
       (!learnLoading && (!Array.isArray(findings?.issues) || findings.incomplete)),
   );
@@ -773,7 +772,7 @@ function runDetails(id, attempt) {
       u && small(`${fmt(u.aic)} AIC · ${compact(tokens(u))} tokens`),
     ),
     phase?.jobs && jobs(phase.jobs, `actions/runs/${id}/job/`),
-    phase?.error || phase?.truncated ? small(LOAD_ERROR) : null,
+    phase?.error ? small(LOAD_ERROR) : null,
   );
 }
 function inspector(i) {
@@ -798,7 +797,7 @@ function inspector(i) {
       ),
       checks.length ? jobs(checks, `pull/${id}/checks?check_run_id=`) : small("Checks unavailable"),
     );
-    if ((result?.error && checks.length) || result?.truncated) panel.append(small(LOAD_ERROR));
+    if (result?.error && checks.length) panel.append(small(LOAD_ERROR));
   }
   if (i.merged?.length) panel.append(row("Merged", i.merged.map(prLink)));
   if (valid(i.run) && valid(i.attempt)) panel.append(runDetails(i.run, i.attempt));

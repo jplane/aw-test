@@ -33,7 +33,7 @@ class CloudStatusTests(unittest.TestCase):
         rows = [({"RowKey": str(index)}, index) for index in range(5001)]
         with patch("cloud_status.lineage_rows", return_value=rows):
             result = read_lineage(table)
-        self.assertIn("could not be loaded", result["read_error"])
+        self.assertNotIn("read_error", result)
         self.assertEqual(len(result["issues"]), 5000)
         self.assertEqual(result["runs"][-1], 5000)
 

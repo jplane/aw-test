@@ -34,10 +34,11 @@ or an approval requirement.
 publication links. **Activity** opens worker and workflow status.
 
 Every source follows one rule. The HUD shows whatever loaded, and `—` only
-when there is nothing to show. If anything fails to load or is cut off by a
-read limit, it says **Some data could not be loaded.** and **Needs attention**
-becomes a lower bound such as `2+`, or `—` with no confirmed alerts. The run
-list only covers the newest runs, so that limit alone is not reported.
+when there is nothing to show. If a load fails or times out, it says
+**Some data could not be loaded.** and **Needs attention** becomes a lower
+bound such as `2+`, or `—` with no confirmed alerts. Reads are capped in size
+and count; reaching a cap is not a failure and is not reported, so totals can
+be low.
 Known failed checks and requested changes remain visible together. Incomplete
 checks keep the PR in Validate, never Finalize or Waiting to ship.
 **Failed to start** links directly to the workflow run, even when startup

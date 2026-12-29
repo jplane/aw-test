@@ -92,7 +92,7 @@ def read(github):
             for item in page["data"]
             if isinstance(item, dict) and not item.get("pull_request")
         ]
-        result["incomplete"] = bool(page.get("truncated") or len(issues) > MAX_ISSUES)
+        result["incomplete"] = bool(page.get("error"))
         for issue in issues[:MAX_ISSUES]:
             number = issue.get("number")
             labels = issue.get("labels")
@@ -124,7 +124,8 @@ def read(github):
                 and not comments.get("truncated")
                 and last_evidence_at is not None
             )
-            if not complete:
+            failed = comments.get("error")
+            if failed or (not complete and not comments.get("truncated")):
                 result["incomplete"] = True
             names = [
                 label.get("name")

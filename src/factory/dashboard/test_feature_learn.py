@@ -45,7 +45,7 @@ class LearnProjectionTests(unittest.TestCase):
                 return {"data": {"workflow_runs": []}}
 
         result = learn.read(GitHub())
-        self.assertTrue(result["incomplete"])
+        self.assertFalse(result["incomplete"])
         self.assertEqual(
             result["issues"][0]["last_evidence_at"], "2026-01-01T00:00:00Z"
         )

@@ -20,9 +20,12 @@ Metrics are now best effort: history gaps, in-progress collector writes and
 unlinked PRs no longer hide loaded values, so they can be incomplete without a
 marker. Review rounds showed that a message and rule per failure kept growing
 and missing cases. Use one rule instead: show what loaded, and for any failed
-or cut-off load show one warning and treat the Needs attention count as a lower
-bound. The run list is exempt from the cut-off rule: it reads only the newest
-runs, so it is always truncated.
+load show one warning and treat the Needs attention count as a lower bound.
+Size and count limits are not failures: an earlier version of the rule warned
+on them, and the newest-runs list is always truncated, so the warning never
+cleared. Totals beyond a limit can be silently low. Old usage failures that the
+collector no longer retries also no longer keep the warning on
+([review](https://github.com/jplane/aw-test/pull/178)).
 [Scheduler options](factory/collector-scheduling-research.md) are recorded as
 research only.
 

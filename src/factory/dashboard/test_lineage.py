@@ -761,7 +761,10 @@ class FlowTests(unittest.TestCase):
                 result = project(snap)
                 self.assertEqual(result["items"][0]["stage"], "validate")
                 self.assertFalse(result["pending"])
-                self.assertTrue(result["load_error"])
+                self.assertEqual(
+                    result["load_error"],
+                    bool(source.get("error")) or not source["data"],
+                )
                 self.assertEqual(
                     [a["action"] for a in result["attention"]],
                     [action] if action else [],
@@ -1343,9 +1346,18 @@ class FlowTests(unittest.TestCase):
         snap["checks"]["9"] = evidence()
         self.assertFalse(project(snap)["load_error"])
         self.assertTrue(project({**snap, "admission_incomplete": True})["load_error"])
-        for key in ("admission_pending", "usage_error"):
-            history = {"runs": [{"id": 1, "attempt": 1, "at": NOW - 300, key: True}]}
-            self.assertTrue(project(snap, history)["load_error"])
+        history = {"cutover": NOW - 7 * 86400, "checked": NOW, "runs": []}
+        run = {"id": 1, "attempt": 1, "at": NOW - 300}
+        history["runs"] = [{**run, "admission_pending": True}]
+        self.assertTrue(project(snap, history)["load_error"])
+        # A usage failure outside the 24h usage window must not stick.
+        history["runs"] = [{**run, "usage_error": True}]
+        current = {**snap}
+        project(current, history)
+        self.assertIn("error", current["ai_usage"])
+        history["runs"] = [{**run, "at": NOW - 2 * 86400, "usage_error": True}]
+        self.assertFalse(project(current, history)["load_error"])
+        self.assertNotIn("error", current["ai_usage"])
         pr["review_unknown"] = True
         result = project(snap)
         self.assertTrue(result["load_error"])

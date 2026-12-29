@@ -191,10 +191,7 @@ test("any load failure shows one warning and keeps the loaded values", async () 
       s.flow.load_error = true;
     },
     (s) => {
-      s.issues.truncated = true;
-    },
-    (s) => {
-      s.deployment_history.components.app.limit_reached = true;
+      s.issues.error = "Unavailable";
     },
     (s) => {
       s.deployment_history.components.dashboard.error = "Failed";
@@ -208,9 +205,10 @@ test("any load failure shows one warning and keeps the loaded values", async () 
     assert.match(ui.control("Median cycle").textContent, /3h 42m/);
     assert.match(ui.control("Deployments").textContent, /5 app · 1 factory/);
   }
-  const clean = fixture();
-  clean.runs.truncated = true;
-  assert.doesNotMatch((await setup(clean)).elements.notice.textContent, /could not be loaded/);
+  const limited = fixture();
+  for (const source of ["issues", "pulls", "runs", "workflows"]) limited[source].truncated = true;
+  limited.deployment_history.components.app.limit_reached = true;
+  assert.doesNotMatch((await setup(limited)).elements.notice.textContent, /could not be loaded/);
 });
 
 test("history gaps still show the metrics that loaded without a warning", async () => {

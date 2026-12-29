@@ -1549,7 +1549,7 @@ def snapshot(github, history=None):
                     "at": at,
                 }
             )
-        else:
+        elif not listing.get("truncated"):
             results["admission_incomplete"] = True
     results["runs"] = sanitize_runs(results["runs"])
     issues = results["issues"].get("data")

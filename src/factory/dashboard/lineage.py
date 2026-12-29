@@ -332,15 +332,12 @@ def project(snapshot, history=None):
     pr_states = {}
     live_links = set()
     alerts = []
-    # One flag for anything that failed to load or was cut off.
+    # One flag for anything that failed to load. usage_window reports usage.
     load_error = bool(
         history.get("error")
         or history.get("read_error")
         or snapshot.get("admission_incomplete")
-        or any(
-            run.get("admission_pending") or run.get("usage_error")
-            for run in history.get("runs", [])
-        )
+        or any(run.get("admission_pending") for run in history.get("runs", []))
     )
     partial = any(
         (snapshot.get(key) or {}).get(flag)
@@ -354,7 +351,6 @@ def project(snapshot, history=None):
             pr.get("review_unknown")
             or not result.get("data")
             or result.get("error")
-            or result.get("truncated")
             or any(
                 c.get("provenance_unknown")
                 for c in ((result.get("data") or {}).get("check_runs") or [])
