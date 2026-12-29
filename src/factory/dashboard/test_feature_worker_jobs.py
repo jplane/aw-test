@@ -633,6 +633,10 @@ class WorkerJobsTests(unittest.TestCase):
                 self.assertTrue(partial["available"])
                 self.assertEqual(partial["aic"], 1)
                 self.assertTrue(partial["incomplete"])
+                if "error" in metadata:
+                    self.assertEqual(
+                        partial["error"], "Could not load agent usage data."
+                    )
         missing = dashboard.gh_aw_usage(
             github, {"data": {"workflows": []}, "truncated": True}, runs
         )

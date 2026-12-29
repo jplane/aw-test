@@ -236,8 +236,12 @@ without recording a closure or deployment. If the PR returns to `main`, the
 collector reads its links again. A failed lookup leaves the checkpoint in place.
 
 The collector scans paged Table records under its own deadline, independently
-of the dashboard's 5,000-row limit per partition. Above that limit the HUD
-reports partial coverage rather than calculating cycles from a truncated graph.
+of the dashboard's 5,000-row limit per partition. The HUD shows what it can
+read, keeping the last 5,000 rows in key order for each partition, including
+while a collector write is in progress or after a recorded gap. The read also
+has an eight-second budget. If the budget cuts it off or a partition fails, the
+HUD keeps the rows it read and reports that some data could not be loaded.
+Reaching the row limit is not reported. Totals and cycles are best effort.
 Check the `control/current` checkpoint and let subsequent passes drain old
 records. If the active working set alone exceeds the limit, retain the
 evidence and review capacity rather than deleting active work.

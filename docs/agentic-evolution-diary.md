@@ -7,6 +7,37 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-29: Show finalization and the collector checkpoint
+
+The HUD's optional-review lane omitted work awaiting merge or verified
+deployment. Rename it Finalize and include those states, including closed
+issues awaiting rollout; keep validation blockers and the existing optional
+approval and manual-merge policy unchanged. Remove the generic Partial and
+Stale labels and show the last collector checkpoint instead. The collector
+records failed usage reads and retries them.
+
+Metrics are now best effort: history gaps, in-progress collector writes and
+unlinked PRs no longer hide loaded values, so they can be incomplete without a
+marker. Review rounds showed that a message and rule per failure kept growing
+and missing cases. Use one rule instead: show what loaded, and for any failed
+load show one warning and treat the Needs attention count as a lower bound.
+Size and count limits are not failures: an earlier version of the rule warned
+on them, and the newest-runs list is always truncated, so the warning never
+cleared. Totals beyond a limit can be silently low. Old usage failures that the
+collector no longer retries also no longer keep the warning on
+([review](https://github.com/jplane/aw-test/pull/178)).
+[Scheduler options](factory/collector-scheduling-research.md) are recorded as
+research only.
+
+The collector is configured for every 15 minutes, but scheduled runs at
+[03:36](https://github.com/jplane/aw-test/actions/runs/52442258741) and
+[11:36 UTC](https://github.com/jplane/aw-test/actions/runs/52512235930)
+were eight hours apart; both succeeded. Another scheduled workflow also ran
+late. GitHub documents that [scheduled runs may be delayed or dropped](https://docs.github.com/en/actions/how-tos/troubleshoot-workflows#scheduled-workflows-running-at-unexpected-times),
+but the specific cause is unverified. Keep the existing triggers and investigate
+with GitHub if the gap persists; do not assume a 15-minute freshness guarantee.
+The changed projection and hosted display still need post-deployment verification.
+
 ## 2026-12-28: Remove abandoned automation probes
 
 The unattended-delivery App probes were left on `main` after the manual-merge

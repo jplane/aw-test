@@ -855,6 +855,9 @@ def gh_aw_usage(github, workflows, runs, *, cutoff=None):
     )
     runs_result = runs if isinstance(runs, dict) and "data" in runs else None
     runs_error = runs_result.get("error") if runs_result else None
+    fetch_failed = bool(
+        runs_error or (workflows_result and workflows_result.get("error"))
+    )
     runs_truncated = bool(runs_result and runs_result.get("truncated"))
     runs_data = runs_result.get("data") if runs_result else runs
     source_complete = (
@@ -953,6 +956,7 @@ def gh_aw_usage(github, workflows, runs, *, cutoff=None):
         artifact_path = f"/actions/runs/{run_id}/artifacts?per_page=100"
         artifacts = github.get(artifact_path, deadline=deadline)
         payload = artifacts.get("data")
+        fetch_failed |= bool(artifacts.get("error"))
         if artifacts.get("error") or artifacts.get("truncated"):
             continue
         usage_artifacts = [
@@ -979,6 +983,7 @@ def gh_aw_usage(github, workflows, runs, *, cutoff=None):
                 budget_exhausted = True
                 break
             archive = github.download_artifact(archive_url, deadline=deadline)
+            fetch_failed |= bool(archive.get("error"))
             if not isinstance(archive.get("data"), bytes):
                 continue
             usage = _parse_usage_archive(archive["data"])
@@ -1100,7 +1105,9 @@ def gh_aw_usage(github, workflows, runs, *, cutoff=None):
         or producer_incomplete
         or not all(counter_complete.values())
     )
-    if not isinstance(runs_data, dict):
+    if fetch_failed:
+        result["error"] = "Could not load agent usage data."
+    elif not isinstance(runs_data, dict):
         result["error"] = "GH-AW run history is unavailable."
     elif eligible_count == 0 and ambiguous_runs:
         result["error"] = "Usage could not be attributed to an observed run attempt."
@@ -1260,6 +1267,7 @@ def pages(github, path, key=None):
             break
         more = github.get(f"{path}&page={page}")
         if more.get("error") or more.get("data") is None:
+            result["error"] = more.get("error") or "A later page could not be loaded."
             break
         items.extend(more["data"][key] if key else more["data"])
         if not more.get("truncated"):
@@ -1542,7 +1550,7 @@ def snapshot(github, history=None):
                     "at": at,
                 }
             )
-        else:
+        elif not listing.get("truncated"):
             results["admission_incomplete"] = True
     results["runs"] = sanitize_runs(results["runs"])
     issues = results["issues"].get("data")

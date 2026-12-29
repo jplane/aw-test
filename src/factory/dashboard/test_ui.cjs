@@ -10,6 +10,8 @@ const tick = () => new Promise(setImmediate);
 test("Flow opens Focus on the selected issue, stage tabs move and Age preserves selection", async () => {
   const ui = await setup();
   assert.equal(ui.stages.length, 5);
+  assert.match(ui.control("stage-approve").textContent, /Finalize/);
+  assert.doesNotMatch(ui.control("stage-approve").textContent, /optional/i);
   assert.equal(ui.control("issue-448"), undefined);
   ui.control("all-backlog").click();
   assert.ok(ui.control("issue-448"));
@@ -23,6 +25,17 @@ test("Flow opens Focus on the selected issue, stage tabs move and Age preserves 
   ui.elements.flow.click();
   ui.control("attention-433-445").click();
   assert.equal(ui.control("issue-433").getAttribute("aria-pressed"), "true");
+});
+
+test("collector checkpoint remains visible across views and does not imply a browser refresh", async () => {
+  const data = fixture();
+  const ui = await setup(data);
+  assert.match(ui.elements.notice.textContent, /Collector checkpoint: 2025-12-31 23:58 UTC/);
+  ui.elements.age.click();
+  assert.match(ui.elements.notice.textContent, /Collector checkpoint: 2025-12-31 23:58 UTC/);
+  data.flow.checked = null;
+  await ui.elements.refresh.click();
+  assert.match(ui.elements.notice.textContent, /Collector checkpoint: Unavailable/);
 });
 
 test("Flow cards and Age chips expose the complete issue title as plain text", async () => {
@@ -43,7 +56,7 @@ test("direct issue bookmark, check names and GitHub job links are head scoped an
   data.checks["445"].truncated = true;
   const ui = await setup(data, { hash: "#view=focus&issue=433" });
   assert.match(text(ui), /<em>untrusted<\/em>/);
-  assert.match(text(ui), /Partial/);
+  assert.doesNotMatch(text(ui), /Partial/);
   const links = Array.from(ui.elements["issue-flows"].querySelectorAll("a"));
   assert.ok(links.some((l) => l.href.endsWith("/pull/445/checks?check_run_id=4450")));
   assert.equal(ui.elements["issue-flows"].querySelectorAll("em").length, 4);
@@ -54,10 +67,10 @@ test("Focus keeps review and CI blockers visible together when checks are partia
   data.pulls.data.find((pr) => pr.number === 445).changes_requested = true;
   data.checks["445"].error = "Interrupted read";
   data.flow.attention[0].reason = "Changes requested";
-  data.flow.attention_partial = true;
+  data.flow.load_error = true;
   const ui = await setup(data, { hash: "#view=focus&issue=433" });
   assert.match(ui.control("attention-433-445").textContent, /CI failed.*Changes requested/);
-  assert.match(text(ui), /PR 445.*Changes requested.*backend.*failure.*Partial/);
+  assert.match(text(ui), /PR 445.*Changes requested.*backend.*failure.*Some data could not be loaded/);
 });
 
 test("Focus labels a failed Copilot review as optional", async () => {
@@ -153,14 +166,15 @@ test("refresh falls back to the issue panel only when its focused item disappear
   assert.ok(ui.document.activeElement === ui.elements.filter);
 });
 
-test("partial spend, missing values and empty deployment reads never imply zeros", async () => {
+test("incomplete metrics have no partial label and missing values show a dash", async () => {
   const data = fixture();
   data.ai_usage.incomplete = true;
   data.ai_usage.input_tokens = null;
   data.deployment_history = { count: 0, components: { dashboard: { error: "Failed" } } };
   const ui = await setup(data);
-  assert.match(ui.control("Tokens").textContent, /—.*Partial/);
-  assert.match(ui.control("Deployments").textContent, /—.*Partial/);
+  assert.match(ui.control("Tokens").textContent, /—/);
+  assert.doesNotMatch(ui.control("Tokens").textContent, /Partial/);
+  assert.match(ui.control("Deployments").textContent, /—.*— app · — factory/);
   ui.control("Deployments").click();
   assert.match(ui.elements.dialog.textContent, /Waiting to ship.*#430/);
   ui.control("Median cycle").click();
@@ -168,7 +182,45 @@ test("partial spend, missing values and empty deployment reads never imply zeros
   assert.match(ui.elements.dialog.textContent, /3h 42m/);
 });
 
-test("independent health queries retain prior samples on error but not across windows", async () => {
+test("any load failure shows one warning and keeps the loaded values", async () => {
+  for (const change of [
+    (s) => {
+      s.ai_usage.error = "Could not load agent usage data.";
+    },
+    (s) => {
+      s.flow.load_error = true;
+    },
+    (s) => {
+      s.issues.error = "Unavailable";
+    },
+    (s) => {
+      s.deployment_history.components.dashboard.error = "Failed";
+    },
+  ]) {
+    const data = fixture();
+    change(data);
+    const ui = await setup(data);
+    assert.match(ui.elements.notice.textContent, /Some data could not be loaded/);
+    assert.doesNotMatch(ui.control("AI credits").textContent, /— AIC/);
+    assert.match(ui.control("Median cycle").textContent, /3h 42m/);
+    assert.match(ui.control("Deployments").textContent, /5 app · 1 factory/);
+  }
+  const limited = fixture();
+  for (const source of ["issues", "pulls", "runs", "workflows"]) limited[source].truncated = true;
+  limited.deployment_history.components.app.limit_reached = true;
+  assert.doesNotMatch((await setup(limited)).elements.notice.textContent, /could not be loaded/);
+});
+
+test("history gaps still show the metrics that loaded without a warning", async () => {
+  const data = fixture();
+  data.flow.partial = data.flow.cycle_partial = data.flow.stale = true;
+  data.flow.attention = [];
+  const ui = await setup(data);
+  assert.match(ui.control("Median cycle").textContent, /3h 42m/);
+  assert.match(text(ui), /Nothing waiting/);
+});
+
+test("independent health query errors do not display old samples", async () => {
   const ui = await setup();
   assert.match(text(ui), /186 ms/);
   const requested = [];
@@ -179,7 +231,8 @@ test("independent health queries retain prior samples on error but not across wi
   });
   await ui.elements.refresh.click();
   await tick();
-  assert.match(text(ui), /Stale.*186 ms/);
+  assert.match(text(ui), /ApplicationUnavailable/);
+  assert.doesNotMatch(text(ui), /186 ms/);
   const select = Array.from(ui.elements["issue-flows"].querySelectorAll("select"))[0];
   select.value = "24h";
   select.events.change();
@@ -202,7 +255,7 @@ test("refresh can recover from missing data and retains the current queue on a l
   ui.control("issue-431").click();
   ui.setFetch(unavailable);
   await ui.elements.refresh.click();
-  assert.match(ui.elements.notice.textContent, /Stale/);
+  assert.match(ui.elements.notice.textContent, /Some data could not be loaded/);
   assert.match(text(ui), /Restore a project/);
   assert.equal(ui.elements.refresh.disabled, false);
 });
@@ -352,22 +405,19 @@ test("an earlier Learn success or failure cannot replace newer findings and atte
   }
 });
 
-test("attention distinguishes an empty queue from incomplete sources", async () => {
+test("attention distinguishes an empty queue from failed sources", async () => {
   const clean = fixture();
   clean.flow.attention = [];
   assert.match(text(await setup(clean)), /Nothing waiting/);
   for (const change of [
     (s) => {
-      s.runs.truncated = true;
+      s.runs.error = "Unavailable";
     },
     (s) => {
       s.workflows = { data: null, error: "Unavailable" };
     },
     (s) => {
-      s.flow.stale = true;
-    },
-    (s) => {
-      s.flow.attention_partial = true;
+      s.flow.load_error = true;
     },
   ]) {
     const data = fixture();
@@ -377,7 +427,7 @@ test("attention distinguishes an empty queue from incomplete sources", async () 
     assert.doesNotMatch(text(ui), /Nothing waiting/);
     assert.match(ui.control("attention").textContent, /—/);
     ui.control("attention").click();
-    assert.match(ui.elements.dialog.textContent, /Partial|Stale/);
+    assert.match(ui.elements.dialog.textContent, /Some data could not be loaded/);
   }
   const failed = await setup(clean, {
     initialFetch: async (url) => ({
