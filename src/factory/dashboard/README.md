@@ -34,7 +34,9 @@ or an approval requirement.
 publication links. **Activity** opens worker and workflow status.
 If an alert source is incomplete, **Needs attention** shows a lower bound
 such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
-coverage. **Nothing waiting** appears only when every alert source loads.
+coverage. **Nothing waiting** appears only when every alert source loads in
+full. If collector history loads only partly, the HUD keeps what it read and
+says some history could not be loaded.
 Known failed checks and requested changes remain visible together. Incomplete
 checks keep the PR in Validate, never Finalize or Waiting to ship.
 **Failed to start** links directly to the workflow run, even when startup

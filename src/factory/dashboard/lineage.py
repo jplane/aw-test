@@ -570,6 +570,7 @@ def project(snapshot, history=None):
         "cutover": start,
         "checked": history.get("checked"),
         "error": history.get("error"),
+        "read_error": history.get("read_error"),
         "cycle_error": cycle_error,
         "partial": bool(
             partial or history.get("partial") or snapshot.get("checks_limit_reached")

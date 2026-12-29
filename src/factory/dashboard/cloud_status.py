@@ -92,9 +92,17 @@ def read_lineage(table):
         "pulls": {},
     }
     deadline = time.monotonic() + 8
-    for partition in ("issues", "pulls", "merges", "runs"):
-        # Run keys ascend, so over the limit this keeps the newest runs.
-        rows = deque(lineage_rows(table, partition, deadline), maxlen=5000)
+    partitions = ("issues", "pulls", "merges", "runs")
+    for index, partition in enumerate(partitions):
+        # Azure cannot read newest first, so the time budget bounds acquisition.
+        # Hold back a second for each later partition so none is starved.
+        rows = deque(maxlen=5000)
+        try:
+            rows.extend(
+                lineage_rows(table, partition, deadline - (len(partitions) - index - 1))
+            )
+        except (AzureError, TimeoutError, OSError):
+            result["read_error"] = "Some collector history could not be loaded."
         for row, item in rows:
             if partition in ("issues", "pulls"):
                 result[partition][row["RowKey"]] = item

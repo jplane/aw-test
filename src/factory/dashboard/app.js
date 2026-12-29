@@ -406,9 +406,12 @@ function attention(vertical = false) {
     !Array.isArray(snapshot.pulls?.data) ||
     !Array.isArray(snapshot.runs?.data?.workflow_runs) ||
     !Array.isArray(snapshot.workflows?.data?.workflows) ||
-    [snapshot.issues, snapshot.pulls, snapshot.runs, snapshot.workflows].some((source) => source.error) ||
+    [snapshot.issues, snapshot.pulls, snapshot.runs, snapshot.workflows].some((source) => source.error || source.truncated) ||
+    snapshot.flow.error ||
+    snapshot.flow.read_error ||
     learnLoading ||
-    !Array.isArray(findings?.issues);
+    !Array.isArray(findings?.issues) ||
+    findings.incomplete;
   const count = unavailable ? (all.length ? `${all.length}+` : "—") : all.length;
   return node(
     "section",
@@ -879,6 +882,7 @@ function render() {
     `Collector checkpoint: ${Number.isFinite(snapshot.flow.checked) && snapshot.flow.checked > 0 ? when(snapshot.flow.checked) : "Unavailable"}`,
     snapshotError && "Snapshot refresh failed; showing previous data",
     snapshot.flow.error || snapshot.flow.cycle_error,
+    snapshot.flow.read_error,
     snapshot.issues?.error && "Issues unavailable",
     snapshot.pulls?.error && "Pull requests unavailable",
     snapshot.checks_limit_reached && "Some pull request checks exceed the read limit",

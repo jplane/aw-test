@@ -7,6 +7,21 @@ from cloud_status import CloudStatus, read_lineage
 
 
 class CloudStatusTests(unittest.TestCase):
+    def test_lineage_keeps_loaded_rows_when_a_partition_read_fails(self):
+        table = Mock()
+        table.get_entity.return_value = {"cutover": 1, "checked": 2, "partial": False}
+
+        def rows(_table, partition, _deadline):
+            yield {"RowKey": "1"}, partition
+            if partition == "merges":
+                raise TimeoutError
+
+        with patch("cloud_status.lineage_rows", side_effect=rows):
+            result = read_lineage(table)
+        self.assertIn("could not be loaded", result["read_error"])
+        self.assertEqual(result["merges"], ["merges"])
+        self.assertEqual(result["runs"], ["runs"])
+
     def test_lineage_returns_loaded_history_during_writes_gaps_and_overflow(self):
         table = Mock()
         table.get_entity.return_value = {

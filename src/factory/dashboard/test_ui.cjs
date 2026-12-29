@@ -403,6 +403,15 @@ test("attention distinguishes an empty queue from failed sources", async () => {
       s.workflows = { data: null, error: "Unavailable" };
     },
     (s) => {
+      s.runs.truncated = true;
+    },
+    (s) => {
+      s.flow.error = "Collector data could not be read.";
+    },
+    (s) => {
+      s.flow.read_error = "Some collector history could not be loaded.";
+    },
+    (s) => {
       s.flow.attention_partial = true;
     },
   ]) {
