@@ -32,11 +32,12 @@ and incomplete attention coverage; it is not treated as a failed required check
 or an approval requirement.
 **Deployments** shows pending work, verified history, serving revisions and
 publication links. **Activity** opens worker and workflow status.
-If an alert source is incomplete, **Needs attention** shows a lower bound
-such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
-coverage. **Nothing waiting** appears only when every alert source loads in
-full. If collector history loads only partly, the HUD keeps what it read and
-says some history could not be loaded.
+
+Every source follows one rule. The HUD shows whatever loaded, and `—` only
+when there is nothing to show. If anything fails to load or is cut off by a
+read limit, it says **Some data could not be loaded.** and **Needs attention**
+becomes a lower bound such as `2+`, or `—` with no confirmed alerts. The run
+list only covers the newest runs, so that limit alone is not reported.
 Known failed checks and requested changes remain visible together. Incomplete
 checks keep the PR in Validate, never Finalize or Waiting to ship.
 **Failed to start** links directly to the workflow run, even when startup
@@ -113,10 +114,9 @@ requests a dashboard snapshot, but does not run the collector; the server can
 reuse a snapshot for 60 seconds. Scheduled and workflow-completion events
 trigger collection independently. GitHub may delay or drop scheduled events;
 check the checkpoint and [collector runs](https://github.com/jplane/aw-test/actions/workflows/factory-lineage.yml)
-when the timestamp is older than expected. Metrics are best effort: they show
-what could be read, even with gaps in history or during a collector write.
-Errors are shown only when data cannot be loaded. `No samples` means the selected
-window was empty. `—` means a value is unknown. Check the
+when the timestamp is older than expected. Metrics are best effort: a gap in
+collector history does not hide them or raise a warning. `No samples` means the
+selected window was empty. `—` means a value is unknown. Check the
 [Azure runbook](../../../docs/AZURE.md#factory-lineage-cutover) for activation,
 permissions and recovery.
 

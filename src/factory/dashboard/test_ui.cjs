@@ -67,10 +67,10 @@ test("Focus keeps review and CI blockers visible together when checks are partia
   data.pulls.data.find((pr) => pr.number === 445).changes_requested = true;
   data.checks["445"].error = "Interrupted read";
   data.flow.attention[0].reason = "Changes requested";
-  data.flow.attention_partial = true;
+  data.flow.load_error = true;
   const ui = await setup(data, { hash: "#view=focus&issue=433" });
   assert.match(ui.control("attention-433-445").textContent, /CI failed.*Changes requested/);
-  assert.match(text(ui), /PR 445.*Changes requested.*backend.*failure.*Could not load all checks/);
+  assert.match(text(ui), /PR 445.*Changes requested.*backend.*failure.*Some data could not be loaded/);
 });
 
 test("Focus labels a failed Copilot review as optional", async () => {
@@ -166,7 +166,7 @@ test("refresh falls back to the issue panel only when its focused item disappear
   assert.ok(ui.document.activeElement === ui.elements.filter);
 });
 
-test("incomplete metrics have no partial label and fetch errors are explicit", async () => {
+test("incomplete metrics have no partial label and missing values show a dash", async () => {
   const data = fixture();
   data.ai_usage.incomplete = true;
   data.ai_usage.input_tokens = null;
@@ -174,7 +174,7 @@ test("incomplete metrics have no partial label and fetch errors are explicit", a
   const ui = await setup(data);
   assert.match(ui.control("Tokens").textContent, /—/);
   assert.doesNotMatch(ui.control("Tokens").textContent, /Partial/);
-  assert.match(ui.control("Deployments").textContent, /—.*Could not load deployment data/);
+  assert.match(ui.control("Deployments").textContent, /—.*— app · — factory/);
   ui.control("Deployments").click();
   assert.match(ui.elements.dialog.textContent, /Waiting to ship.*#430/);
   ui.control("Median cycle").click();
@@ -182,27 +182,43 @@ test("incomplete metrics have no partial label and fetch errors are explicit", a
   assert.match(ui.elements.dialog.textContent, /3h 42m/);
 });
 
-test("usage and collector fetch errors are shown instead of misleading values", async () => {
-  const data = fixture();
-  data.ai_usage.error = "Could not load agent usage data.";
-  data.flow.error = data.flow.cycle_error = "Collector data could not be read.";
-  const ui = await setup(data);
-  assert.match(ui.control("AI credits").textContent, /— AIC.*Could not load agent usage data/);
-  assert.match(ui.control("Tokens").textContent, /—.*Could not load agent usage data/);
-  assert.match(ui.control("Median cycle").textContent, /—.*Collector data could not be read/);
-  assert.match(ui.elements.notice.textContent, /Collector data could not be read/);
-  ui.control("AI credits").click();
-  assert.match(ui.elements.dialog.textContent, /Could not load agent usage data/);
+test("any load failure shows one warning and keeps the loaded values", async () => {
+  for (const change of [
+    (s) => {
+      s.ai_usage.error = "Could not load agent usage data.";
+    },
+    (s) => {
+      s.flow.load_error = true;
+    },
+    (s) => {
+      s.issues.truncated = true;
+    },
+    (s) => {
+      s.deployment_history.components.app.limit_reached = true;
+    },
+    (s) => {
+      s.deployment_history.components.dashboard.error = "Failed";
+    },
+  ]) {
+    const data = fixture();
+    change(data);
+    const ui = await setup(data);
+    assert.match(ui.elements.notice.textContent, /Some data could not be loaded/);
+    assert.doesNotMatch(ui.control("AI credits").textContent, /— AIC/);
+    assert.match(ui.control("Median cycle").textContent, /3h 42m/);
+    assert.match(ui.control("Deployments").textContent, /5 app · 1 factory/);
+  }
+  const clean = fixture();
+  clean.runs.truncated = true;
+  assert.doesNotMatch((await setup(clean)).elements.notice.textContent, /could not be loaded/);
 });
 
-test("history gaps and read limits still show the metrics that loaded", async () => {
+test("history gaps still show the metrics that loaded without a warning", async () => {
   const data = fixture();
   data.flow.partial = data.flow.cycle_partial = data.flow.stale = true;
   data.flow.attention = [];
-  data.deployment_history.components.app.limit_reached = true;
   const ui = await setup(data);
   assert.match(ui.control("Median cycle").textContent, /3h 42m/);
-  assert.match(ui.control("Deployments").textContent, /5 app · 1 factory/);
   assert.match(text(ui), /Nothing waiting/);
 });
 
@@ -241,7 +257,7 @@ test("refresh can recover from missing data and retains the current queue on a l
   ui.control("issue-431").click();
   ui.setFetch(unavailable);
   await ui.elements.refresh.click();
-  assert.match(ui.elements.notice.textContent, /Snapshot refresh failed; showing previous data/);
+  assert.match(ui.elements.notice.textContent, /Some data could not be loaded/);
   assert.match(text(ui), /Restore a project/);
   assert.equal(ui.elements.refresh.disabled, false);
 });
@@ -403,16 +419,7 @@ test("attention distinguishes an empty queue from failed sources", async () => {
       s.workflows = { data: null, error: "Unavailable" };
     },
     (s) => {
-      s.runs.truncated = true;
-    },
-    (s) => {
-      s.flow.error = "Collector data could not be read.";
-    },
-    (s) => {
-      s.flow.read_error = "Some collector history could not be loaded.";
-    },
-    (s) => {
-      s.flow.attention_partial = true;
+      s.flow.load_error = true;
     },
   ]) {
     const data = fixture();
@@ -422,7 +429,7 @@ test("attention distinguishes an empty queue from failed sources", async () => {
     assert.doesNotMatch(text(ui), /Nothing waiting/);
     assert.match(ui.control("attention").textContent, /—/);
     ui.control("attention").click();
-    assert.match(ui.elements.dialog.textContent, /Attention data unavailable/);
+    assert.match(ui.elements.dialog.textContent, /Some data could not be loaded/);
   }
   const failed = await setup(clean, {
     initialFetch: async (url) => ({

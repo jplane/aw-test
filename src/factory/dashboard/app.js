@@ -36,6 +36,24 @@ const compact = (n) =>
 const when = (t) =>
   Number.isFinite(t) ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "—";
 const clock = () => Date.parse(snapshot.generated_at) / 1000;
+const LOAD_ERROR = "Some data could not be loaded.";
+// One rule for every source: show what loaded and say if anything did not.
+// Run history is a window of the newest runs, so its truncation is expected.
+function loadError() {
+  const { issues, pulls, runs, workflows, ai_usage, deployment_history, flow } = snapshot;
+  return Boolean(
+    snapshotError ||
+      flow.load_error ||
+      [issues, pulls, runs, workflows].some((source) => !source?.data || source.error) ||
+      [issues, pulls, workflows].some((source) => source.truncated) ||
+      (ai_usage.error && !ai_usage.error.startsWith("No GH-AW runs")) ||
+      ["app", "dashboard"].some((name) => {
+        const component = deployment_history?.components?.[name];
+        return !component || component.error || component.limit_reached;
+      }) ||
+      (!learnLoading && (!Array.isArray(findings?.issues) || findings.incomplete)),
+  );
+}
 let snapshot,
   findings,
   snapshotError = false,
@@ -185,11 +203,10 @@ function tokens(u) {
 }
 function usageDetail() {
   const usage = snapshot.ai_usage;
-  const error = usage.error && !usage.error.startsWith("No GH-AW runs") ? usage.error : null;
   modal(
     "Agent usage · 24h",
-    row(bold(`${fmt(error ? null : usage.aic)} AIC`), `${fmt(error ? null : tokens(usage))} tokens`),
-    error && row(error),
+    row(bold(`${fmt(usage.aic)} AIC`), `${fmt(tokens(usage))} tokens`),
+    loadError() && row(LOAD_ERROR),
     ...usage.by_workflow.map((u) =>
       row(
         bold(u.workflow),
@@ -215,10 +232,8 @@ function cycleDetail() {
   navigate("age");
   modal(
     "Ready → deployed · 7d",
-    row(
-      bold(elapsed(snapshot.flow.cycle_error ? null : snapshot.flow.median)),
-      snapshot.flow.cycle_error ? small(snapshot.flow.cycle_error) : `${snapshot.flow.cycles.length} issues`,
-    ),
+    row(bold(elapsed(snapshot.flow.median)), `${snapshot.flow.cycles.length} issues`),
+    loadError() && row(LOAD_ERROR),
     ...snapshot.flow.cycles.map((c) =>
       row(
         issueLink(c.issue),
@@ -237,10 +252,10 @@ function deployDetail() {
   modal(
     "Deployments",
     node("h3", "", "Waiting to ship"),
-    snapshot.flow.error && row(snapshot.flow.error),
+    loadError() && row(LOAD_ERROR),
     snapshot.flow.pending.length
       ? snapshot.flow.pending.map((p) => row(issueLink(p.issue), p.prs.map(prLink)))
-      : !snapshot.flow.error && row("None observed"),
+      : !loadError() && row("None observed"),
     node("h3", "", "Serving revisions"),
     ...["app", "dashboard"].map((name) =>
       row(
@@ -272,11 +287,6 @@ function metrics() {
     d = snapshot.deployment_history;
   const component = (name) => d?.components?.[name]?.count;
   const counts = ["app", "dashboard"].map(component);
-  const usageError = u.error && !u.error.startsWith("No GH-AW runs") ? u.error : null;
-  const deploymentError =
-    !d || ["app", "dashboard"].some((name) => !d.components?.[name] || d.components[name].error)
-      ? "Could not load deployment data"
-      : null;
   function stat(label, period, value, detail, action, graph) {
     return button(
       "metric",
@@ -299,34 +309,34 @@ function metrics() {
     stat(
       "AI credits",
       "24h",
-      `${fmt(usageError ? null : u.aic)} AIC`,
-      usageError || (u.available ? `${u.runs.length} agent runs` : "No samples"),
+      `${fmt(u.aic)} AIC`,
+      u.available ? `${u.runs.length} agent runs` : loadError() ? "Unavailable" : "No samples",
       usageDetail,
-      !usageError && chart(u.runs, 86400, (r) => r.aic, "accent", sum),
+      chart(u.runs, 86400, (r) => r.aic, "accent", sum),
     ),
     stat(
       "Tokens",
       "24h",
-      compact(usageError ? null : tokens(u)),
-      usageError || `${compact(u.input_tokens)} in · ${compact(u.output_tokens)} out`,
+      compact(tokens(u)),
+      `${compact(u.input_tokens)} in · ${compact(u.output_tokens)} out`,
       usageDetail,
-      !usageError && chart(u.runs, 86400, tokens, "violet", sum),
+      chart(u.runs, 86400, tokens, "violet", sum),
     ),
     stat(
       "Median cycle",
       "7d",
-      elapsed(f.cycle_error ? null : f.median),
-      f.cycle_error || `Ready → deployed · ${f.cycles.length} issues`,
+      elapsed(f.median),
+      `Ready → deployed · ${f.cycles.length} issues`,
       cycleDetail,
-      !f.cycle_error && chart(f.cycles, 604800, (r) => r.seconds, "green", median),
+      chart(f.cycles, 604800, (r) => r.seconds, "green", median),
     ),
     stat(
       "Deployments",
       "24h",
-      !deploymentError && counts.some(Number.isFinite) ? fmt(snapshot.factory_metrics.deploys_24h) : "—",
-      deploymentError || `${fmt(counts[0])} app · ${fmt(counts[1])} factory`,
+      counts.some(Number.isFinite) ? fmt(snapshot.factory_metrics.deploys_24h) : "—",
+      `${fmt(counts[0])} app · ${fmt(counts[1])} factory`,
       deployDetail,
-      !deploymentError && chart(d?.events || [], 86400, deploymentCount, "green", sum),
+      chart(d?.events || [], 86400, deploymentCount, "green", sum),
     ),
   );
 }
@@ -399,19 +409,8 @@ function alertButton(a) {
 }
 function attention(vertical = false) {
   const all = alerts();
-  const unavailable =
-    snapshotError ||
-    snapshot.flow.attention_partial ||
-    !Array.isArray(snapshot.issues?.data) ||
-    !Array.isArray(snapshot.pulls?.data) ||
-    !Array.isArray(snapshot.runs?.data?.workflow_runs) ||
-    !Array.isArray(snapshot.workflows?.data?.workflows) ||
-    [snapshot.issues, snapshot.pulls, snapshot.runs, snapshot.workflows].some((source) => source.error || source.truncated) ||
-    snapshot.flow.error ||
-    snapshot.flow.read_error ||
-    learnLoading ||
-    !Array.isArray(findings?.issues) ||
-    findings.incomplete;
+  const unavailable = learnLoading || loadError();
+  const reason = loadError() ? LOAD_ERROR : "Loading…";
   const count = unavailable ? (all.length ? `${all.length}+` : "—") : all.length;
   return node(
     "section",
@@ -420,13 +419,13 @@ function attention(vertical = false) {
       button(
         "row",
         "attention",
-        () => modal("Needs attention", unavailable && small("Attention data unavailable"), ...all.map(alertButton)),
+        () => modal("Needs attention", unavailable && small(reason), ...all.map(alertButton)),
         "Needs attention",
         span("count bad", count),
         all.length > 3 && icon("next"),
       ),
     ),
-    all.length ? all.slice(0, 3).map(alertButton) : small(unavailable ? "Attention data unavailable" : "Nothing waiting"),
+    all.length ? all.slice(0, 3).map(alertButton) : small(unavailable ? reason : "Nothing waiting"),
   );
 }
 
@@ -774,8 +773,7 @@ function runDetails(id, attempt) {
       u && small(`${fmt(u.aic)} AIC · ${compact(tokens(u))} tokens`),
     ),
     phase?.jobs && jobs(phase.jobs, `actions/runs/${id}/job/`),
-    phase?.error ? small("Could not load worker jobs") : null,
-    phase?.truncated ? small("Job list exceeds the read limit") : null,
+    phase?.error || phase?.truncated ? small(LOAD_ERROR) : null,
   );
 }
 function inspector(i) {
@@ -800,8 +798,7 @@ function inspector(i) {
       ),
       checks.length ? jobs(checks, `pull/${id}/checks?check_run_id=`) : small("Checks unavailable"),
     );
-    if (result?.error && checks.length) panel.append(small("Could not load all checks"));
-    if (result?.truncated) panel.append(small("Check list exceeds the read limit"));
+    if ((result?.error && checks.length) || result?.truncated) panel.append(small(LOAD_ERROR));
   }
   if (i.merged?.length) panel.append(row("Merged", i.merged.map(prLink)));
   if (valid(i.run) && valid(i.attempt)) panel.append(runDetails(i.run, i.attempt));
@@ -880,12 +877,7 @@ function render() {
   for (const id of Object.keys(views)) $(id).setAttribute("aria-pressed", String(view === id));
   $("notice").textContent = [
     `Collector checkpoint: ${Number.isFinite(snapshot.flow.checked) && snapshot.flow.checked > 0 ? when(snapshot.flow.checked) : "Unavailable"}`,
-    snapshotError && "Snapshot refresh failed; showing previous data",
-    snapshot.flow.error || snapshot.flow.cycle_error,
-    snapshot.flow.read_error,
-    snapshot.issues?.error && "Issues unavailable",
-    snapshot.pulls?.error && "Pull requests unavailable",
-    snapshot.checks_limit_reached && "Some pull request checks exceed the read limit",
+    loadError() && LOAD_ERROR,
   ]
     .filter(Boolean)
     .join(" · ");

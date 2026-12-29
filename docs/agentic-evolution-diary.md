@@ -13,14 +13,16 @@ The HUD's optional-review lane omitted work awaiting merge or verified
 deployment. Rename it Finalize and include those states, including closed
 issues awaiting rollout; keep validation blockers and the existing optional
 approval and manual-merge policy unchanged. Remove the generic Partial and
-Stale labels, report read errors explicitly and show the last collector
-checkpoint instead. The collector records failed usage reads and retries them;
-the HUD displays the failure until a successful read clears it.
+Stale labels and show the last collector checkpoint instead. The collector
+records failed usage reads and retries them.
 
-Metrics are now best effort: history gaps, in-progress collector writes, read
-limits and unlinked PRs no longer hide loaded values. They can therefore be
-incomplete without a marker; errors are reserved for data that fails to load,
-and Needs attention still shows a lower bound when a source is cut off.
+Metrics are now best effort: history gaps, in-progress collector writes and
+unlinked PRs no longer hide loaded values, so they can be incomplete without a
+marker. Review rounds showed that a message and rule per failure kept growing
+and missing cases. Use one rule instead: show what loaded, and for any failed
+or cut-off load show one warning and treat the Needs attention count as a lower
+bound. The run list is exempt from the cut-off rule: it reads only the newest
+runs, so it is always truncated.
 [Scheduler options](factory/collector-scheduling-research.md) are recorded as
 research only.
 

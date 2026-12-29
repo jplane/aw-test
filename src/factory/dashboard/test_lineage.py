@@ -761,7 +761,7 @@ class FlowTests(unittest.TestCase):
                 result = project(snap)
                 self.assertEqual(result["items"][0]["stage"], "validate")
                 self.assertFalse(result["pending"])
-                self.assertTrue(result["attention_partial"])
+                self.assertTrue(result["load_error"])
                 self.assertEqual(
                     [a["action"] for a in result["attention"]],
                     [action] if action else [],
@@ -798,7 +798,7 @@ class FlowTests(unittest.TestCase):
         result = project(snap)
         self.assertEqual(result["pending"], [])
         self.assertEqual(result["items"][0]["status"], "Review status unknown")
-        self.assertTrue(result["attention_partial"])
+        self.assertTrue(result["load_error"])
         checks["data"]["check_runs"][-1].update(
             status="completed", conclusion="failure"
         )
@@ -880,7 +880,7 @@ class FlowTests(unittest.TestCase):
         snap["checks"]["9"] = checks
         snap["pulls"]["data"] = [{"number": 9, "issue_numbers": [7], "draft": False}]
         result = project(snap)
-        self.assertTrue(result["attention_partial"])
+        self.assertTrue(result["load_error"])
         self.assertEqual(result["attention"][0]["action"], "CI failed")
 
     def test_issue_needs_every_pr_and_component_with_a_known_first_ready(self):
@@ -1339,15 +1339,16 @@ class FlowTests(unittest.TestCase):
         snap = fixture()
         pr = {"number": 9, "issue_numbers": [7], "draft": False}
         snap["pulls"]["data"] = [pr]
-        self.assertTrue(project(snap)["attention_partial"])
+        self.assertTrue(project(snap)["load_error"])
         snap["checks"]["9"] = evidence()
-        self.assertFalse(project(snap)["attention_partial"])
-        self.assertTrue(
-            project({**snap, "admission_incomplete": True})["attention_partial"]
-        )
+        self.assertFalse(project(snap)["load_error"])
+        self.assertTrue(project({**snap, "admission_incomplete": True})["load_error"])
+        for key in ("admission_pending", "usage_error"):
+            history = {"runs": [{"id": 1, "attempt": 1, "at": NOW - 300, key: True}]}
+            self.assertTrue(project(snap, history)["load_error"])
         pr["review_unknown"] = True
         result = project(snap)
-        self.assertTrue(result["attention_partial"])
+        self.assertTrue(result["load_error"])
         self.assertFalse(result["partial"])
 
     def test_admission_is_attempt_bound_and_unambiguous(self):

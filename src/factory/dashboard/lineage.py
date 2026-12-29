@@ -332,8 +332,16 @@ def project(snapshot, history=None):
     pr_states = {}
     live_links = set()
     alerts = []
-    # Only failed loads qualify the alert count; unfinished work does not.
-    attention_partial = bool(snapshot.get("admission_incomplete"))
+    # One flag for anything that failed to load or was cut off.
+    load_error = bool(
+        history.get("error")
+        or history.get("read_error")
+        or snapshot.get("admission_incomplete")
+        or any(
+            run.get("admission_pending") or run.get("usage_error")
+            for run in history.get("runs", [])
+        )
+    )
     partial = any(
         (snapshot.get(key) or {}).get(flag)
         for key in ("issues", "pulls")
@@ -352,7 +360,7 @@ def project(snapshot, history=None):
                 for c in ((result.get("data") or {}).get("check_runs") or [])
             )
         ):
-            attention_partial = True
+            load_error = True
         for number in pr["issue_numbers"]:
             if (pr["number"], number) in live_links:
                 continue
@@ -426,8 +434,6 @@ def project(snapshot, history=None):
     for number, prs in links.items():
         for pr in prs:
             stage, status, job = pr_states[pr["number"]]
-            if pr.get("review_unknown"):
-                attention_partial = True
             if stage in ("delivery", "approve"):
                 waiting = pending.setdefault(number, [])
                 if pr["number"] not in waiting:
@@ -561,17 +567,10 @@ def project(snapshot, history=None):
         )
         rows.append(details)
     rows.sort(key=lambda r: (r["since"] or now + 1, r["number"]))
-    cycle_error = history.get("error")
-    for key, label in (("issues", "issue"), ("pulls", "pull request")):
-        if not cycle_error and (snapshot.get(key) or {}).get("error"):
-            cycle_error = f"Could not load GitHub {label}s."
     return {
         "schema": 1,
         "cutover": start,
         "checked": history.get("checked"),
-        "error": history.get("error"),
-        "read_error": history.get("read_error"),
-        "cycle_error": cycle_error,
         "partial": bool(
             partial or history.get("partial") or snapshot.get("checks_limit_reached")
         ),
@@ -579,7 +578,7 @@ def project(snapshot, history=None):
         "items": rows,
         "attention": alerts,
         "superseded_runs": sorted(superseded),
-        "attention_partial": attention_partial,
+        "load_error": load_error,
         "pending": [{"issue": k, "prs": v} for k, v in pending.items()],
         "cycles": cycles,
         "median": statistics.median(row["seconds"] for row in cycles)
