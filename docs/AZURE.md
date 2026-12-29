@@ -796,3 +796,59 @@ For optional operator cleanup:
 The existing Azure hook, database, tables and secrets are not part of local
 cleanup. Automation activation is a separate operator mutation, using the
 commands above only after the cleanup's trusted-main rollout and smoke.
+
+## Future enhancement: portable deployment configuration
+
+The current Azure runbook and automation describe this repository's POC
+environment. They are not yet a turnkey deployment for another Azure tenant,
+repository owner or fork. In particular, subscription/tenant/region/prefix
+examples, GitHub repository identity, Environment names and GHCR package names
+must not be mistaken for universal defaults.
+
+Make the reusable instructions and tools consume an explicit deployment
+configuration rather than embedding the current installation's values:
+
+- Keep one committed, value-free profile template that documents the required
+  Azure subscription and tenant, region, resource prefix, GitHub repository,
+  deployment Environment names and image/release package names.
+- Have an explicit setup command create a private local profile from that
+  template and populate or validate it against the selected Azure account.
+  Preserve the existing `AZURE_CONFIGURATION_FILE` override or an equivalent
+  explicit profile selector. Never silently choose a deployment target for
+  provisioning or deployment.
+- Move the current installation's active configuration values into the
+  operator's private local profile. Keep committed acceptance and verification
+  evidence only as clearly labeled historical records, not as instructions or
+  defaults consumed by setup.
+- Remove fixed `aw-test-` and `jplane/aw-test` assumptions from reusable
+  provisioning and release tooling. Validate resource naming constraints and
+  the selected GitHub repository identity instead; keep OIDC trust restricted
+  to the configured repository, protected branch and intended GitHub
+  Environments.
+- Keep cloud deployment disabled for a new checkout or fork until an operator
+  explicitly configures and verifies its Azure resources, GitHub Environments,
+  OIDC federation, package access and branch protections. Preserve current
+  least-privilege role scopes and fail-closed checks while making their
+  resource names configurable.
+- Distinguish the operator's local profile from configuration available to
+  GitHub-hosted runners: those runners cannot read a workstation file. Decide
+  whether setup should explicitly copy validated, non-secret values into the
+  selected GitHub Environments or whether operators configure those values
+  there manually. Workflows must consume runner-accessible Environment
+  configuration, not assume the local profile exists on the runner.
+- Keep credentials out of the profile template and local profile wherever
+  possible. Continue to store secrets in GitHub Secrets or Azure Key Vault;
+  never print them, commit them, or copy them into public frontend settings.
+
+The implementation should also make the development guide clear about
+dependency-feed access and owner-specific GitHub settings such as `CODEOWNERS`.
+Update both authored GH-AW workflow sources and their compiled lock files when
+their repository or Environment configuration changes; do not broaden
+repository or OIDC permissions to make a fork work.
+
+Validate portability by using a disposable test profile and a fork-like
+repository identity: a fresh checkout should configure its own local profile
+without changing the committed template, reject an accidental mismatch
+between Azure CLI subscription/tenant and the selected profile, and keep cloud
+jobs skipped until explicitly opted in. Test that enabled jobs use only the
+configured repository, branch, Environments and immutable image references.
