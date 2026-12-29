@@ -1389,5 +1389,9 @@ class FlowTests(unittest.TestCase):
             {"error": "failure", "data": None},
         ]
         self.assertEqual(len(pages(github, "/issues?per_page=100")["data"]), 101)
-        self.assertTrue(pages(github, "/issues?per_page=100")["truncated"])
+        failed = pages(github, "/issues?per_page=100")
+        self.assertTrue(failed["truncated"])
+        self.assertEqual(failed["error"], "failure")
+        self.assertEqual(len(failed["data"]), 100)
         self.assertEqual(len(first["data"]), 100)
+        self.assertNotIn("error", first)

@@ -1267,6 +1267,7 @@ def pages(github, path, key=None):
             break
         more = github.get(f"{path}&page={page}")
         if more.get("error") or more.get("data") is None:
+            result["error"] = more.get("error") or "A later page could not be loaded."
             break
         items.extend(more["data"][key] if key else more["data"])
         if not more.get("truncated"):
