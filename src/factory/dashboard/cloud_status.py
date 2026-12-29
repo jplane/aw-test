@@ -4,6 +4,7 @@ import json
 import math
 import re
 import time
+from collections import deque
 
 from azure.core.exceptions import AzureError, ResourceNotFoundError
 from azure.data.tables import TableServiceClient
@@ -76,18 +77,11 @@ def lineage_rows(table, partition, deadline, *, before=None):
 
 
 def read_lineage(table):
-    """Bound the read and never return a half-loaded merge graph as a cycle."""
+    """Best-effort projection: return every row that loads within the bounds."""
     try:
         state = table.get_entity("control", "current")
     except ResourceNotFoundError:
         return {}
-    partial = {
-        "partial": True,
-        "cutover": state["cutover"],
-        "checked": state["checked"],
-    }
-    if state.get("writing"):
-        return partial
     result = {
         "cutover": state["cutover"],
         "checked": state["checked"],
@@ -99,18 +93,13 @@ def read_lineage(table):
     }
     deadline = time.monotonic() + 8
     for partition in ("issues", "pulls", "merges", "runs"):
-        for index, (row, item) in enumerate(lineage_rows(table, partition, deadline)):
-            if index >= 5000:
-                return partial
+        # Run keys ascend, so over the limit this keeps the newest runs.
+        rows = deque(lineage_rows(table, partition, deadline), maxlen=5000)
+        for row, item in rows:
             if partition in ("issues", "pulls"):
                 result[partition][row["RowKey"]] = item
             else:
                 result[partition].append(item)
-    if (
-        state.metadata["etag"]
-        != table.get_entity("control", "current").metadata["etag"]
-    ):
-        return partial
     return result
 
 
@@ -133,7 +122,7 @@ class CloudStatus:
         try:
             return read_lineage(self.service.get_table_client("factorylineage"))
         except (AzureError, ValueError, TypeError, KeyError, OSError):
-            return {"partial": True}
+            return {"partial": True, "error": "Collector data could not be read."}
 
     def deployment_history(self):
         now = time.time()

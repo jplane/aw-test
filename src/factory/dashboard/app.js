@@ -29,7 +29,7 @@ const stages = ["backlog", "triage", "build", "validate", "approve"];
 const views = { flow: "board", focus: "queue", age: "age" };
 const $ = (id) => document.getElementById(id);
 const valid = (n) => Number.isSafeInteger(n) && n > 0;
-const title = (s) => (s === "approve" ? "Review (optional)" : s[0].toUpperCase() + s.slice(1));
+const title = (s) => (s === "approve" ? "Finalize" : s[0].toUpperCase() + s.slice(1));
 const fmt = (n) => (Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—");
 const compact = (n) =>
   Number.isFinite(n) ? n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 }) : "—";
@@ -38,7 +38,7 @@ const when = (t) =>
 const clock = () => Date.parse(snapshot.generated_at) / 1000;
 let snapshot,
   findings,
-  stale = false,
+  snapshotError = false,
   busy = false,
   interval;
 let windowSize = "15m",
@@ -185,9 +185,11 @@ function tokens(u) {
 }
 function usageDetail() {
   const usage = snapshot.ai_usage;
+  const error = usage.error && !usage.error.startsWith("No GH-AW runs") ? usage.error : null;
   modal(
     "Agent usage · 24h",
-    row(bold(`${fmt(usage.aic)} AIC`), `${fmt(tokens(usage))} tokens`, usage.incomplete && small("Partial")),
+    row(bold(`${fmt(error ? null : usage.aic)} AIC`), `${fmt(error ? null : tokens(usage))} tokens`),
+    error && row(error),
     ...usage.by_workflow.map((u) =>
       row(
         bold(u.workflow),
@@ -214,9 +216,8 @@ function cycleDetail() {
   modal(
     "Ready → deployed · 7d",
     row(
-      bold(elapsed(snapshot.flow.median)),
-      `${snapshot.flow.cycles.length} issues`,
-      snapshot.flow.cycle_partial && small("Partial"),
+      bold(elapsed(snapshot.flow.cycle_error ? null : snapshot.flow.median)),
+      snapshot.flow.cycle_error ? small(snapshot.flow.cycle_error) : `${snapshot.flow.cycles.length} issues`,
     ),
     ...snapshot.flow.cycles.map((c) =>
       row(
@@ -236,9 +237,10 @@ function deployDetail() {
   modal(
     "Deployments",
     node("h3", "", "Waiting to ship"),
+    snapshot.flow.error && row(snapshot.flow.error),
     snapshot.flow.pending.length
       ? snapshot.flow.pending.map((p) => row(issueLink(p.issue), p.prs.map(prLink)))
-      : row("None observed"),
+      : !snapshot.flow.error && row("None observed"),
     node("h3", "", "Serving revisions"),
     ...["app", "dashboard"].map((name) =>
       row(
@@ -270,10 +272,12 @@ function metrics() {
     d = snapshot.deployment_history;
   const component = (name) => d?.components?.[name]?.count;
   const counts = ["app", "dashboard"].map(component);
-  const limited = Object.values(d?.components || {}).some(
-    (c) => c.error || c.limit_reached || c.started_at > clock() - 86400,
-  );
-  function stat(label, period, value, detail, partial, action, graph) {
+  const usageError = u.error && !u.error.startsWith("No GH-AW runs") ? u.error : null;
+  const deploymentError =
+    !d || ["app", "dashboard"].some((name) => !d.components?.[name] || d.components[name].error)
+      ? "Could not load deployment data"
+      : null;
+  function stat(label, period, value, detail, action, graph) {
     return button(
       "metric",
       label,
@@ -283,7 +287,7 @@ function metrics() {
         bold(span("", label, icon("next"))),
         node("em", "", period),
         node("strong", "", value),
-        span("small", detail, partial && " · Partial"),
+        span("small", detail),
       ),
       graph,
     );
@@ -295,38 +299,34 @@ function metrics() {
     stat(
       "AI credits",
       "24h",
-      `${fmt(u.aic)} AIC`,
-      u.available ? `${u.runs.length} agent runs` : "No samples",
-      u.incomplete,
+      `${fmt(usageError ? null : u.aic)} AIC`,
+      usageError || (u.available ? `${u.runs.length} agent runs` : "No samples"),
       usageDetail,
-      chart(u.runs, 86400, (r) => r.aic, "accent", sum),
+      !usageError && chart(u.runs, 86400, (r) => r.aic, "accent", sum),
     ),
     stat(
       "Tokens",
       "24h",
-      compact(tokens(u)),
-      `${compact(u.input_tokens)} in · ${compact(u.output_tokens)} out`,
-      u.incomplete,
+      compact(usageError ? null : tokens(u)),
+      usageError || `${compact(u.input_tokens)} in · ${compact(u.output_tokens)} out`,
       usageDetail,
-      chart(u.runs, 86400, tokens, "violet", sum),
+      !usageError && chart(u.runs, 86400, tokens, "violet", sum),
     ),
     stat(
       "Median cycle",
       "7d",
-      elapsed(f.median),
-      `Ready → deployed · ${f.cycles.length} issues`,
-      f.cycle_partial,
+      elapsed(f.cycle_error ? null : f.median),
+      f.cycle_error || `Ready → deployed · ${f.cycles.length} issues`,
       cycleDetail,
-      chart(f.cycles, 604800, (r) => r.seconds, "green", median),
+      !f.cycle_error && chart(f.cycles, 604800, (r) => r.seconds, "green", median),
     ),
     stat(
       "Deployments",
       "24h",
-      counts.some(Number.isFinite) ? fmt(snapshot.factory_metrics.deploys_24h) : "—",
-      `${fmt(counts[0])} app · ${fmt(counts[1])} factory`,
-      limited,
+      !deploymentError && counts.some(Number.isFinite) ? fmt(snapshot.factory_metrics.deploys_24h) : "—",
+      deploymentError || `${fmt(counts[0])} app · ${fmt(counts[1])} factory`,
       deployDetail,
-      chart(d?.events || [], 86400, deploymentCount, "green", sum),
+      !deploymentError && chart(d?.events || [], 86400, deploymentCount, "green", sum),
     ),
   );
 }
@@ -377,7 +377,7 @@ function alertButton(a) {
     else if (a.run) modal(a.action, row(gh("Workflow run", `actions/runs/${a.run}`), a.reason));
     else activity();
   };
-  const type = a.action.includes("review")
+  const type = a.action.toLowerCase().includes("review")
     ? "review"
     : a.action.toLowerCase().includes("failed") ||
         a.action.includes("timed out") ||
@@ -399,20 +399,17 @@ function alertButton(a) {
 }
 function attention(vertical = false) {
   const all = alerts();
-  const incomplete =
-    snapshot.flow.partial ||
+  const unavailable =
+    snapshotError ||
     snapshot.flow.attention_partial ||
-    snapshot.checks_limit_reached ||
     !Array.isArray(snapshot.issues?.data) ||
     !Array.isArray(snapshot.pulls?.data) ||
     !Array.isArray(snapshot.runs?.data?.workflow_runs) ||
     !Array.isArray(snapshot.workflows?.data?.workflows) ||
-    [snapshot.runs, snapshot.workflows].some((source) => source.error || source.truncated) ||
+    [snapshot.issues, snapshot.pulls, snapshot.runs, snapshot.workflows].some((source) => source.error) ||
     learnLoading ||
-    !Array.isArray(findings?.issues) ||
-    findings.incomplete;
-  const coverage = stale || snapshot.flow.stale ? "Stale" : incomplete ? "Partial" : "";
-  const count = coverage ? (all.length ? `${all.length}+` : "—") : all.length;
+    !Array.isArray(findings?.issues);
+  const count = unavailable ? (all.length ? `${all.length}+` : "—") : all.length;
   return node(
     "section",
     `${vertical ? "alert pad stack" : "attention"} panel`,
@@ -420,13 +417,13 @@ function attention(vertical = false) {
       button(
         "row",
         "attention",
-        () => modal("Needs attention", coverage && small(coverage), ...all.map(alertButton)),
+        () => modal("Needs attention", unavailable && small("Attention data unavailable"), ...all.map(alertButton)),
         "Needs attention",
         span("count bad", count),
         all.length > 3 && icon("next"),
       ),
     ),
-    all.length ? all.slice(0, 3).map(alertButton) : small(coverage || "Nothing waiting"),
+    all.length ? all.slice(0, 3).map(alertButton) : small(unavailable ? "Attention data unavailable" : "Nothing waiting"),
   );
 }
 
@@ -463,7 +460,7 @@ function health() {
       node(
         "tr",
         "",
-        node("td", "", !empty && !status.stale && span("dot"), name, status?.stale && small(" · Stale")),
+        node("td", "", !empty && span("dot"), name),
         empty
           ? muted
           : [
@@ -540,7 +537,6 @@ function insights() {
             ),
           )
       : div("record small", findings?.issues ? "No findings" : "Findings unavailable"),
-    findings?.incomplete && small("Partial"),
   );
 }
 const support = () => div("support", health(), azure(), insights());
@@ -582,7 +578,7 @@ function board() {
     div(
       "row title",
       node("h1", "", "Issue flow"),
-      small(`${items().length} open`),
+      small(`${items().length} issues`),
       gap(),
       span("small row", icon("clock"), "Time in stage · Oldest first"),
     ),
@@ -679,7 +675,7 @@ function ageMatrix() {
         div(
           "pad row spread",
           node("h1", "", "Time in stage"),
-          small(`${items().length} open issues · Newest → Oldest`),
+          small(`${items().length} issues · Newest → Oldest`),
         ),
         grid,
         unknown.length > 0 &&
@@ -712,7 +708,7 @@ function activity() {
       "Worker",
       enabled == null ? "—" : enabled ? "Enabled" : "Disabled",
     ),
-    row("Snapshot", when(clock()), snapshot.runs?.truncated && small("Partial")),
+    row("Snapshot", when(clock())),
     ...active.map((r) => row(gh(r.name, `actions/runs/${r.id}`), r.status)),
     row(gh("All runs", "actions"), gh("Learning", "actions/workflows/factory-learn.lock.yml")),
     ...(snapshot.workflows?.data?.workflows || []).map((w) =>
@@ -772,10 +768,11 @@ function runDetails(id, attempt) {
     "",
     row(
       gh(`Worker · attempt ${attempt}`, `actions/runs/${id}/attempts/${attempt}`),
-      u && small(`${fmt(u.aic)} AIC · ${compact(tokens(u))} tokens${u.incomplete ? " · Partial" : ""}`),
+      u && small(`${fmt(u.aic)} AIC · ${compact(tokens(u))} tokens`),
     ),
     phase?.jobs && jobs(phase.jobs, `actions/runs/${id}/job/`),
-    phase?.truncated || phase?.error ? small("Partial") : null,
+    phase?.error ? small("Could not load worker jobs") : null,
+    phase?.truncated ? small("Job list exceeds the read limit") : null,
   );
 }
 function inspector(i) {
@@ -785,7 +782,7 @@ function inspector(i) {
     small(`In ${title(i.stage)} · ${elapsed(ageOf(i))}`),
   );
   for (const id of i.prs) {
-    const pr = snapshot.pulls.data.find((p) => p.number === id);
+    const pr = snapshot.pulls?.data?.find((p) => p.number === id);
     const result = snapshot.checks[String(id)];
     const checks = result?.data?.check_runs || [];
     panel.append(
@@ -800,7 +797,8 @@ function inspector(i) {
       ),
       checks.length ? jobs(checks, `pull/${id}/checks?check_run_id=`) : small("Checks unavailable"),
     );
-    if (result?.truncated || (result?.error && checks.length)) panel.append(small("Partial"));
+    if (result?.error && checks.length) panel.append(small("Could not load all checks"));
+    if (result?.truncated) panel.append(small("Check list exceeds the read limit"));
   }
   if (i.merged?.length) panel.append(row("Merged", i.merged.map(prLink)));
   if (valid(i.run) && valid(i.attempt)) panel.append(runDetails(i.run, i.attempt));
@@ -878,10 +876,12 @@ function render() {
   $("activity").textContent = "Activity";
   for (const id of Object.keys(views)) $(id).setAttribute("aria-pressed", String(view === id));
   $("notice").textContent = [
-    stale || snapshot.flow.stale ? "Stale" : "",
-    snapshot.flow.partial && "Partial",
+    `Collector checkpoint: ${Number.isFinite(snapshot.flow.checked) && snapshot.flow.checked > 0 ? when(snapshot.flow.checked) : "Unavailable"}`,
+    snapshotError && "Snapshot refresh failed; showing previous data",
+    snapshot.flow.error || snapshot.flow.cycle_error,
     snapshot.issues?.error && "Issues unavailable",
     snapshot.pulls?.error && "Pull requests unavailable",
+    snapshot.checks_limit_reached && "Some pull request checks exceed the read limit",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -933,11 +933,7 @@ async function loadHealth() {
       if (version !== healthVersion) return;
       for (const key of source === "metrics" ? ["app"] : ["dashboard"]) {
         const result = key === "app" ? value?.sources?.metrics : value?.services?.[key];
-        healthData[key] = result?.available
-          ? result
-          : healthData[key]?.available
-            ? { ...healthData[key], stale: true }
-            : { available: false };
+        healthData[key] = result?.available ? result : { available: false };
       }
       render();
     }),
@@ -964,9 +960,9 @@ async function refresh() {
     if (data.flow?.schema !== 1) throw new Error("No flow");
     snapshot = data;
     phases.clear();
-    stale = false;
+    snapshotError = false;
   } catch {
-    stale = true;
+    snapshotError = true;
     $("notice").textContent = "Snapshot unavailable";
   } finally {
     busy = false;

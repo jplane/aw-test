@@ -112,9 +112,7 @@ class CollectorTests(unittest.TestCase):
             self.assertFalse(state["writing"])
             self.assertEqual(state["checked"], now)
             self.assertEqual(sum(p == "runs" for p, k in table.rows), 5001)
-            partial = read_lineage(table)
-            self.assertTrue(partial["partial"])
-            self.assertNotIn("merges", partial)
+            self.assertEqual(len(read_lineage(table)["runs"]), 5000)
             collect.Collector(service, github).reconcile()
         history = read_lineage(table)
         self.assertFalse(history["partial"])
@@ -300,7 +298,11 @@ class CollectorTests(unittest.TestCase):
         items = project(snap, history)["items"]
         self.assertEqual(
             [(i["status"], i["since"]) for i in items],
-            [("Needs input", old + 75), ("Check worker result", old + 75)],
+            [
+                ("Needs input", old + 75),
+                ("Check worker result", old + 75),
+                ("Awaiting deployment", old + 300),
+            ],
         )
 
     def test_replay_catches_outage_retries_and_unfinished_attempts(self):
@@ -505,7 +507,7 @@ class CollectorTests(unittest.TestCase):
         self.assertNotIn("usage", rows[0])
         usage.assert_not_called()
 
-    def test_interrupted_collection_never_returns_a_half_written_cycle(self):
+    def test_interrupted_collection_keeps_the_initial_checkpoint(self):
         table = Table()
         service = Mock()
         service.get_table_client.return_value = table
@@ -515,7 +517,7 @@ class CollectorTests(unittest.TestCase):
             collect.Collector(service, github).reconcile()
         result = read_lineage(table)
         self.assertTrue(result["partial"])
-        self.assertNotIn("merges", result)
+        self.assertEqual(result["merges"], [])
         self.assertEqual(result["checked"], 0)
 
     def test_worker_retries_admission_after_usage_was_cached(self):
@@ -568,6 +570,44 @@ class CollectorTests(unittest.TestCase):
             recovered = list(collector.runs(first))
         self.assertEqual(len(recovered), 1)
         self.assertEqual((recovered[0]["issue"], recovered[0]["pr"]), (71, 72))
+
+    def test_usage_fetch_error_is_recorded_and_cleared_after_retry(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        collector = collect.Collector(service, Mock())
+        run = {
+            "id": 5,
+            "workflow_id": 12,
+            "path": ".github/workflows/factory-learn.lock.yml",
+            "event": "schedule",
+            "head_branch": "main",
+            "head_repository": {"full_name": collect.REPO},
+            "repository": {"full_name": collect.REPO},
+            "run_attempt": 1,
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": collect.iso(collector.start),
+            "updated_at": collect.iso(collector.start + 5),
+        }
+        error = "Could not load agent usage data."
+        with (
+            patch.object(
+                collector,
+                "pages",
+                side_effect=lambda path, key: runs_in_range(path, [run]),
+            ),
+            patch.object(
+                collect.server,
+                "gh_aw_usage",
+                side_effect=[{"runs": [], "error": error}, {"runs": [{"aic": 3}]}],
+            ),
+        ):
+            failed = list(collector.runs([]))
+            self.assertEqual(failed[0]["usage_error"], error)
+            recovered = list(collector.runs(failed))
+        self.assertNotIn("usage_error", recovered[0])
+        self.assertEqual(recovered[0]["usage"]["aic"], 3)
 
     def test_retry_links_only_one_matching_bot_pr_created_during_admitted_attempt(self):
         service = Mock()

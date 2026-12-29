@@ -3,16 +3,42 @@ import unittest
 from unittest.mock import Mock, patch
 
 from azure.core.exceptions import AzureError
-from cloud_status import CloudStatus
+from cloud_status import CloudStatus, read_lineage
 
 
 class CloudStatusTests(unittest.TestCase):
+    def test_lineage_returns_loaded_history_during_writes_gaps_and_overflow(self):
+        table = Mock()
+        table.get_entity.return_value = {
+            "cutover": 1,
+            "checked": 2,
+            "partial": True,
+            "writing": True,
+        }
+        rows = [({"RowKey": str(index)}, index) for index in range(5001)]
+        with patch("cloud_status.lineage_rows", return_value=rows):
+            result = read_lineage(table)
+        self.assertNotIn("error", result)
+        self.assertEqual(len(result["issues"]), 5000)
+        self.assertEqual(result["runs"][-1], 5000)
+
     @staticmethod
     def event(timestamp):
         return {
             "RowKey": f"event:{int(timestamp * 1000):016d}:12345678-1234-1234-1234-123456789abc",
             "verified_at": timestamp,
         }
+
+    def test_lineage_read_failure_reports_error_without_exposing_exception(self):
+        with patch("cloud_status.ManagedIdentityCredential"):
+            status = CloudStatus("https://awtestvalidation.table.core.windows.net")
+        try:
+            with patch("cloud_status.read_lineage", side_effect=AzureError("details")):
+                result = status.lineage()
+            self.assertTrue(result["partial"])
+            self.assertEqual(result["error"], "Collector data could not be read.")
+        finally:
+            status.close()
 
     def test_deployment_history_counts_verified_events_and_reports_missing_coverage(
         self,

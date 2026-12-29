@@ -115,7 +115,7 @@ class FlowTests(unittest.TestCase):
         )
         self.assertEqual(stage(), "delivery")
 
-    def test_late_review_request_starts_approval_wait_after_checks(self):
+    def test_review_request_does_not_restart_finalize_age(self):
         snap = fixture()
         checks = evidence()
         gate = next(
@@ -156,11 +156,11 @@ class FlowTests(unittest.TestCase):
                     },
                 ]
                 for source, expected in (
-                    ({"data": events}, NOW - 10),
+                    ({"data": events}, NOW - 60),
                     ({"data": events[:1]}, NOW - 60),
                     ({"data": events, "truncated": True}, None),
                     ({"data": None, "error": "unavailable"}, None),
-                    ({"data": []}, None),
+                    ({"data": []}, NOW - 60),
                 ):
                     github = Mock()
                     github.get.side_effect = lambda path: (
@@ -171,7 +171,7 @@ class FlowTests(unittest.TestCase):
                     self.assertEqual(item["stage"], "approve")
                     self.assertEqual(item["since"], expected)
 
-    def test_review_request_uses_later_request_or_unknown_request_time(self):
+    def test_finalize_age_starts_when_checks_clear(self):
         snap = fixture()
         snap["checks"]["9"] = evidence()
         pr = {
@@ -181,16 +181,12 @@ class FlowTests(unittest.TestCase):
             "review_required": True,
         }
         snap["pulls"]["data"] = [pr]
-        for requested, expected in (
-            (NOW - 10, NOW - 10),
-            (NOW - 90, NOW - 60),
-            (None, None),
-        ):
+        for requested in (NOW - 10, NOW - 90, None):
             with self.subTest(requested=requested):
                 pr["review_requested_at"] = requested
                 item = project(snap, {"cutover": NOW - DAY})["items"][0]
-                self.assertEqual(item["status"], "Optional review requested")
-                self.assertEqual(item["since"], expected)
+                self.assertEqual(item["status"], "Review requested")
+                self.assertEqual(item["since"], NOW - 60)
 
     def test_a_pending_reviewer_cannot_inherit_a_previous_rounds_request_time(self):
         github = Mock()
@@ -240,7 +236,8 @@ class FlowTests(unittest.TestCase):
         snap["checks"]["9"] = checks
         result = project(snap, {"cutover": NOW - DAY})
         self.assertEqual(result["pending"], [{"issue": 7, "prs": [9]}])
-        self.assertEqual(result["items"], [])
+        self.assertEqual(result["items"][0]["status"], "Awaiting merge")
+        self.assertEqual(result["items"][0]["stage"], "approve")
 
     def test_wait_resumes_only_after_the_last_change_request_clears(self):
         snap = fixture()
@@ -728,7 +725,8 @@ class FlowTests(unittest.TestCase):
         gate.update(validation_outcome="accepted", conclusion="success")
         pr["review_required"] = False
         cleared = project(snap, history)
-        self.assertEqual(cleared["items"], [])
+        self.assertEqual(cleared["items"][0]["status"], "Awaiting merge")
+        self.assertEqual(cleared["items"][0]["stage"], "approve")
         self.assertEqual(cleared["pending"], [{"issue": 7, "prs": [9]}])
         pr["changes_requested"] = True
         self.assertEqual(
@@ -754,7 +752,6 @@ class FlowTests(unittest.TestCase):
                 "CI failed",
             ),
             ({"data": None, "error": "unavailable"}, True, "Changes requested"),
-            ({"data": {"check_runs": []}}, True, "Changes requested"),
             ({**evidence(), "truncated": True}, True, "Changes requested"),
             ({**evidence(), "truncated": True}, False, None),
         ):
@@ -911,13 +908,17 @@ class FlowTests(unittest.TestCase):
         }
         pending = project(snap, history)
         self.assertEqual(pending["pending"][0]["issue"], 7)
+        self.assertEqual(
+            [(item["number"], item["status"]) for item in pending["items"]],
+            [(7, "Awaiting deployment")],
+        )
         self.assertIsNone(pending["median"])
         second["parts"]["relay"] = {"at": NOW - 100}
         result = project(snap, history)
         self.assertEqual(result["median"], 900)
         self.assertEqual(len(result["cycles"]), 1)
         self.assertFalse(result["items"])
-        self.assertIsNone(project(snap, {**history, "partial": True})["median"])
+        self.assertEqual(project(snap, {**history, "partial": True})["median"], 900)
         history["cutover"] = NOW - 950
         self.assertIsNone(project(snap, history)["median"])
 
@@ -958,6 +959,9 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(result["runs"][0]["issue"], 7)
         self.assertEqual(result["by_workflow"][0]["input_tokens"], 50)
         self.assertTrue(result["incomplete"])
+        rows[1]["usage_error"] = "Could not load agent usage data."
+        result = usage_window({"runs": rows, "cutover": NOW - 2 * DAY}, NOW)
+        self.assertEqual(result["error"], "Could not load agent usage data.")
 
     def test_reopened_work_stays_active_until_the_new_merge_is_delivered(self):
         snap = fixture()
@@ -1048,7 +1052,8 @@ class FlowTests(unittest.TestCase):
         history["issues"]["7"] = {"first": NOW - 900, "closed": NOW - 600}
         history["merges"][0]["parts"]["app"] = None
         awaiting = project(snap, history)
-        self.assertEqual(awaiting["items"][0]["stage"], "backlog")
+        issue = next(item for item in awaiting["items"] if item["number"] == 7)
+        self.assertEqual(issue["stage"], "backlog")
         self.assertIn({"issue": 7, "prs": [9]}, awaiting["pending"])
 
     def test_open_rework_does_not_hide_or_replace_a_pending_rollout(self):
@@ -1247,7 +1252,30 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(
             result["pending"], [{"issue": 7, "prs": [9]}, {"issue": 8, "prs": [9]}]
         )
-        self.assertFalse(result["items"])
+        self.assertEqual(
+            [(item["number"], item["status"]) for item in result["items"]],
+            [(7, "Awaiting merge"), (8, "Awaiting merge")],
+        )
+
+    def test_closed_issue_remains_in_finalize_until_verified_deployment(self):
+        snap = fixture()
+        snap["issues"]["data"] = []
+        merge = {
+            "issues": [7],
+            "pr": 9,
+            "merged": NOW - 600,
+            "complete": True,
+            "parts": {"app": None},
+        }
+        history = {"cutover": NOW - DAY, "merges": [merge]}
+        item = project(snap, history)["items"][0]
+        self.assertEqual(
+            (item["stage"], item["status"]), ("approve", "Awaiting deployment")
+        )
+        self.assertEqual(item["since"], NOW - 600)
+        self.assertEqual(item["title"], "Issue #7")
+        merge["parts"]["app"] = {"at": NOW - 300}
+        self.assertFalse(project(snap, history)["items"])
 
     def test_worker_timeout_is_actionable_before_and_after_reconciliation(self):
         snap = fixture()
@@ -1286,7 +1314,7 @@ class FlowTests(unittest.TestCase):
         snap["runs"] = {"data": {"workflow_runs": [live]}}
         self.assertFalse(project(snap, history)["attention"])
 
-    def test_unlinked_open_pr_suppresses_cycles_until_linkage_is_known(self):
+    def test_unlinked_open_pr_does_not_hide_known_cycles(self):
         snap = fixture()
         snap["pulls"]["data"] = [{"number": 9, "issue_numbers": []}]
         history = {
@@ -1303,9 +1331,7 @@ class FlowTests(unittest.TestCase):
             ],
         }
         result = project(snap, history)
-        self.assertTrue(result["cycle_partial"])
-        self.assertFalse(result["cycles"])
-        self.assertIsNone(result["median"])
+        self.assertEqual(result["median"], 600)
         snap["pulls"]["data"][0]["issue_numbers"] = [10]
         self.assertEqual(project(snap, history)["median"], 600)
 
@@ -1319,18 +1345,6 @@ class FlowTests(unittest.TestCase):
         self.assertTrue(
             project({**snap, "admission_incomplete": True})["attention_partial"]
         )
-        history = {
-            "runs": [
-                {
-                    "id": 1,
-                    "attempt": 1,
-                    "at": NOW - 300,
-                    "admission_pending": True,
-                    "state": "success",
-                }
-            ]
-        }
-        self.assertTrue(project(snap, history)["attention_partial"])
         pr["review_unknown"] = True
         result = project(snap)
         self.assertTrue(result["attention_partial"])

@@ -251,6 +251,8 @@ class Collector:
             )
             if usage["runs"]:
                 record["usage"] = usage["runs"][0]
+            if usage.get("error") == "Could not load agent usage data.":
+                record["usage_error"] = usage["error"]
         if run["path"] != WORKER or run["event"] != "issues":
             return record
         items = list(self.pages(f"/actions/runs/{number}/artifacts", "artifacts"))
@@ -364,7 +366,11 @@ class Collector:
             worker = run["path"] == WORKER and run["event"] == "issues"
             if (
                 (not worker or old.get("issue"))
-                and (old.get("usage") or not latest or key[1] > 1)
+                and (
+                    (old.get("usage") and not old.get("usage_error"))
+                    or not latest
+                    or key[1] > 1
+                )
                 and old.get("state")
                 in (
                     "created",
@@ -379,6 +385,8 @@ class Collector:
                 return True
             record = self.run_record(run, latest=latest, known_issue=old.get("issue"))
             records[key] = {**old, **record}
+            if not record.get("usage_error"):
+                records[key].pop("usage_error", None)
             if not record.get("admission_pending"):
                 records[key].pop("admission_pending", None)
             self.save("runs", f"{key[0]}:{key[1]}", records[key])

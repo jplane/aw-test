@@ -5,8 +5,11 @@ GitHub. The following screenshots use synthetic data.
 
 ## Reading the view
 
-**Flow** opens first. Each lane counts issues, not PRs or jobs. The three
-oldest known entrants appear first. Select a lane for its full queue.
+**Flow** opens first. Each lane counts issues, not PRs or jobs, including
+closed issues awaiting deployment. The three oldest known entrants appear
+first. Select a lane for its full queue.
+If an issue awaiting deployment is no longer in GitHub's open-issue list,
+its card uses the issue number until its title is available.
 
 ![Flow board](../../../docs/images/factory-dashboard.png)
 
@@ -16,7 +19,7 @@ oldest known entrants appear first. Select a lane for its full queue.
 | Triage | `factory:ready`, waiting for work or a handoff. |
 | Build | An admitted worker is active, before a PR opens. |
 | Validate | A linked draft, pending checks/review, failures or changes requested. |
-| Review (optional) | Required checks have cleared and an explicit human review is requested. |
+| Finalize | Required checks have cleared; work is awaiting review, merge or verified deployment. |
 
 **Focus** opens when you select a card or issue alert. Select a different
 stage or page through its issues. Inspect each linked PR, check duration,
@@ -25,15 +28,15 @@ or **Changes** to review the diff. An outstanding change request keeps the
 issue in Validate across pushes. A review request is informational, not a
 merge requirement. A maintainer merges manually; approval is optional.
 Missing review data leaves the PR in Validate with **Review status unknown**
-and partial attention coverage; it is not treated as a failed required check
+and incomplete attention coverage; it is not treated as a failed required check
 or an approval requirement.
 **Deployments** shows pending work, verified history, serving revisions and
 publication links. **Activity** opens worker and workflow status.
 If an alert source is incomplete, **Needs attention** shows a lower bound
 such as `2+`, or `—` when no alerts are confirmed. Open the queue to check
-coverage. Only a complete, current read shows **Nothing waiting**.
-Known failed checks and requested changes remain visible together. Partial
-checks keep the PR in Validate, never Review or Waiting to ship.
+coverage. **Nothing waiting** appears only when every alert source loads.
+Known failed checks and requested changes remain visible together. Incomplete
+checks keep the PR in Validate, never Finalize or Waiting to ship.
 **Failed to start** links directly to the workflow run, even when startup
 failed before a worker could be associated with an issue.
 **Worker timed out** opens the affected issue in Triage. A newer admitted
@@ -44,16 +47,17 @@ but the collector has not yet recorded its outcome.
 
 **Age** groups the same issues by elapsed time in their current stage:
 under 30 minutes, 30 minutes to 2 hours, 2 to 24 hours, or at least one day.
-Select a tile to return to Focus. Explicit review requests use the later of
-check completion and the current request. Requested changes return work to
-Validate; the review wait resumes
+Select a tile to return to Focus. Finalize starts when required checks clear;
+an explicit review request does not restart its age. For merged work awaiting
+deployment, age starts at merge. Requested changes return work to
+Validate; the Finalize wait resumes
 when the last change request is approved or dismissed. Overlapping requests
 count as one block. Dismissing a request already cleared by a newer approval
 does not restart the wait. If changes are requested again after checks clear
 and the previous block ends, Validate starts at the new request even when
 both decisions arrived between refreshes. If GitHub omits the dismissal event
 or only shows a previous request round, the age stays unknown. After a PR
-reopens, neither Validate nor Review counts time before the latest reopening.
+reopens, neither Validate nor Finalize counts time before the latest reopening.
 Incomplete PR event history leaves the wait unknown.
 Issues with no reliable start are listed separately.
 
@@ -69,7 +73,8 @@ one minute; automatic refresh starts off.
 - **AI credits / Tokens:** reported GH-AW usage from runs started in the
   preceding 24 hours. Inspect workflow and attempt totals; input plus output
   excludes separate cache counters. Shared usage is counted once. Ambiguous
-  retries, missing artifacts and incomplete coverage are marked partial.
+  retries or missing artifacts can limit the totals; collection errors are
+  reported explicitly and retried by the collector.
 - **Median cycle:** select to see completed issues in Age. The clock starts
   at the first `factory:ready` event, including delays, retries and relabels.
   It ends when all required changes have reached their first verified
@@ -89,7 +94,7 @@ one minute; automatic refresh starts off.
   the original delivery time or restarting the seven-day window. An issue
   with only unchanged components has no cycle sample.
   **Waiting to ship** lists each PR ready to merge or awaiting rollout,
-  even when another PR keeps the same issue in Validate or Review or the
+  even when another PR keeps the same issue in Validate or Finalize or the
   linked issue has closed.
 - **Service health:** select 15m, 1h or 24h. Application shows requests/s,
   5xx fraction and p95 latency. The dashboard shows operations/s,
@@ -101,9 +106,15 @@ one minute; automatic refresh starts off.
   reads up to 20 bot-authored findings with a fingerprint and checks the
   first page of evidence comments. No findings may have been published yet.
 
-`Partial` indicates limited coverage; `Stale` marks an old checkpoint or
-retained data after a failed refresh. `No samples` means the selected window
-was empty. `—` means a value is unknown. Check the
+The collector checkpoint is shown in UTC on every view. Browser refresh
+requests a dashboard snapshot, but does not run the collector; the server can
+reuse a snapshot for 60 seconds. Scheduled and workflow-completion events
+trigger collection independently. GitHub may delay or drop scheduled events;
+check the checkpoint and [collector runs](https://github.com/jplane/aw-test/actions/workflows/factory-lineage.yml)
+when the timestamp is older than expected. Metrics are best effort: they show
+what could be read, even with gaps in history or during a collector write.
+Errors are shown only when data cannot be loaded. `No samples` means the selected
+window was empty. `—` means a value is unknown. Check the
 [Azure runbook](../../../docs/AZURE.md#factory-lineage-cutover) for activation,
 permissions and recovery.
 

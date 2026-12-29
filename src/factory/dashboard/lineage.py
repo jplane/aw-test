@@ -131,7 +131,7 @@ def pr_state(pr, result):
     if pr.get("review_unknown"):
         return "validate", "Review status unknown", None
     if pr.get("review_required"):
-        return "approve", "Optional review requested", None
+        return "approve", "Review requested", None
     return "delivery", "Awaiting merge", None
 
 
@@ -289,6 +289,10 @@ def usage_window(history, now):
         or history.get("partial", False)
         or len(rows) != len(found),
     }
+    if history.get("error"):
+        result["error"] = history["error"]
+    elif any(row.get("usage_error") for row in rows):
+        result["error"] = "Could not load agent usage data."
     groups = {}
     for row in found:
         entry = row["usage"]
@@ -328,9 +332,8 @@ def project(snapshot, history=None):
     pr_states = {}
     live_links = set()
     alerts = []
-    attention_partial = bool(snapshot.get("admission_incomplete")) or any(
-        run.get("admission_pending") for run in history.get("runs", [])
-    )
+    # Only failed loads qualify the alert count; unfinished work does not.
+    attention_partial = bool(snapshot.get("admission_incomplete"))
     partial = any(
         (snapshot.get(key) or {}).get(flag)
         for key in ("issues", "pulls")
@@ -341,9 +344,9 @@ def project(snapshot, history=None):
         pr_states[pr["number"]] = pr_state(pr, result)
         if (
             pr.get("review_unknown")
+            or not result.get("data")
             or result.get("error")
             or result.get("truncated")
-            or not (result.get("data") or {}).get("check_runs")
             or any(
                 c.get("provenance_unknown")
                 for c in ((result.get("data") or {}).get("check_runs") or [])
@@ -419,8 +422,6 @@ def project(snapshot, history=None):
     pending, cycles, merged = deliveries(
         history, links.keys() | awaiting_sync, workers, now
     )
-    if partial or history.get("partial"):
-        cycles = []
     # The open-issues page can omit a closed issue that still has an open PR.
     for number, prs in links.items():
         for pr in prs:
@@ -431,9 +432,7 @@ def project(snapshot, history=None):
                 waiting = pending.setdefault(number, [])
                 if pr["number"] not in waiting:
                     waiting.append(pr["number"])
-            if status == "Checks unknown":
-                attention_partial = True
-            elif stage == "approve" or status in ("CI failed", "Changes requested"):
+            if stage == "approve" or status in ("CI failed", "Changes requested"):
                 alert = {
                     "issue": number,
                     "action": status,
@@ -443,6 +442,16 @@ def project(snapshot, history=None):
                 if status == "CI failed" and pr.get("changes_requested"):
                     alert["reason"] = "Changes requested"
                 alerts.append(alert)
+    known_issues = {issue["number"] for issue in issues}
+    for number in pending:
+        if number not in known_issues:
+            issues.append(
+                {
+                    "number": number,
+                    "title": f"Issue #{number}",
+                    "labels": [],
+                }
+            )
     rows = []
     for issue in issues:
         number = issue["number"]
@@ -466,19 +475,16 @@ def project(snapshot, history=None):
             for pr in prs:
                 result = checks.get(str(pr["number"]), {})
                 stage, status, _ = pr_states[pr["number"]]
-                if stage == "delivery":
-                    continue
-                if stage == "approve":
+                if stage in ("approve", "delivery"):
                     completed = [
                         timestamp(c.get("completed_at"))
                         for c in result["data"]["check_runs"]
                         if c["name"] in REQUIRED
                     ]
-                    if "review_requested_at" in pr:
-                        completed.append(pr["review_requested_at"])
                     if "review_resumed_at" in pr:
                         completed.append(pr["review_resumed_at"])
                     since = max(completed) if all(completed) else None
+                    stage = "approve"
                 else:
                     previous = history.get("pulls", {}).get(str(pr["number"]), {})
                     since = validation_start(pr, result, previous, status)
@@ -491,12 +497,25 @@ def project(snapshot, history=None):
                 choices,
                 key=lambda c: (
                     ("validate", "approve").index(c[0]),
+                    c[1] != "Review requested",
                     c[2] or now,
                     c[3],
                 ),
             )
-        elif number in merged:
-            continue
+        elif number in merged and number not in stale_issues:
+            if number not in pending:
+                continue
+            stage, status = "approve", "Awaiting deployment"
+            since = max(
+                (
+                    merge["merged"]
+                    for merge in history.get("merges", [])
+                    if merge["pr"] in pending[number]
+                ),
+                default=None,
+            )
+        elif number not in known_issues and number in pending:
+            stage, status, since = "approve", "Awaiting deployment", None
         elif (
             worker
             and worker["state"] in ACTIVE
@@ -542,9 +561,16 @@ def project(snapshot, history=None):
         )
         rows.append(details)
     rows.sort(key=lambda r: (r["since"] or now + 1, r["number"]))
+    cycle_error = history.get("error")
+    for key, label in (("issues", "issue"), ("pulls", "pull request")):
+        if not cycle_error and (snapshot.get(key) or {}).get("error"):
+            cycle_error = f"Could not load GitHub {label}s."
     return {
         "schema": 1,
         "cutover": start,
+        "checked": history.get("checked"),
+        "error": history.get("error"),
+        "cycle_error": cycle_error,
         "partial": bool(
             partial or history.get("partial") or snapshot.get("checks_limit_reached")
         ),
