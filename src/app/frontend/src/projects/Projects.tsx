@@ -107,54 +107,58 @@ export function Projects({ api, reconnect, authBusy, interactionRequired, sessio
           {!expired && !currentWriteError && <button onClick={() => setRevision((value) => value + 1)}>Retry</button>}
         </p>
       )}
-      <form className={styles.form} aria-label={editId ? 'Edit project' : 'New project'} onSubmit={save}>
-        <fieldset disabled={saving || authBusy || expired}>
-          <legend>{editId ? 'Edit project' : 'New project'}</legend>
-          <label>Name <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label>Description <textarea maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-          <button disabled={!name.trim()} type="submit">
-            {savePending ? (editId ? 'Saving...' : 'Creating...') : (editId ? 'Save changes' : 'Create project')}
-          </button>
-          {editId && <button type="button" onClick={() => {
-            setWriteError(undefined);
-            resetForm();
-          }}>Cancel</button>}
-          {!editId && (name || description) && <button type="button" onClick={() => {
-            setWriteError(undefined);
-            resetForm();
-          }}>Clear form</button>}
-        </fieldset>
-      </form>
-      {loading ? <p role="status">Loading projects...</p> : !loadError && (
-        <>
-          {loadedFor?.api === api && loadedFor.page === page && loadedFor.revision === revision
-            && loadedFor.sessionRevision === sessionRevision && (
-            <p role="status">Page {page + 1}: {visibleCount} {visibleCount === 1 ? 'project' : 'projects'} shown.</p>
+      <div className={styles.layout}>
+        <form className={styles.form} aria-label={editId ? 'Edit project' : 'New project'} onSubmit={save}>
+          <fieldset disabled={saving || authBusy || expired}>
+            <legend>{editId ? 'Edit project' : 'New project'}</legend>
+            <label>Name <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
+            <label>Description <textarea maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+            <button disabled={!name.trim()} type="submit">
+              {savePending ? (editId ? 'Saving...' : 'Creating...') : (editId ? 'Save changes' : 'Create project')}
+            </button>
+            {editId && <button type="button" onClick={() => {
+              setWriteError(undefined);
+              resetForm();
+            }}>Cancel</button>}
+            {!editId && (name || description) && <button type="button" onClick={() => {
+              setWriteError(undefined);
+              resetForm();
+            }}>Clear form</button>}
+          </fieldset>
+        </form>
+        <div className={styles.results}>
+          {loading ? <p role="status">Loading projects...</p> : !loadError && (
+            <>
+              {loadedFor?.api === api && loadedFor.page === page && loadedFor.revision === revision
+                && loadedFor.sessionRevision === sessionRevision && (
+                <p role="status">Page {page + 1}: {visibleCount} {visibleCount === 1 ? 'project' : 'projects'} shown.</p>
+              )}
+              {projects.length === 0 && <p>{page === 0 ? 'No projects yet. Create one using the form.' : 'No projects on this page.'}</p>}
+              <ul className={styles.list} aria-label="Your projects">
+                {projects.slice(0, pageSize).map((project) => (
+                  <li key={project.id}>
+                    <h2>{project.name}</h2>
+                    {project.description && <p className={styles.description}>{project.description}</p>}
+                    <button disabled={saving || authBusy || expired} onClick={() => {
+                      setWriteError(undefined);
+                      setEditId(project.id);
+                      setName(project.name);
+                      setDescription(project.description ?? '');
+                    }}>Edit</button>{' '}
+                    <button disabled={saving || authBusy || expired} onClick={() => remove(project)}>Delete</button>
+                  </li>
+                ))}
+              </ul>
+              {(page > 0 || projects.length > pageSize) && (
+                <nav aria-label="Project pages">
+                  <button disabled={page === 0 || saving} onClick={() => setPage(page - 1)}>Previous</button>{' '}
+                  <button disabled={projects.length <= pageSize || saving} onClick={() => setPage(page + 1)}>Next</button>
+                </nav>
+              )}
+            </>
           )}
-          {projects.length === 0 && <p>{page === 0 ? 'No projects yet. Create one above.' : 'No projects on this page.'}</p>}
-          <ul className={styles.list} aria-label="Your projects">
-            {projects.slice(0, pageSize).map((project) => (
-              <li key={project.id}>
-                <h2>{project.name}</h2>
-                {project.description && <p className={styles.description}>{project.description}</p>}
-                <button disabled={saving || authBusy || expired} onClick={() => {
-                  setWriteError(undefined);
-                  setEditId(project.id);
-                  setName(project.name);
-                  setDescription(project.description ?? '');
-                }}>Edit</button>{' '}
-                <button disabled={saving || authBusy || expired} onClick={() => remove(project)}>Delete</button>
-              </li>
-            ))}
-          </ul>
-          {(page > 0 || projects.length > pageSize) && (
-            <nav aria-label="Project pages">
-              <button disabled={page === 0 || saving} onClick={() => setPage(page - 1)}>Previous</button>{' '}
-              <button disabled={projects.length <= pageSize || saving} onClick={() => setPage(page + 1)}>Next</button>
-            </nav>
-          )}
-        </>
-      )}
+        </div>
+      </div>
     </>
   );
 }
