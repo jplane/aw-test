@@ -1,5 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { Projects } from './Projects';
@@ -8,6 +10,38 @@ import styles from './Projects.module.css';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it('places the form and results in a responsive two-column layout', async () => {
+  const project = { id: 'project-1', name: 'Alpha', description: null, created_at: '', updated_at: '' };
+  const api = { list: vi.fn().mockResolvedValue([project]), save: vi.fn(), remove: vi.fn() };
+  render(
+    <Projects api={api} reconnect={vi.fn()} authBusy={false}
+      interactionRequired={() => false} sessionRevision={0} />,
+  );
+
+  const form = screen.getByRole('form', { name: 'New project' });
+  const list = await screen.findByRole('list', { name: 'Your projects' });
+  const results = list.parentElement;
+  expect(results).toHaveClass(styles.results);
+  expect(form.parentElement).toHaveClass(styles.layout);
+  expect(results?.parentElement).toBe(form.parentElement);
+  expect(form.nextElementSibling).toBe(results);
+
+  const style = document.createElement('style');
+  style.textContent = readFileSync(resolve('src/projects/Projects.module.css'), 'utf8');
+  document.head.append(style);
+  try {
+    const rules = Array.from(style.sheet!.cssRules);
+    const base = rules.find((rule) => rule instanceof CSSStyleRule && rule.selectorText === '.layout') as CSSStyleRule;
+    const wide = rules.find((rule) => rule instanceof CSSMediaRule && rule.conditionText === '(min-width: 48rem)') as CSSMediaRule;
+    const wideLayout = Array.from(wide.cssRules).find((rule) => rule instanceof CSSStyleRule && rule.selectorText === '.layout') as CSSStyleRule;
+    expect(base.style.display).toBe('grid');
+    expect(base.style.getPropertyValue('grid-template-columns')).toBe('minmax(0, 1fr)');
+    expect(wideLayout.style.getPropertyValue('grid-template-columns')).toBe('repeat(2, minmax(0, 1fr))');
+  } finally {
+    style.remove();
+  }
 });
 
 it('keeps a project when Delete confirmation is declined', async () => {
@@ -37,7 +71,7 @@ it('clears entered and whitespace-only values without making requests', async ()
       interactionRequired={() => false} sessionRevision={0} />,
   );
 
-  await screen.findByText('No projects yet. Create one above.');
+  await screen.findByText('No projects yet. Create one using the form.');
   expect(screen.queryByRole('button', { name: 'Clear form' })).not.toBeInTheDocument();
   await user.type(screen.getByLabelText('Name'), '   ');
   await user.type(screen.getByLabelText('Description'), 'Draft description');
@@ -87,7 +121,7 @@ it('keeps clear disabled during authentication and session recovery', async () =
     <Projects api={api} reconnect={vi.fn()} authBusy={false}
       interactionRequired={() => false} sessionRevision={0} />,
   );
-  await screen.findByText('No projects yet. Create one above.');
+  await screen.findByText('No projects yet. Create one using the form.');
   await user.type(screen.getByLabelText('Name'), 'Draft');
   rerender(<Projects api={api} reconnect={vi.fn()} authBusy interactionRequired={() => false} sessionRevision={0} />);
   expect(screen.getByRole('button', { name: 'Clear form' })).toBeDisabled();
@@ -255,8 +289,8 @@ it('shows the empty state once the first page loads', async () => {
       interactionRequired={() => false} sessionRevision={0} />,
   );
 
-  expect(screen.queryByText('No projects yet. Create one above.')).not.toBeInTheDocument();
-  expect(await screen.findByText('No projects yet. Create one above.')).toBeVisible();
+  expect(screen.queryByText('No projects yet. Create one using the form.')).not.toBeInTheDocument();
+  expect(await screen.findByText('No projects yet. Create one using the form.')).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('Page 1: 0 projects shown.');
 });
 
