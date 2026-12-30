@@ -604,6 +604,8 @@ Approvals are optional and maintainers merge manually. The App credential is
 still required by validation; retain the `factory-review` environment as well.
 The validation check is commit-bound, not a reliable
 PR-specific enforcement boundary.
+The live gate name and result titles should remain synchronized with the
+dashboard and lineage consumers.
 Public repositories require an Actions event policy allowing
 `pull_request_target` and `workflow_dispatch` for each trusted gate workflow.
 Permit `workflow_run` separately for the trusted
