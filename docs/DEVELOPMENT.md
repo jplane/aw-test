@@ -25,6 +25,23 @@ and version-PR limit; GitHub applies its own separate security-PR limit.
 Neither mode enables auto-merge. Existing required checks, independent
 validation and manual maintainer merge decisions remain unchanged.
 
+Dependabot-triggered workflows can have restricted token and secret access
+([event restrictions](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)).
+If **Factory Validation Gate** cannot access its App key or does not publish
+the required `factory-validation` check for a Dependabot PR, a maintainer must
+start a fresh dispatch from trusted `main`:
+
+```sh
+gh workflow run factory-validation-gate.yml --repo jplane/aw-test --ref main \
+  -f pull_request_number=PR_NUMBER
+```
+
+Replace `PR_NUMBER` with the PR number and verify that the check succeeds on
+the current head. Repeat after each head update if automatic publication is
+unavailable; rerunning the restricted Dependabot-triggered run does not change
+its secret access. Do not copy the App key into Dependabot secrets, weaken the
+required check, or execute PR code in a privileged context.
+
 Maintainers, initially the repository owner, consume alerts in the repository's
 **Security and quality > Dependabot alerts** view. Configure personal security
 notifications in GitHub's notification settings. Review the initial backlog
@@ -52,9 +69,23 @@ inventory before claiming successful rollout.
 Both npm and Python updates must retain the configured
 `packagefeedproxy.microsoft.io` feeds. The configuration declares these
 anonymous registries for Dependabot network access; no credentials are needed
-or committed. If registry or artifact access fails, inspect the update-job
-error and use an approved solution, not an unreviewed feed switch or broader
-token. Review lockfile URLs and consistency in proposed updates.
+to read the public feeds, and none are committed. This does not establish that
+GitHub's hosted configuration validator accepts the declarations:
+[dependabot/dependabot-core#15149](https://github.com/dependabot/dependabot-core/issues/15149)
+reports rejection of anonymous npm registry declarations. Hosted validation
+of both npm and Python entries is a rollout prerequisite; SchemaStore validation
+and local HTTP success are insufficient.
+
+Retain the declarations while investigating any rejection:
+[GitHub's egress guidance](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/resolve-a-blocked-host)
+requires a referenced registry declaration to allow a non-default host; `.npmrc`
+or a uv index alone does not grant network access. Do not add dummy credentials
+to satisfy validation. If hosted validation or registry/artifact access fails,
+pause rollout and inspect the configuration error or update-job proxy log.
+Resolve the incompatibility through a reviewed, supported configuration or
+GitHub support, not an unreviewed feed switch, broader token, or removal of
+the network declaration alone. Review lockfile URLs and consistency in
+proposed updates.
 
 Coverage has important boundaries:
 

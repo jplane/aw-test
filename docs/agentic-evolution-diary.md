@@ -33,6 +33,20 @@ actual alert/security-update activation remain unverified. Docker base-image
 version updates are not image scanning; additional coverage remains separate
 planned work.
 
+Review of [PR #183](https://github.com/jplane/aw-test/pull/183) identified that
+schema validation does not establish hosted acceptance of anonymous registry
+entries: [dependabot/dependabot-core#15149](https://github.com/dependabot/dependabot-core/issues/15149)
+reports npm rejection. Retain the declarations because GitHub's documented
+egress policy requires them for non-default hosts; removing only the declaration
+is not a verified fix. Hosted acceptance of npm and Python entries remains a
+rollout prerequisite, with no dummy credentials or feed bypass.
+
+Also document a fresh trusted-main dispatch of Factory Validation Gate when
+Dependabot event restrictions prevent automatic publication of the required
+head-bound check. Repeat on head updates as needed rather than copying the
+App key into Dependabot secrets or weakening validation. No workflow or
+credential boundary changes are included.
+
 ## 2026-12-29: Show finalization and the collector checkpoint
 
 The HUD's optional-review lane omitted work awaiting merge or verified
