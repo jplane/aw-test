@@ -140,6 +140,10 @@ def closing_issues(number):
     }
 
 
+class RunHistoryLimitError(ValueError):
+    pass
+
+
 class Collector:
     def __init__(self, service, github):
         self.service = service
@@ -147,6 +151,7 @@ class Collector:
         self.github = github
         self.now = int(time.time())
         self.deadline = time.monotonic() + 480
+        self.run_pages_left = 100
         try:
             state = self.table.get_entity("control", "current")
         except ResourceNotFoundError:
@@ -197,19 +202,44 @@ class Collector:
     def pages(self, path, key=None):
         sep = "&" if "?" in path else "?"
         for page in range(1, 51):
+            if time.monotonic() >= self.deadline:
+                raise TimeoutError("Lineage read budget exhausted; retain checkpoint")
+            if key == "workflow_runs":
+                if self.run_pages_left <= 0:
+                    raise ValueError(
+                        "GitHub run-history request budget exceeded; retain checkpoint"
+                    )
+                self.run_pages_left -= 1
             result = self.github.get(
                 f"{path}{sep}per_page=100&page={page}", deadline=self.deadline
             )
             if result.get("data") is None:
                 raise ValueError("GitHub source unavailable; retain checkpoint")
             if key == "workflow_runs" and result["data"].get("total_count", 0) > 1000:
-                raise ValueError(
+                raise RunHistoryLimitError(
                     "Filtered GitHub run history exceeds GitHub's result limit"
                 )
             yield from result["data"][key] if key else result["data"]
             if not result["truncated"]:
                 return
         raise ValueError("GitHub pagination budget exceeded")
+
+    def run_window(self, start, end):
+        path = f"/actions/runs?branch=main&created={iso(start)}..{iso(end)}"
+        try:
+            # A later page can exceed the limit while new runs are being created.
+            runs = list(self.pages(path, "workflow_runs"))
+        except RunHistoryLimitError as error:
+            if start == end:
+                raise ValueError(
+                    "GitHub run history exceeds the result limit in one second; "
+                    "retain checkpoint"
+                ) from error
+            middle = (start + end) // 2
+            yield from self.run_window(middle + 1, end)
+            yield from self.run_window(start, middle)
+        else:
+            yield from runs
 
     def retry_pull(self, issue, start, end):
         """A retry's run-wide safe-output artifact cannot identify its PR."""
@@ -397,8 +427,7 @@ class Collector:
         end = self.now
         while end >= since - 30 * DAY:
             start = max(since - 30 * DAY, end - 7 * DAY + 1)
-            path = f"/actions/runs?branch=main&created={iso(start)}..{iso(end)}"
-            for run in self.pages(path, "workflow_runs"):
+            for run in self.run_window(start, end):
                 if not self.trusted_run(run) or not observe(run, latest=True):
                     continue
                 number = run["id"]

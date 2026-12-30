@@ -60,6 +60,184 @@ def runs_in_range(path, runs):
     return [r for r in runs if start <= collect.timestamp(r["created_at"]) <= end]
 
 
+class RunHistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 1735689600
+        self.checked = self.now - 8 * collect.DAY
+        self.table = Table()
+        self.table.create_entity(
+            {
+                "PartitionKey": "control",
+                "RowKey": "current",
+                "cutover": self.now - 45 * collect.DAY,
+                "checked": self.checked,
+                "partial": False,
+            }
+        )
+        self.service = Mock()
+        self.service.get_table_client.return_value = self.table
+        self.github = Mock()
+        self.github.get.side_effect = self.response
+        self.history = []
+        with patch.object(collect.time, "time", return_value=self.now):
+            self.collector = collect.Collector(self.service, self.github)
+
+    def history_with_boundaries(self, count):
+        start = self.now - 7 * collect.DAY + 1
+        middle = (start + self.now) // 2
+        self.history = [
+            {
+                "id": index + 1,
+                "run_attempt": 1,
+                "workflow_id": 11,
+                "path": ".github/workflows/backend-ci.yml",
+                "repository": {"full_name": collect.REPO},
+                "head_repository": {"full_name": collect.REPO},
+                "head_branch": "main",
+                "event": "schedule",
+                "created_at": collect.iso(
+                    start + index * (self.now - start) // (count - 1)
+                ),
+                "status": "completed",
+                "conclusion": "success",
+            }
+            for index in range(count)
+        ]
+        self.expected = {1, count // 2 + 1, count // 2 + 2, count}
+        for number, at in zip(
+            sorted(self.expected), (start, middle, middle + 1, self.now), strict=True
+        ):
+            self.history[number - 1].update(
+                path=".github/workflows/factory-learn.lock.yml",
+                created_at=collect.iso(at),
+            )
+
+    def response(self, path, **kwargs):
+        if not path.startswith("/actions/runs?"):
+            return {"data": [], "truncated": False}
+        runs = sorted(
+            runs_in_range(path, self.history),
+            key=lambda run: run["created_at"],
+            reverse=True,
+        )
+        page = int(parse_qs(path.split("?")[1])["page"][0])
+        return {
+            "data": {
+                "total_count": len(runs),
+                "workflow_runs": runs[(page - 1) * 100 : page * 100],
+            },
+            "truncated": page * 100 < len(runs),
+        }
+
+    def reconcile(self):
+        with patch.object(
+            collect.server, "gh_aw_usage", return_value={"runs": []}
+        ) as usage:
+            self.collector.reconcile()
+        return usage
+
+    def assert_reconciled(self):
+        self.assertEqual(
+            {run["id"] for run in read_lineage(self.table)["runs"]}, self.expected
+        )
+        state = self.table.get_entity("control", "current")
+        self.assertEqual(state["checked"], self.now)
+        self.assertFalse(state["writing"])
+
+    def test_exactly_one_thousand_runs_are_fully_paginated(self):
+        self.history_with_boundaries(1000)
+        self.reconcile()
+        self.assert_reconciled()
+
+    def test_recursive_splits_preserve_both_sides_of_window_boundaries(self):
+        self.history_with_boundaries(2001)
+        usage = self.reconcile()
+        self.assert_reconciled()
+        self.assertEqual(usage.call_count, len(self.expected))
+
+    def test_count_growth_does_not_expose_an_incomplete_parent_window(self):
+        self.history_with_boundaries(1001)
+
+        def growing(path, **kwargs):
+            result = self.response(path, **kwargs)
+            if (
+                path.startswith("/actions/runs?")
+                and result["data"]["total_count"] > 1000
+                and parse_qs(path.split("?")[1])["page"] == ["1"]
+            ):
+                result["data"]["total_count"] = 1000
+            return result
+
+        self.github.get.side_effect = growing
+        usage = self.reconcile()
+        self.assert_reconciled()
+        self.assertEqual(usage.call_count, len(self.expected))
+
+    def test_failed_child_retains_checkpoint_and_the_next_pass_recovers(self):
+        self.history_with_boundaries(2001)
+        start = self.now - 7 * collect.DAY + 1
+        middle = (start + self.now) // 2
+
+        def interrupted(path, **kwargs):
+            if path.startswith("/actions/runs?"):
+                bounds = parse_qs(path.split("?")[1])["created"][0]
+                if bounds == f"{collect.iso(start)}..{collect.iso(middle)}":
+                    return {"data": None}
+            return self.response(path, **kwargs)
+
+        self.github.get.side_effect = interrupted
+        with self.assertRaisesRegex(ValueError, "retain checkpoint"):
+            self.reconcile()
+        self.assertEqual(
+            self.table.get_entity("control", "current")["checked"], self.checked
+        )
+        self.assertTrue(read_lineage(self.table)["runs"])
+        self.github.get.side_effect = self.response
+        with patch.object(collect.time, "time", return_value=self.now):
+            self.collector = collect.Collector(self.service, self.github)
+        self.reconcile()
+        self.assert_reconciled()
+
+    def test_overfull_single_second_fails_without_advancing_checkpoint(self):
+        self.github.get.side_effect = None
+        self.github.get.return_value = {
+            "data": {"total_count": 1001, "workflow_runs": []},
+            "truncated": True,
+        }
+        with self.assertRaisesRegex(ValueError, "one second.*retain checkpoint"):
+            self.reconcile()
+        self.assertEqual(
+            self.table.get_entity("control", "current")["checked"], self.checked
+        )
+
+    def test_subdivision_stops_at_the_shared_run_request_budget(self):
+        self.collector.run_pages_left = 2
+        self.github.get.side_effect = None
+        self.github.get.return_value = {
+            "data": {"total_count": 1001, "workflow_runs": []},
+            "truncated": True,
+        }
+        with self.assertRaisesRegex(ValueError, "request budget.*retain checkpoint"):
+            self.reconcile()
+        self.assertEqual(self.github.get.call_count, 2)
+        self.assertEqual(
+            self.table.get_entity("control", "current")["checked"], self.checked
+        )
+
+    def test_expired_deadline_stops_before_requesting_run_history(self):
+        with (
+            patch.object(
+                collect.time, "monotonic", return_value=self.collector.deadline
+            ),
+            self.assertRaisesRegex(TimeoutError, "budget"),
+        ):
+            self.reconcile()
+        self.github.get.assert_not_called()
+        self.assertEqual(
+            self.table.get_entity("control", "current")["checked"], self.checked
+        )
+
+
 class CollectorTests(unittest.TestCase):
     def test_oversized_partitions_recover_without_losing_active_evidence(self):
         now = 1735689600
