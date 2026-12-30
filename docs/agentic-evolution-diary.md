@@ -7,6 +7,38 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Prepare Azure Login v3 with live rollout verification
+
+[PR #188](https://github.com/jplane/aw-test/pull/188) updates Azure Login from
+v2 to v3.1.1 in deployment, live smoke and factory-lineage workflows. Retain
+the full commit pin, existing environment-bound OIDC identities, trusted-main
+conditions, permissions and manual merge policy. No credentials, federation
+settings or rollout switches change.
+
+The automated review could not access upstream metadata. Direct review of the
+[pinned action metadata](https://github.com/Azure/login/blob/dd104cccd42cbd608de2c6d3d0c5822097a29b4e/action.yml)
+and [v3.1.1 release](https://github.com/Azure/login/releases/tag/v3.1.1)
+confirmed the release commit and compatibility of the existing OIDC inputs
+and defaults. The v3 Node 24 action runtime is supported by `ubuntu-latest`
+and does not change application runtime requirements. v3.1.1 passes the login
+token through standard input; client-ID masking is enabled by default.
+PowerShell-only input additions are unused here.
+
+Required PR CI passed before this diary update, but it does not exercise the
+main-only Azure logins. Live v3 authentication remains unverified. At review
+time, automatic app/dashboard deployment, smoke checks and lineage collection
+were enabled: merging is a live rollout, not an isolated canary. After merge,
+verify successful login and workflow completion for both deployment
+environments, live validation and lineage, using trusted-main runs and
+recording their evidence. Do not execute privileged PR-branch code or widen
+identity permissions to obtain that evidence.
+
+If authentication fails, revert the three action pins through normal review.
+A failed login before deployment does not itself change application revisions.
+If deployment steps have already run, inspect release state and use the
+existing component rollback procedure if needed; reverting an action pin is
+not an application or database rollback.
+
 ## 2026-12-30: Keep Docker runtime proposals within supported Python versions
 
 [PR #191](https://github.com/jplane/aw-test/pull/191) grouped uv 0.14.0 with
