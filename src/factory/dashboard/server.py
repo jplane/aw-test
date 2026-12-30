@@ -448,8 +448,17 @@ def sanitize_check_result(result, github=None, deadline=None):
         ):
             continue
         if (
-            superseded_candidate or current_candidate
-        ) and workflow == ".github/workflows/factory-pr-integrity-gate.yml":
+            check.get("name") == "factory-validation"
+            and isinstance(app, dict)
+            and app.get("id") == VALIDATION_APP_ID
+            and app.get("slug") == "aw-test-review-app"
+            and check.get("head_sha") in gates
+        ):
+            continue
+        if (superseded_candidate or current_candidate) and workflow in (
+            ".github/workflows/factory-pr-integrity-gate.yml",
+            ".github/workflows/factory-validation-gate.yml",
+        ):
             continue
         if check.get("name") == "factory-pr-integrity-gate" and (
             not isinstance(app, dict)
