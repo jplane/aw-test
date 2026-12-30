@@ -7,6 +7,46 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Prepare dependency alerts and update proposals
+
+Research in [#43](https://github.com/jplane/aw-test/issues/43) found Dependabot
+alerts and security updates disabled. The organization assessments researched
+in [#53](https://github.com/jplane/aw-test/issues/53) do not directly apply to
+this personally owned repository. Prepare a repository-scoped dependency
+baseline rather than adopting an organization product or changing merge policy.
+
+Add weekly version-update proposals for frontend npm, both uv projects, Actions
+and the three Dockerfiles, retaining the package proxy feeds. Group minor/patch
+version updates per entry, leave majors separate, and cap open version PRs at
+five per entry. Security updates are a separate repository setting and are not
+restricted to that schedule. All changes still need existing CI, independent
+validation and manual merge; no agent authority or required check is changed.
+Exclude generated GH-AW lock workflows from scheduled version updates and keep
+their source/recompile path maintainer-owned.
+
+The [operating guide](DEVELOPMENT.md#dependency-maintenance) explains alert
+triage, manual and automated fixes, coverage limits and rollback. Configuration
+must reach reviewed `main` before scheduled jobs are active. Local schema and
+factory-policy checks passed, and both proxy metadata endpoints allowed anonymous
+reads. Dependabot-runner feed access, Python graph coverage, update jobs, and
+actual alert/security-update activation remain unverified. Docker base-image
+version updates are not image scanning; additional coverage remains separate
+planned work.
+
+Review of [PR #183](https://github.com/jplane/aw-test/pull/183) identified that
+schema validation does not establish hosted acceptance of anonymous registry
+entries: [dependabot/dependabot-core#15149](https://github.com/dependabot/dependabot-core/issues/15149)
+reports npm rejection. Retain the declarations because GitHub's documented
+egress policy requires them for non-default hosts; removing only the declaration
+is not a verified fix. Hosted acceptance of npm and Python entries remains a
+rollout prerequisite, with no dummy credentials or feed bypass.
+
+Also document a fresh trusted-main dispatch of Factory Validation Gate when
+Dependabot event restrictions prevent automatic publication of the required
+head-bound check. Repeat on head updates as needed rather than copying the
+App key into Dependabot secrets or weakening validation. No workflow or
+credential boundary changes are included.
+
 ## 2026-12-29: Show finalization and the collector checkpoint
 
 The HUD's optional-review lane omitted work awaiting merge or verified
