@@ -1,5 +1,5 @@
-FROM ghcr.io/astral-sh/uv:0.11.21 AS uv
-FROM python:3.13-slim
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+FROM python:3.15-slim
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
 COPY src/app/backend/pyproject.toml src/app/backend/uv.lock ./
