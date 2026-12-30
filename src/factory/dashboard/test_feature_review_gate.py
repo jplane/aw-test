@@ -18,7 +18,7 @@ def check_result(app_slug, title, app_id=6304265):
         "data": {
             "check_runs": [
                 {
-                    "name": "factory-validation",
+                    "name": "factory-pr-integrity-gate",
                     "status": "completed",
                     "conclusion": "success",
                     "app": {"slug": app_slug, "id": app_id},
@@ -33,13 +33,13 @@ def check_result(app_slug, title, app_id=6304265):
 class ValidationGateSanitizationTests(unittest.TestCase):
     def test_trusted_gate_title_becomes_a_sanitized_outcome(self):
         result = dashboard.sanitize_check_result(
-            check_result("aw-test-review-app", "Factory validation passed")
+            check_result("aw-test-review-app", "Factory PR integrity passed")
         )
         self.assertEqual(
             result["data"]["check_runs"],
             [
                 {
-                    "name": "factory-validation",
+                    "name": "factory-pr-integrity-gate",
                     "status": "completed",
                     "conclusion": "success",
                     "validation_outcome": "accepted",
@@ -50,8 +50,8 @@ class ValidationGateSanitizationTests(unittest.TestCase):
 
     def test_untrusted_or_unrecognized_gate_titles_do_not_set_an_outcome(self):
         for app_slug, title, app_id in (
-            ("other-app", "Factory validation passed", 6304265),
-            ("aw-test-review-app", "Factory validation passed", 123),
+            ("other-app", "Factory PR integrity passed", 6304265),
+            ("aw-test-review-app", "Factory PR integrity passed", 123),
             ("aw-test-review-app", "Unexpected gate result", 6304265),
         ):
             with self.subTest(app_slug=app_slug, title=title, app_id=app_id):
@@ -65,6 +65,42 @@ class ValidationGateSanitizationTests(unittest.TestCase):
                     self.assertNotIn("validation_outcome", checks[0])
                     self.assertNotIn("app", checks[0])
                     self.assertNotIn("output", checks[0])
+
+    def test_legacy_gate_is_retired_only_after_a_new_gate_passes(self):
+        head = "a" * 40
+        new_gate = check_result("aw-test-review-app", "Factory PR integrity passed")[
+            "data"
+        ]["check_runs"][0]
+        new_gate.update(
+            head_sha=head,
+            started_at="2026-01-01T00:02:00Z",
+            details_url="https://github.com/jplane/aw-test/actions/runs/100",
+        )
+        legacy_gate = {
+            "name": "factory-validation",
+            "status": "completed",
+            "conclusion": "failure",
+            "head_sha": head,
+            "app": {"slug": "aw-test-review-app", "id": 6304265},
+            "output": {"title": "Factory validation failed"},
+        }
+
+        result = dashboard.sanitize_check_result(
+            {"data": {"check_runs": [legacy_gate, new_gate]}}
+        )
+        self.assertEqual(
+            [check["name"] for check in result["data"]["check_runs"]],
+            ["factory-pr-integrity-gate"],
+        )
+
+        legacy_gate["head_sha"] = "b" * 40
+        result = dashboard.sanitize_check_result(
+            {"data": {"check_runs": [legacy_gate, new_gate]}}
+        )
+        self.assertEqual(
+            [check["name"] for check in result["data"]["check_runs"]],
+            ["factory-validation", "factory-pr-integrity-gate"],
+        )
 
     def test_only_confirmed_retired_workflow_job_is_filtered(self):
         check = {
@@ -230,9 +266,9 @@ class ValidationGateSanitizationTests(unittest.TestCase):
 
     def test_only_confirmed_older_validation_evaluator_is_superseded(self):
         head = "a" * 40
-        gate = check_result("aw-test-review-app", "Factory validation passed")["data"][
-            "check_runs"
-        ][0]
+        gate = check_result("aw-test-review-app", "Factory PR integrity passed")[
+            "data"
+        ]["check_runs"][0]
         gate.update(
             head_sha=head,
             started_at="2026-01-01T00:02:00Z",
@@ -250,7 +286,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         }
         run = {
             "id": 99,
-            "path": ".github/workflows/factory-validation-gate.yml",
+            "path": ".github/workflows/factory-pr-integrity-gate.yml",
             "head_sha": head,
             "repository": {"full_name": "jplane/aw-test"},
         }
@@ -265,7 +301,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
                 )["data"]["check_runs"]
             ]
 
-        self.assertEqual(names(), ["factory-validation"])
+        self.assertEqual(names(), ["factory-pr-integrity-gate"])
         deadline = time.monotonic() + 30
         names(deadline)
         self.assertLessEqual(github.get.call_args.kwargs["deadline"], deadline)
@@ -275,15 +311,53 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         job["completed_at"] = "2026-01-01T00:01:00Z"
         run["path"] = ".github/workflows/other.yml"
         self.assertIn("evaluate", names())
-        run["path"] = ".github/workflows/factory-validation-gate.yml"
+        run["path"] = ".github/workflows/factory-pr-integrity-gate.yml"
         gate["conclusion"] = "failure"
         self.assertIn("evaluate", names())
 
+    def test_confirmed_legacy_workflow_evaluator_is_superseded_by_new_gate(self):
+        head = "a" * 40
+        gate = check_result("aw-test-review-app", "Factory PR integrity passed")[
+            "data"
+        ]["check_runs"][0]
+        gate.update(
+            head_sha=head,
+            started_at="2026-01-01T00:02:00Z",
+            details_url="https://github.com/jplane/aw-test/actions/runs/100",
+        )
+        job = {
+            "id": 42,
+            "name": "evaluate",
+            "head_sha": head,
+            "status": "completed",
+            "conclusion": "failure",
+            "completed_at": "2026-01-01T00:01:00Z",
+            "app": {"id": 15368},
+            "details_url": "https://github.com/jplane/aw-test/actions/runs/99/job/42",
+        }
+        github = Mock()
+        github.get.return_value = {
+            "data": {
+                "id": 99,
+                "path": ".github/workflows/factory-validation-gate.yml",
+                "head_sha": head,
+                "repository": {"full_name": "jplane/aw-test"},
+            }
+        }
+
+        result = dashboard.sanitize_check_result(
+            {"data": {"check_runs": [job, gate]}}, github
+        )
+        self.assertEqual(
+            [check["name"] for check in result["data"]["check_runs"]],
+            ["factory-pr-integrity-gate"],
+        )
+
     def test_in_progress_job_is_ignored_only_for_its_confirmed_passing_gate(self):
         head = "a" * 40
-        gate = check_result("aw-test-review-app", "Factory validation passed")["data"][
-            "check_runs"
-        ][0]
+        gate = check_result("aw-test-review-app", "Factory PR integrity passed")[
+            "data"
+        ]["check_runs"][0]
         gate.update(
             head_sha=head,
             started_at="2026-01-01T00:02:00Z",
@@ -301,7 +375,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
         }
         run = {
             "id": 99,
-            "path": ".github/workflows/factory-validation-gate.yml",
+            "path": ".github/workflows/factory-pr-integrity-gate.yml",
             "head_sha": head,
             "repository": {"full_name": "jplane/aw-test"},
         }
@@ -318,7 +392,7 @@ class ValidationGateSanitizationTests(unittest.TestCase):
 
         running_checks = checks()
         self.assertEqual(
-            [check["name"] for check in running_checks], ["factory-validation"]
+            [check["name"] for check in running_checks], ["factory-pr-integrity-gate"]
         )
         job["status"] = "completed"
         job["conclusion"] = "success"

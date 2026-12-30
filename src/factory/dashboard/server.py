@@ -57,7 +57,7 @@ WORKER_JOB_PATHS = {
     ".github/workflows/backend-ci.yml",
     ".github/workflows/frontend-ci.yml",
     ".github/workflows/dashboard-ci.yml",
-    ".github/workflows/factory-validation-gate.yml",
+    ".github/workflows/factory-pr-integrity-gate.yml",
     ".github/workflows/publish-images.yml",
     ".github/workflows/deploy-azure.yml",
 }
@@ -384,12 +384,12 @@ def sanitize_check_result(result, github=None, deadline=None):
             else None
         )
         if (
-            check.get("name") == "factory-validation"
+            check.get("name") == "factory-pr-integrity-gate"
             and isinstance(app, dict)
             and app.get("id") == VALIDATION_APP_ID
             and app.get("slug") == "aw-test-review-app"
             and isinstance(output, dict)
-            and output.get("title") == "Factory validation passed"
+            and output.get("title") == "Factory PR integrity passed"
             and check.get("status") == "completed"
             and check.get("conclusion") == "success"
             and sha
@@ -448,10 +448,19 @@ def sanitize_check_result(result, github=None, deadline=None):
         ):
             continue
         if (
-            superseded_candidate or current_candidate
-        ) and workflow == ".github/workflows/factory-validation-gate.yml":
+            check.get("name") == "factory-validation"
+            and isinstance(app, dict)
+            and app.get("id") == VALIDATION_APP_ID
+            and app.get("slug") == "aw-test-review-app"
+            and check.get("head_sha") in gates
+        ):
             continue
-        if check.get("name") == "factory-validation" and (
+        if (superseded_candidate or current_candidate) and workflow in (
+            ".github/workflows/factory-pr-integrity-gate.yml",
+            ".github/workflows/factory-validation-gate.yml",
+        ):
+            continue
+        if check.get("name") == "factory-pr-integrity-gate" and (
             not isinstance(app, dict)
             or app.get("id") != VALIDATION_APP_ID
             or app.get("slug") != "aw-test-review-app"
@@ -483,11 +492,11 @@ def sanitize_check_result(result, github=None, deadline=None):
         output = check.get("output")
         title = output.get("title") if isinstance(output, dict) else None
         if (
-            check.get("name") == "factory-validation"
+            check.get("name") == "factory-pr-integrity-gate"
             and isinstance(app, dict)
             and app.get("id") == VALIDATION_APP_ID
             and app.get("slug") == "aw-test-review-app"
-            and title == "Factory validation passed"
+            and title == "Factory PR integrity passed"
         ):
             sanitized["validation_outcome"] = "accepted"
         sanitized_checks.append(sanitized)

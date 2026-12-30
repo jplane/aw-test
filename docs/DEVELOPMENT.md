@@ -40,12 +40,12 @@ prove that its installed interpreter is accessible to the runtime user.
 
 Dependabot-triggered workflows can have restricted token and secret access
 ([event restrictions](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)).
-If **Factory Validation Gate** cannot access its App key or does not publish
-the required `factory-validation` check for a Dependabot PR, a maintainer must
+If **Factory PR Integrity Gate** cannot access its App key or does not publish
+the required `factory-pr-integrity-gate` check for a Dependabot PR, a maintainer must
 start a fresh dispatch from trusted `main`:
 
 ```sh
-gh workflow run factory-validation-gate.yml --repo jplane/aw-test --ref main \
+gh workflow run factory-pr-integrity-gate.yml --repo jplane/aw-test --ref main \
   -f pull_request_number=PR_NUMBER
 ```
 
@@ -569,7 +569,7 @@ uv run --project src/factory --locked python -m unittest discover -s src/factory
 uv run --project src/factory --locked python -m unittest discover -s scripts -p 'test_*.py'
 node --test src/factory/dashboard/test_*.cjs
 python3 -m unittest discover -s .github/aw
-node --test .github/aw/test_factory_validation.cjs
+node --test .github/aw/test_factory_pr_integrity_gate.cjs
 node --test .github/aw/test_ux_screenshot_scope.cjs .github/aw/test_ux_artifact_validation.cjs
 ```
 
@@ -598,7 +598,7 @@ smoke workflow. Never point tests at the live app database or active state
 tables. Existing backend/frontend coverage floors are unchanged.
 
 The [worker scope guide](factory/worker-scope.md) defines the worker's allowed
-paths and maintainer-only responsibilities. `factory-validation` is the
+paths and maintainer-only responsibilities. `factory-pr-integrity-gate` is the
 required App-bound manifest guard; `factory-review` is no longer required.
 Approvals are optional and maintainers merge manually. The App credential is
 still required by validation; retain the `factory-review` environment as well.

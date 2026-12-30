@@ -20,7 +20,9 @@ def evidence():
         }
         for name in sorted(REQUIRED)
     ]
-    gate = next(check for check in checks if check["name"] == "factory-validation")
+    gate = next(
+        check for check in checks if check["name"] == "factory-pr-integrity-gate"
+    )
     gate.update(validation_outcome="accepted")
     return {"data": {"check_runs": checks}}
 
@@ -94,7 +96,9 @@ class FlowTests(unittest.TestCase):
         github.get.side_effect = lambda path: {"data": list(reversed(reviews))}
         checks = evidence()
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
+            c
+            for c in checks["data"]["check_runs"]
+            if c["name"] == "factory-pr-integrity-gate"
         )
         gate.update(validation_outcome="accepted", conclusion="success")
 
@@ -119,7 +123,9 @@ class FlowTests(unittest.TestCase):
         snap = fixture()
         checks = evidence()
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
+            c
+            for c in checks["data"]["check_runs"]
+            if c["name"] == "factory-pr-integrity-gate"
         )
         gate.update(validation_outcome="accepted", conclusion="success")
         snap["checks"]["9"] = checks
@@ -230,7 +236,9 @@ class FlowTests(unittest.TestCase):
         snap["pulls"]["data"] = [{**pr, **review_status(github, pr)}]
         checks = evidence()
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
+            c
+            for c in checks["data"]["check_runs"]
+            if c["name"] == "factory-pr-integrity-gate"
         )
         gate.update(validation_outcome="accepted", conclusion="success")
         snap["checks"]["9"] = checks
@@ -720,7 +728,7 @@ class FlowTests(unittest.TestCase):
         gate = next(
             c
             for c in snap["checks"]["9"]["data"]["check_runs"]
-            if c["name"] == "factory-validation"
+            if c["name"] == "factory-pr-integrity-gate"
         )
         gate.update(validation_outcome="accepted", conclusion="success")
         pr["review_required"] = False
@@ -1090,7 +1098,9 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(validating["pending"], [{"issue": 7, "prs": [8]}])
         pr["draft"] = False
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
+            c
+            for c in checks["data"]["check_runs"]
+            if c["name"] == "factory-pr-integrity-gate"
         )
         gate.update(validation_outcome="accepted", conclusion="success")
         self.assertEqual(
@@ -1109,7 +1119,7 @@ class FlowTests(unittest.TestCase):
         gate = next(
             c
             for c in snap["checks"]["9"]["data"]["check_runs"]
-            if c["name"] == "factory-validation"
+            if c["name"] == "factory-pr-integrity-gate"
         )
         gate.update(validation_outcome="accepted", conclusion="success")
         history = {
@@ -1247,7 +1257,9 @@ class FlowTests(unittest.TestCase):
         snap["checks"]["9"] = checks
         self.assertEqual({a["issue"] for a in project(snap)["attention"]}, {7, 8})
         gate = next(
-            c for c in checks["data"]["check_runs"] if c["name"] == "factory-validation"
+            c
+            for c in checks["data"]["check_runs"]
+            if c["name"] == "factory-pr-integrity-gate"
         )
         gate.update(validation_outcome="accepted", conclusion="success")
         snap["pulls"]["data"][0]["review_required"] = False
