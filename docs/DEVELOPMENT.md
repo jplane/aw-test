@@ -26,6 +26,18 @@ and version-PR limit; GitHub applies its own separate security-PR limit.
 Auto-merge is not enabled. Existing required checks, independent validation
 and manual maintainer merge decisions remain unchanged.
 
+Backend and dashboard Docker updates keep Python within the supported 3.13
+series, matching both projects' `requires-python` declarations. Their update
+entries ignore Python versions below 3.13 or at/above 3.14; uv image updates
+remain eligible independently. A wider Python upgrade requires a deliberate
+project/lockfile migration, runtime validation, and review of these bounds.
+Minor-version grouping alone does not establish runtime compatibility.
+
+Dashboard container CI also runs the built image as its default non-root user,
+verifies Python 3.13 and the uvicorn/dashboard imports, and checks that its
+default command serves `/health/live`. A successful image build alone does not
+prove that its installed interpreter is accessible to the runtime user.
+
 Dependabot-triggered workflows can have restricted token and secret access
 ([event restrictions](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)).
 If **Factory Validation Gate** cannot access its App key or does not publish
