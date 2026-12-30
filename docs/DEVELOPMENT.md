@@ -17,13 +17,14 @@ repository root unless a different directory is shown.
 ## Dependency maintenance
 
 The [Dependabot configuration](../.github/dependabot.yml) proposes weekly
-version updates for frontend npm, both Python/uv projects, GitHub Actions,
-and the three Dockerfiles. Minor/patch updates are grouped per entry; major
-updates remain separate. Each of the seven entries allows five open version
-PRs, not five globally. Security-fix PRs are independent of this weekly schedule
+version updates for GitHub Actions and the three Dockerfiles only. Frontend npm
+and both Python/uv projects are deferred pending supported proxy access.
+Minor/patch updates are grouped per entry; major updates remain separate.
+Each of the four entries allows five open version PRs, not five globally.
+Security-fix PRs, if separately enabled, are independent of this weekly schedule
 and version-PR limit; GitHub applies its own separate security-PR limit.
-Neither mode enables auto-merge. Existing required checks, independent
-validation and manual maintainer merge decisions remain unchanged.
+Auto-merge is not enabled. Existing required checks, independent validation
+and manual maintainer merge decisions remain unchanged.
 
 Dependabot-triggered workflows can have restricted token and secret access
 ([event restrictions](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)).
@@ -57,6 +58,8 @@ a recorded reason. Never put secret values or private alert payloads in public
 issues.
 
 Alerts, security updates, and version updates have separate controls.
+Alert and security-update activation are deferred in this staged rollout.
+Omitting npm/uv version-update entries is not a security-update blocklist.
 Repository-scoped **Settings > Advanced Security** enables the dependency
 graph, Dependabot alerts, and Dependabot security updates. Scheduled version
 updates start only after the configuration reaches the default branch and may
@@ -66,33 +69,33 @@ either setting is enabled. After reviewed publication, read back these settings
 and inspect **Insights > Dependency graph > Dependabot** job results and graph
 inventory before claiming successful rollout.
 
-Both npm and Python updates must retain the configured
-`packagefeedproxy.microsoft.io` feeds. The configuration declares these
-anonymous registries for Dependabot network access; no credentials are needed
-to read the public feeds, and none are committed. This does not establish that
-GitHub's hosted configuration validator accepts the declarations:
-[dependabot/dependabot-core#15149](https://github.com/dependabot/dependabot-core/issues/15149)
-reports rejection of anonymous npm registry declarations. Hosted validation
-of both npm and Python entries is a rollout prerequisite; SchemaStore validation
-and local HTTP success are insufficient.
+Local development and CI retain the configured `packagefeedproxy.microsoft.io`
+feeds and existing lockfiles. Post-merge validation of
+[PR #183](https://github.com/jplane/aw-test/pull/183) confirmed that
+[GitHub's hosted validator rejects the anonymous npm registry](https://github.com/jplane/aw-test/runs/163303857685),
+preventing update jobs from registering despite passing local schema checks.
+This matches
+[dependabot/dependabot-core#15149](https://github.com/dependabot/dependabot-core/issues/15149).
+The npm/uv update entries and both registry declarations are removed together
+so the Actions/Docker rollout can proceed without changing application feeds.
 
-Retain the declarations while investigating any rejection:
+Before restoring npm/uv updates, establish supported proxy metadata and artifact
+access and verify hosted acceptance of both npm and Python entries:
 [GitHub's egress guidance](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/resolve-a-blocked-host)
 requires a referenced registry declaration to allow a non-default host; `.npmrc`
-or a uv index alone does not grant network access. Do not add dummy credentials
-to satisfy validation. If hosted validation or registry/artifact access fails,
-pause rollout and inspect the configuration error or update-job proxy log.
-Resolve the incompatibility through a reviewed, supported configuration or
-GitHub support, not an unreviewed feed switch, broader token, or removal of
-the network declaration alone. Review lockfile URLs and consistency in
-proposed updates.
+or a uv index alone does not grant network access. SchemaStore validation and
+local HTTP success are insufficient. Resolve the incompatibility through a
+reviewed, supported configuration or GitHub support, not dummy credentials,
+an unreviewed feed switch, a broader token, or removal of the network declaration
+alone. Review lockfile URLs and consistency in proposed updates.
 
 Coverage has important boundaries:
 
-- uv supports update PRs, but updater support does not establish dependency
-  graph or advisory coverage. Verify both Python projects' direct, transitive,
-  and development dependencies in the actual graph; record missing inventory
-  as a gap, not an absence of vulnerabilities.
+- npm and both uv projects have no scheduled version-update entries in this
+  stage. Dependency graph and advisory coverage remain unverified; updater
+  support alone does not establish either. Verify direct, transitive, and
+  development dependencies in the actual graph before claiming coverage;
+  record missing inventory as a gap, not an absence of vulnerabilities.
 - Docker updates maintain Dockerfile base-image references. They are not
   Dependabot security updates or image/OS-package vulnerability scans. The
   PostgreSQL references in Compose and Backend CI are outside these Dockerfile

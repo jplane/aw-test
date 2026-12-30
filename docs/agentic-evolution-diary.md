@@ -7,6 +7,32 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Limit initial dependency maintenance to Actions and Docker
+
+After [PR #183](https://github.com/jplane/aw-test/pull/183) merged, the
+[hosted Dependabot configuration check](https://github.com/jplane/aw-test/runs/163303857685)
+rejected the anonymous npm registry declaration. The
+[post-merge validation record](https://github.com/jplane/aw-test/issues/43#issuecomment-8222784244)
+confirms that no tested update entry registered, even though local schema,
+policy and validation tests passed. The previously documented registry risk
+is an observed rollout blocker, not an accepted working configuration.
+
+Narrow the initial rollout to GitHub Actions and the three Dockerfiles.
+Remove the npm/uv entries and both registry declarations together; retain
+weekly checks, grouped minor/patch version updates, separate majors, five open
+version PRs per remaining entry, and the generated GH-AW lock exclusion.
+Existing required checks and manual merges remain unchanged.
+
+Local development must keep the proxy feeds. Package-manager settings,
+application lockfiles and CI feed selection are unchanged; no public-registry
+migration or dependency upgrade is included. Restoring npm/uv automation needs
+supported anonymous-proxy configuration and verified hosted metadata/artifact
+access, without dummy credentials or dropping network declarations alone.
+Hosted acceptance and job discovery for the four remaining entries still
+need verification after reviewed publication to `main`. Dependency graph
+coverage and alert/security-update activation remain deferred under
+[#43](https://github.com/jplane/aw-test/issues/43).
+
 ## 2026-12-30: Prepare dependency alerts and update proposals
 
 Research in [#43](https://github.com/jplane/aw-test/issues/43) found Dependabot

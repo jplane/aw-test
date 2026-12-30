@@ -1,47 +1,5 @@
 version: 2
-registries:
-  npm-feed:
-    type: npm-registry
-    url: https://packagefeedproxy.microsoft.io/npm/
-    replaces-base: true
-  python-feed:
-    type: python-index
-    url: https://packagefeedproxy.microsoft.io/pypi/simple/
-    replaces-base: true
 updates:
-  - package-ecosystem: npm
-    directory: /src/app/frontend
-    registries: [npm-feed]
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: [minor, patch]
-  - package-ecosystem: uv
-    directory: /src/app/backend
-    registries: [python-feed]
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: [minor, patch]
-  - package-ecosystem: uv
-    directory: /src/factory
-    registries: [python-feed]
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    groups:
-      minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule:
