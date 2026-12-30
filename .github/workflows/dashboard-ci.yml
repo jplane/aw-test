@@ -33,6 +33,11 @@ jobs:
         env:
           AW_TEST_BACKEND_IMAGE: local-image-test
         run: python3 -m unittest discover -s scripts -p test_release.py
+      - name: Verify the dashboard non-root runtime and liveness
+        if: matrix.dockerfile == 'src/factory/dashboard/Dockerfile'
+        env:
+          AW_TEST_DASHBOARD_IMAGE: local-image-test
+        run: python3 -m unittest discover -s scripts -p test_release.py
       - run: docker compose --profile app config --quiet
   factory-policy:
     runs-on: ubuntu-latest

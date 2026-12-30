@@ -69,6 +69,84 @@ finally:
         )
 
 
+@unittest.skipUnless(
+    os.getenv("AW_TEST_DASHBOARD_IMAGE"), "Requires a freshly built dashboard image"
+)
+class HostedDashboardTests(unittest.TestCase):
+    def test_python_and_imports_work_as_non_root_user(self):
+        subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--entrypoint",
+                "python",
+                os.environ["AW_TEST_DASHBOARD_IMAGE"],
+                "-c",
+                """
+import os
+import sys
+
+assert os.geteuid() != 0, "Dashboard must run as a non-root user"
+assert sys.version_info[:2] == (3, 13), sys.version
+sys.path.insert(0, "/repo/src/factory/dashboard")
+import uvicorn
+import hosted
+
+assert callable(uvicorn.run)
+assert callable(hosted.create_app)
+""",
+            ],
+            check=True,
+            timeout=30,
+        )
+
+    def test_default_command_serves_liveness(self):
+        container = subprocess.check_output(
+            [
+                "docker",
+                "create",
+                "--publish",
+                "127.0.0.1::8765",
+                os.environ["AW_TEST_DASHBOARD_IMAGE"],
+            ],
+            text=True,
+            timeout=30,
+        ).strip()
+        try:
+            subprocess.run(
+                ["docker", "start", container],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                timeout=30,
+            )
+            address = subprocess.check_output(
+                ["docker", "port", container, "8765/tcp"], text=True, timeout=10
+            ).strip()
+            self.assertRegex(address, r"^127\.0\.0\.1:[0-9]+$")
+            for attempt in range(50):
+                try:
+                    with urlopen(
+                        f"http://{address}/health/live", timeout=3
+                    ) as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(
+                            json.loads(response.read(1024)), {"status": "ok"}
+                        )
+                    break
+                except (URLError, OSError):
+                    if attempt == 49:
+                        raise
+                    time.sleep(0.2)
+        finally:
+            subprocess.run(
+                ["docker", "rm", "--force", container],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                timeout=30,
+            )
+
+
 class HostedFrontendTests(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("AW_TEST_FRONTEND_IMAGE"), "Requires a freshly built frontend image"
