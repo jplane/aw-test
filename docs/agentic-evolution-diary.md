@@ -39,6 +39,33 @@ If deployment steps have already run, inspect release state and use the
 existing component rollback procedure if needed; reverting an action pin is
 not an application or database rollback.
 
+## 2026-12-30: Keep Docker runtime proposals within supported Python versions
+
+[PR #191](https://github.com/jplane/aw-test/pull/191) grouped uv 0.14.0 with
+Python 3.15, although the factory project requires Python 3.13. The
+[review](https://github.com/jplane/aw-test/pull/191#discussion_r5099111267)
+identified that uv downloads a compatible interpreter beneath root's home,
+which the non-root dashboard process cannot access. Container CI only built
+the dashboard image, so its successful result did not establish runtime health.
+
+Keep the uv upgrade but restore the dashboard base image to Python 3.13,
+without changing project requirements, proxy feeds or dependency lockfiles.
+Extend the existing release tests and container-build job to verify Python,
+uvicorn and dashboard imports as the default non-root user, then start the
+image with its default command and verify local liveness without cloud
+credentials. Keep existing application and security regressions unchanged.
+
+Constrain backend/dashboard Dependabot Python proposals to the supported
+3.13 series; uv remains independently eligible. Minor-version groups can
+contain unsupported runtime upgrades, so widening Python support requires
+an explicit project/lockfile migration and review of the bounds. This policy
+takes effect only after reviewed publication to `main`; existing proposals
+still need separate maintainer decisions. Both new runtime tests fail against
+the original image and pass against the corrected image; the local release
+suite, Ruff checks, Dependabot schema and existing policy/validation tests pass.
+Updated PR CI, hosted policy acceptance and post-merge deployment remain to
+be verified.
+
 ## 2026-12-30: Limit initial dependency maintenance to Actions and Docker
 
 After [PR #183](https://github.com/jplane/aw-test/pull/183) merged, the
