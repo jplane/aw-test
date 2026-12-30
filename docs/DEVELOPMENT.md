@@ -14,6 +14,80 @@ repository root unless a different directory is shown.
   URLs at `ms-feed-25.pkgs.visualstudio.com`. If hosted runners cannot reach
   the feeds, use an approved runner with access.
 
+## Dependency maintenance
+
+The [Dependabot configuration](../.github/dependabot.yml) proposes weekly
+version updates for frontend npm, both Python/uv projects, GitHub Actions,
+and the three Dockerfiles. Minor/patch updates are grouped per entry; major
+updates remain separate. Each of the seven entries allows five open version
+PRs, not five globally. Security-fix PRs are independent of this weekly schedule
+and version-PR limit; GitHub applies its own separate security-PR limit.
+Neither mode enables auto-merge. Existing required checks, independent
+validation and manual maintainer merge decisions remain unchanged.
+
+Maintainers, initially the repository owner, consume alerts in the repository's
+**Security and quality > Dependabot alerts** view. Configure personal security
+notifications in GitHub's notification settings. Review the initial backlog
+explicitly: enabling alerts does not send notifications for every existing
+vulnerable dependency. For each alert, review the advisory, affected manifest,
+severity, dependency relationship and available fixed versions. Prioritize
+confirmed exposure and impact; a severity score alone does not establish
+reachability. Use the linked security-fix PR if available, or update the
+dependency and lockfile manually, run the relevant checks in this guide, and
+merge manually. GitHub closes an alert when it detects the vulnerable dependency
+has been fixed. Track no-fix alerts and update-job failures; dismiss only with
+a recorded reason. Never put secret values or private alert payloads in public
+issues.
+
+Alerts, security updates, and version updates have separate controls.
+Repository-scoped **Settings > Advanced Security** enables the dependency
+graph, Dependabot alerts, and Dependabot security updates. Scheduled version
+updates start only after the configuration reaches the default branch and may
+open an initial backlog of PRs. Enabling security updates can also immediately
+propose fixes for existing alerts. Configuration in a branch does not prove
+either setting is enabled. After reviewed publication, read back these settings
+and inspect **Insights > Dependency graph > Dependabot** job results and graph
+inventory before claiming successful rollout.
+
+Both npm and Python updates must retain the configured
+`packagefeedproxy.microsoft.io` feeds. The configuration declares these
+anonymous registries for Dependabot network access; no credentials are needed
+or committed. If registry or artifact access fails, inspect the update-job
+error and use an approved solution, not an unreviewed feed switch or broader
+token. Review lockfile URLs and consistency in proposed updates.
+
+Coverage has important boundaries:
+
+- uv supports update PRs, but updater support does not establish dependency
+  graph or advisory coverage. Verify both Python projects' direct, transitive,
+  and development dependencies in the actual graph; record missing inventory
+  as a gap, not an absence of vulnerabilities.
+- Docker updates maintain Dockerfile base-image references. They are not
+  Dependabot security updates or image/OS-package vulnerability scans. The
+  PostgreSQL references in Compose and Backend CI are outside these Dockerfile
+  entries. Publication and any enabled deployment follow manual PR merge.
+- Scheduled Actions updates exclude generated GH-AW `*.lock.yml` workflows.
+  Update their Markdown sources and recompile with the approved GH-AW version
+  as maintainer work. The exclusion is for version updates, not a guarantee
+  about security-update PRs: never merge generated-lock-only changes.
+  Preserve SHA pins in ordinary workflow updates. Dependabot alerts do not
+  provide advisory coverage for SHA-pinned Actions, even though version updates
+  can update those references.
+
+To pause version PRs, set the relevant entry's `open-pull-requests-limit` to
+zero through review. Disable **Dependabot security updates** separately to
+pause security PRs; keep alerts enabled for visibility. Existing PRs and merged
+changes require separate handling. Disabling **Dependabot alerts** or the
+dependency graph is a separate rollback decision with consequences for
+dependent features; restore only a known prior state.
+
+See [alert behavior](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-alerts),
+[security updates](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-security-updates),
+and [ecosystem support](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories).
+Track rollout evidence and gaps in [#43](https://github.com/jplane/aw-test/issues/43).
+The organization-level assessments in [#53](https://github.com/jplane/aw-test/issues/53)
+are not prerequisites for this personally owned repository.
+
 ## Choose an authentication mode
 
 Entra is the default. For an isolated local environment without Entra, set

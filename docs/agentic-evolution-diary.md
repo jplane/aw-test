@@ -7,6 +7,32 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Prepare dependency alerts and update proposals
+
+Research in [#43](https://github.com/jplane/aw-test/issues/43) found Dependabot
+alerts and security updates disabled. The organization assessments researched
+in [#53](https://github.com/jplane/aw-test/issues/53) do not directly apply to
+this personally owned repository. Prepare a repository-scoped dependency
+baseline rather than adopting an organization product or changing merge policy.
+
+Add weekly version-update proposals for frontend npm, both uv projects, Actions
+and the three Dockerfiles, retaining the package proxy feeds. Group minor/patch
+version updates per entry, leave majors separate, and cap open version PRs at
+five per entry. Security updates are a separate repository setting and are not
+restricted to that schedule. All changes still need existing CI, independent
+validation and manual merge; no agent authority or required check is changed.
+Exclude generated GH-AW lock workflows from scheduled version updates and keep
+their source/recompile path maintainer-owned.
+
+The [operating guide](DEVELOPMENT.md#dependency-maintenance) explains alert
+triage, manual and automated fixes, coverage limits and rollback. Configuration
+must reach reviewed `main` before scheduled jobs are active. Local schema and
+factory-policy checks passed, and both proxy metadata endpoints allowed anonymous
+reads. Dependabot-runner feed access, Python graph coverage, update jobs, and
+actual alert/security-update activation remain unverified. Docker base-image
+version updates are not image scanning; additional coverage remains separate
+planned work.
+
 ## 2026-12-29: Show finalization and the collector checkpoint
 
 The HUD's optional-review lane omitted work awaiting merge or verified
