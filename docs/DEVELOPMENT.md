@@ -17,12 +17,12 @@ repository root unless a different directory is shown.
 ## Security visibility rollout
 
 Stages 2 and 3 combine informational CodeQL with dependency-graph visibility,
-Dependabot alerts and manual triage. This guide prepares that rollout; it does
-not establish that repository settings are enabled or analysis has succeeded.
-After reviewed publication to `main`, a maintainer activates the individual
-repository controls and records live evidence in the
-[evolution diary](agentic-evolution-diary.md). Do not use account-wide enablement
-or an "enable all" control.
+Dependabot alerts and manual triage. CodeQL and alerts are enabled; the initial
+analyses and dependency inventory are verified at the revision recorded in the
+[evolution diary](agentic-evolution-diary.md#2026-12-30-activate-informational-codeql-and-dependency-visibility).
+That evidence is a snapshot, not proof of continued coverage or no
+vulnerabilities. Manage the individual repository controls; do not use
+account-wide enablement or an "enable all" control.
 
 Existing required checks and manual merges remain unchanged. Keep Dependabot
 security-update PRs disabled until proxy-compatible remediation is verified
@@ -120,13 +120,13 @@ failures; dismiss only with a recorded reason. Never put secret values or
 private alert payloads in public issues.
 
 Alerts, security updates, and version updates have separate controls.
-After reviewed publication, enable only the individual repository
+Manage the individual repository
 [dependency-graph](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/enable-dependency-graph)
 and [Dependabot alerts](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-dependabot-alerts)
-controls under **Settings > Advanced Security**, or their documented API
-equivalents. Keep **Dependabot security updates** disabled and read back that
-state before and after activation. Omitting npm/uv version-update entries is
-not a security-update blocklist: enabling security updates can immediately
+controls under **Settings > Advanced Security**, or through their documented API
+equivalents. Keep **Dependabot security updates** disabled and read back its
+state before and after settings changes. Omitting npm/uv version-update entries
+is not a security-update blocklist: enabling security updates can immediately
 propose fixes for patchable alerts, including ecosystems without version-update
 entries. Scheduled version updates instead require default-branch configuration.
 Neither configuration in a branch nor an enabled alert setting proves usable
@@ -160,9 +160,9 @@ Coverage has important boundaries:
   stage. Independently inspect graph manifests, versions and available SBOM
   data for `src/app/frontend/package-lock.json`, the backend
   `pyproject.toml`/`uv.lock` and the factory `pyproject.toml`/`uv.lock`.
-  Dependency graph and advisory coverage remain unverified until observed;
-  updater support alone does not establish either. Verify direct, transitive,
-  and development dependencies where observable. Zero manifests, an unavailable
+  The diary records the verified initial inventory; updater support alone does
+  not establish graph or advisory coverage. Recheck direct, transitive,
+  and development dependencies as locks change. Zero manifests, an unavailable
   SBOM, unsupported lockfiles or failed processing are gaps, not evidence of
   no vulnerabilities. Do not silently add dependency-submission workflows,
   credentials, registry overrides or updater entries to fill them.
