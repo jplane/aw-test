@@ -7,6 +7,48 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Prepare combined CodeQL and dependency visibility
+
+Combine stages 2 and 3 from the research in
+[#43](https://github.com/jplane/aw-test/issues/43) and
+[#53](https://github.com/jplane/aw-test/issues/53): informational CodeQL,
+dependency-graph verification, Dependabot alerts and manual triage. Prefer
+[CodeQL default setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configure-code-scanning)
+for Python, JavaScript/TypeScript and Actions, with the default query suite and
+standard runners, rather than adding a maintained workflow. Preserve existing
+required checks, manual merges, credentials and secret protections.
+
+Keep automated security-update PRs disabled. The
+[hosted proxy-registry rejection](https://github.com/jplane/aw-test/runs/163303857685)
+still blocks verified npm/uv remediation automation; removing those version
+entries does not prevent security-update PRs if that separate feature is enabled.
+Actions/Docker version maintenance and native package feeds/lockfiles remain
+unchanged. No application upgrades, new enforcement gate or automatic fixes
+are included.
+
+The pre-activation readback reports CodeQL unconfigured, Dependabot alerts and
+security updates disabled, zero graph manifests and an unavailable SBOM export.
+Empty inventory is an unverified dependency-security baseline, not evidence of
+no vulnerable dependencies. The [operating guide](DEVELOPMENT.md#security-visibility-rollout)
+defines activation after reviewed publication and requires real per-language
+analysis, separate frontend/backend/factory inventory inspection, initial
+manual triage and settings readback. Missing coverage needs an explicit record,
+not an unreviewed submission workflow or registry/credential change.
+
+The stage 1A prerequisite now has successful trusted-main reconciliation after
+[PR #194](https://github.com/jplane/aw-test/pull/194), including
+[this pass](https://github.com/jplane/aw-test/actions/runs/52814174889) and
+[the following pass](https://github.com/jplane/aw-test/actions/runs/52814242004)
+at the merged revision. Direct Azure Table checkpoint values were not separately
+queried.
+
+This documentation does not activate either feature. Live CodeQL analyses,
+dependency coverage and backlog triage remain pending publication and activation.
+Default setup excludes fork PRs; its weekly schedule needs qualifying
+post-enablement push/PR activity, so initial analysis alone cannot verify those
+triggers. Secret-protection operations and dependency-review automation remain
+later stages.
+
 ## 2026-12-30: Subdivide crowded lineage run-history queries
 
 The [10:20 EST](https://github.com/jplane/aw-test/actions/runs/52779463499)
