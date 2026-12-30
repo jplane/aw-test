@@ -7,6 +7,33 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Subdivide crowded lineage run-history queries
+
+The [10:20 EST](https://github.com/jplane/aw-test/actions/runs/52779463499)
+and [10:24 EST](https://github.com/jplane/aw-test/actions/runs/52780100878)
+lineage runs authenticated and cleaned up successfully with Azure Login v3,
+but reconciliation failed when fixed seven-day run-history queries exceeded
+GitHub's 1,000-result cap. The
+[preceding scheduled success](https://github.com/jplane/aw-test/actions/runs/52779084413)
+did not establish continued collector health. This is a collection-volume
+failure, not evidence that the authentication upgrade needs rollback.
+
+As stage 1A of the security rollout, split oversized windows into disjoint
+whole-second ranges and fully read each range before processing its runs.
+Retain the completeness guard, 30-day retry lookback, unfinished-attempt
+refresh and checkpoint recovery behavior. Bound subdivision to 100 run-list
+requests per pass under the existing eight-minute deadline. Fail without
+advancing the checkpoint if even one second exceeds the cap or a budget/source
+prevents complete collection; never silently truncate history.
+
+Regression tests cover the exact cap, nested subdivision, boundary inclusion,
+count growth between pages, interrupted-child recovery and budget exhaustion.
+The oversized-window regressions failed against the original implementation
+and pass locally with the fix. Live trusted-main recovery and subsequent
+checkpoint advancement remain unverified until reviewed publication.
+Workflow triggers, credentials, permissions, HUD behavior and later security
+stages are unchanged.
+
 ## 2026-12-30: Rename the validation gate to Factory PR Integrity Gate
 
 The trusted PR integrity check is now named **Factory PR Integrity Gate** at

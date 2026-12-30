@@ -326,6 +326,20 @@ collector checkpoint before interpreting an empty queue. Unconfigured preview
 has no durable ages or cycles. [Azure activation](AZURE.md#factory-lineage-cutover)
 is a separate operator step.
 
+The lineage collector scans run history in seven-day windows, subdividing any
+window above GitHub's 1,000-result limit into nonoverlapping, whole-second
+ranges. Each range is fully paginated before its runs are processed, including
+when the reported count grows between pages. The existing 30-day retry
+lookback and refresh of unfinished attempts are retained.
+
+Subdivision shares a budget of 100 run-list requests per pass and the existing
+eight-minute collector deadline. An overfull single second, exhausted budget
+or unavailable source fails the pass without advancing its checkpoint.
+Previously saved evidence remains available for recovery, but the HUD can
+become stale. Do not remove the completeness guard or reset the checkpoint to
+clear a failure. After a reviewed fix reaches trusted `main`, verify successful
+collection and subsequent checkpoint advancement.
+
 To refresh the three guide screenshots from the repository root, use
 `npm run --prefix src/app/frontend capture:ux -- --dashboard-docs` with
 the frontend dependencies and pinned Chromium installed. This local mode
