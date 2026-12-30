@@ -14,6 +14,56 @@ repository root unless a different directory is shown.
   URLs at `ms-feed-25.pkgs.visualstudio.com`. If hosted runners cannot reach
   the feeds, use an approved runner with access.
 
+## Security visibility rollout
+
+Stages 2 and 3 combine informational CodeQL with dependency-graph visibility,
+Dependabot alerts and manual triage. This guide prepares that rollout; it does
+not establish that repository settings are enabled or analysis has succeeded.
+After reviewed publication to `main`, a maintainer activates the individual
+repository controls and records live evidence in the
+[evolution diary](agentic-evolution-diary.md). Do not use account-wide enablement
+or an "enable all" control.
+
+Existing required checks and manual merges remain unchanged. Keep Dependabot
+security-update PRs disabled until proxy-compatible remediation is verified
+separately. No new required security check, automatic fix application,
+auto-merge, agent assignment or dependency upgrade is part of this rollout.
+Secret scanning and push protection remain unchanged; secret-protection
+operations and a dependency-review workflow are later stages.
+
+### Informational CodeQL
+
+Use the repository's
+[CodeQL default setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configure-code-scanning)
+with Python, JavaScript/TypeScript and Actions selected where supported,
+the default query suite and standard hosted runners. Default setup needs no
+maintained CodeQL workflow file. Do not make its checks required for merge or
+silently replace it with advanced setup; justify any necessary coverage change
+through separate review.
+
+Inspect the initial hosted analysis for every selected language and its source
+revision. Verify coverage of app and factory Python, repository scripts,
+frontend JavaScript/TypeScript and supported Actions files rather than assuming
+that language detection covers the monorepo. A configured state, a successful
+wrapper job or no alerts does not prove that every language analysis succeeded.
+Record failures and unsupported assets explicitly. This is not scanning
+coverage for GH-AW Markdown prompts, Bicep, container/OS packages or secrets.
+
+[Default setup triggers](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types)
+include pushes and same-repository PRs targeting default/protected branches;
+fork PRs are excluded. Its weekly schedule starts only after qualifying
+post-enablement push/PR activity, not the initial configuration scan. Verify
+ordinary PR and scheduled behavior when available, or record it as pending.
+Do not create vulnerable changes or weaken trust boundaries to demonstrate
+coverage.
+
+Maintainers, initially the repository owner, review Code scanning alerts and
+prioritize confirmed exposure and impact. Triage findings before proposing
+separate remediation PRs; do not automatically assign agents or apply fixes.
+If analysis needs pausing, change CodeQL independently and document the reason.
+Do not weaken required CI or disable unrelated dependency visibility to quiet
+analysis errors.
+
 ## Dependency maintenance
 
 The [Dependabot configuration](../.github/dependabot.yml) proposes weekly
@@ -62,24 +112,27 @@ explicitly: enabling alerts does not send notifications for every existing
 vulnerable dependency. For each alert, review the advisory, affected manifest,
 severity, dependency relationship and available fixed versions. Prioritize
 confirmed exposure and impact; a severity score alone does not establish
-reachability. Use the linked security-fix PR if available, or update the
-dependency and lockfile manually, run the relevant checks in this guide, and
-merge manually. GitHub closes an alert when it detects the vulnerable dependency
-has been fixed. Track no-fix alerts and update-job failures; dismiss only with
-a recorded reason. Never put secret values or private alert payloads in public
-issues.
+reachability. Security-update PRs remain disabled in this rollout. After triage,
+propose manual dependency and lockfile fixes in separate PRs, run the relevant
+checks in this guide, and merge manually. GitHub closes an alert when it detects
+the vulnerable dependency has been fixed. Track no-fix alerts and update-job
+failures; dismiss only with a recorded reason. Never put secret values or
+private alert payloads in public issues.
 
 Alerts, security updates, and version updates have separate controls.
-Alert and security-update activation are deferred in this staged rollout.
-Omitting npm/uv version-update entries is not a security-update blocklist.
-Repository-scoped **Settings > Advanced Security** enables the dependency
-graph, Dependabot alerts, and Dependabot security updates. Scheduled version
-updates start only after the configuration reaches the default branch and may
-open an initial backlog of PRs. Enabling security updates can also immediately
-propose fixes for existing alerts. Configuration in a branch does not prove
-either setting is enabled. After reviewed publication, read back these settings
-and inspect **Insights > Dependency graph > Dependabot** job results and graph
-inventory before claiming successful rollout.
+After reviewed publication, enable only the individual repository
+[dependency-graph](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/enable-dependency-graph)
+and [Dependabot alerts](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-dependabot-alerts)
+controls under **Settings > Advanced Security**, or their documented API
+equivalents. Keep **Dependabot security updates** disabled and read back that
+state before and after activation. Omitting npm/uv version-update entries is
+not a security-update blocklist: enabling security updates can immediately
+propose fixes for patchable alerts, including ecosystems without version-update
+entries. Scheduled version updates instead require default-branch configuration.
+Neither configuration in a branch nor an enabled alert setting proves usable
+inventory. Graph generation is asynchronous; inspect actual manifests and
+**Insights > Dependency graph > Dependabot** processing jobs before claiming
+coverage.
 
 Local development and CI retain the configured `packagefeedproxy.microsoft.io`
 feeds and existing lockfiles. Post-merge validation of
@@ -104,10 +157,15 @@ alone. Review lockfile URLs and consistency in proposed updates.
 Coverage has important boundaries:
 
 - npm and both uv projects have no scheduled version-update entries in this
-  stage. Dependency graph and advisory coverage remain unverified; updater
-  support alone does not establish either. Verify direct, transitive, and
-  development dependencies in the actual graph before claiming coverage;
-  record missing inventory as a gap, not an absence of vulnerabilities.
+  stage. Independently inspect graph manifests, versions and available SBOM
+  data for `src/app/frontend/package-lock.json`, the backend
+  `pyproject.toml`/`uv.lock` and the factory `pyproject.toml`/`uv.lock`.
+  Dependency graph and advisory coverage remain unverified until observed;
+  updater support alone does not establish either. Verify direct, transitive,
+  and development dependencies where observable. Zero manifests, an unavailable
+  SBOM, unsupported lockfiles or failed processing are gaps, not evidence of
+  no vulnerabilities. Do not silently add dependency-submission workflows,
+  credentials, registry overrides or updater entries to fill them.
 - Docker updates maintain Dockerfile base-image references. They are not
   Dependabot security updates or image/OS-package vulnerability scans. The
   PostgreSQL references in Compose and Backend CI are outside these Dockerfile
