@@ -79,7 +79,7 @@ async function publishValidation({ github, context, core }) {
   if (pr.state !== "open" || pr.base.ref !== "main") return;
   const head = pr.head.sha;
   const { data: check } = await github.rest.checks.create({
-    ...context.repo, name: "factory-validation", head_sha: head, status: "in_progress",
+    ...context.repo, name: "factory-pr-integrity-gate", head_sha: head, status: "in_progress",
     details_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
   });
   let error;
@@ -96,7 +96,7 @@ async function publishValidation({ github, context, core }) {
     ...context.repo, check_run_id: check.id, status: "completed",
     conclusion: error ? "failure" : "success",
     output: {
-      title: error ? "Factory validation failed" : "Factory validation passed",
+      title: error ? "Factory PR integrity failed" : "Factory PR integrity passed",
       summary: `Evaluated PR head: ${head}\n\n${error || "Protected validation settings are unchanged."}`,
     },
   });

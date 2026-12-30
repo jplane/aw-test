@@ -235,7 +235,7 @@ function fixture() {
         .map((i) => [
           i.pr,
           result({
-            check_runs: ["frontend", "backend", "dashboard", "factory-policy", "factory-validation"].map(
+            check_runs: ["frontend", "backend", "dashboard", "factory-policy", "factory-pr-integrity-gate"].map(
               (name, j) => ({
                 id: i.pr * 10 + j,
                 name,

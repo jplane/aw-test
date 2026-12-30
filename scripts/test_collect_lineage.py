@@ -734,11 +734,11 @@ class CollectorTests(unittest.TestCase):
         checks.extend(
             [
                 {
-                    "name": "factory-validation",
+                    "name": "factory-pr-integrity-gate",
                     "status": "completed",
                     "conclusion": "success",
                     "app": {"slug": "aw-test-review-app", "id": 6304265},
-                    "output": {"title": "Factory validation passed"},
+                    "output": {"title": "Factory PR integrity passed"},
                 },
                 {
                     "name": "Publish review decision",
@@ -796,11 +796,11 @@ class CollectorTests(unittest.TestCase):
         ]
         checks.append(
             {
-                "name": "factory-validation",
+                "name": "factory-pr-integrity-gate",
                 "status": "completed",
                 "conclusion": "success",
                 "app": {"slug": "aw-test-review-app", "id": 6304265},
-                "output": {"title": "Factory validation passed"},
+                "output": {"title": "Factory PR integrity passed"},
             }
         )
         for number in range(1, 6):
@@ -879,11 +879,11 @@ class CollectorTests(unittest.TestCase):
         ]
         checks.append(
             {
-                "name": "factory-validation",
+                "name": "factory-pr-integrity-gate",
                 "status": "completed",
                 "conclusion": "success",
                 "app": {"slug": "aw-test-review-app", "id": 6304265},
-                "output": {"title": "Factory validation passed"},
+                "output": {"title": "Factory PR integrity passed"},
             }
         )
         review = {

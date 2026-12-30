@@ -3,7 +3,7 @@
 The coding worker proposes draft PRs; it never approves or merges. There is
 one worker scope, approvals are optional for all PRs, and a maintainer merges
 manually. Backend, frontend, dashboard, factory-policy and the App-bound
-`factory-validation` checks remain required.
+`factory-pr-integrity-gate` checks remain required.
 
 The new publisher was verified on [worker probe #171](https://github.com/jplane/aw-test/pull/171):
 CI and validation passed and Copilot automatically reviewed the same head.
@@ -40,7 +40,7 @@ Migration checks use a disposable PostgreSQL database. Feature boundaries are
 not security sandboxes; never move protected responsibilities or tests merely
 to fit the worker policy.
 
-The `factory-validation` App check protects frontend package scripts and
+The `factory-pr-integrity-gate` App check protects frontend package scripts and
 backend `tool.*` settings when worker dependency manifests change, comparing
 against merge-base content from trusted `main`; missing or ambiguous evidence
 fails closed. This check is attached to a commit, not a PR: a result from
@@ -90,7 +90,7 @@ Pause the worker and rotate or revoke the token if it is compromised.
 
 Keep backend, frontend, dashboard and factory-policy CI required, and keep
 auto-merge disabled. Preserve the active Copilot review ruleset. The
-workflow-specific Actions event policy and App-bound `factory-validation`
+workflow-specific Actions event policy and App-bound `factory-pr-integrity-gate`
 required check are in place. Preserve the independent App credential and
 `factory-review` environment, which validation still uses. A manually requested review is not proof of
 automatic review.

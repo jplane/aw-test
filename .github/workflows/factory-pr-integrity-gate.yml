@@ -1,4 +1,4 @@
-name: Factory Validation Gate
+name: Factory PR Integrity Gate
 
 on:
   pull_request_target:
@@ -16,7 +16,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: factory-validation-${{ github.event.pull_request.number || inputs.pull_request_number }}
+  group: factory-pr-integrity-gate-${{ github.event.pull_request.number || inputs.pull_request_number }}
   cancel-in-progress: false
 
 jobs:
@@ -44,5 +44,5 @@ jobs:
         with:
           github-token: ${{ steps.validation-token.outputs.token }}
           script: |
-            const { publishValidation } = require("./.github/aw/factory_validation.cjs");
+            const { publishValidation } = require("./.github/aw/factory_pr_integrity_gate.cjs");
             await publishValidation({ github, context, core });

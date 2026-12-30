@@ -4,16 +4,18 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const test = require("node:test");
-const { checkValidation, publishValidation } = require("./factory_validation.cjs");
+const { checkValidation, publishValidation } = require("./factory_pr_integrity_gate.cjs");
 
 const BASE = "a".repeat(40);
 const HEAD = "b".repeat(40);
 const MERGE_BASE = "c".repeat(40);
 const manifest = "src/app/frontend/package.json";
 
-test("validation runs when a pull request is retargeted to main", () => {
-  const workflow = readFileSync(join(__dirname, "../workflows/factory-validation-gate.yml"), "utf8");
+test("integrity gate runs when a pull request is retargeted to main", () => {
+  const workflow = readFileSync(join(__dirname, "../workflows/factory-pr-integrity-gate.yml"), "utf8");
   assert.match(workflow, /pull_request_target:\s*\n\s+branches:\s*\[main\]\s*\n\s+types:\s*\[[^\]]*\bedited\b/);
+  assert.match(workflow, /^name: Factory PR Integrity Gate$/m);
+  assert.match(workflow, /factory-pr-integrity-gate-\$\{\{/);
 });
 
 function fixture(files, options = {}) {
@@ -102,9 +104,10 @@ test("non-worker PRs need no approval and the check is published for the head", 
   const failures = [];
   await publishValidation({ ...input, core: { setFailed(message) { failures.push(message); } } });
   assert.deepEqual(failures, []);
-  assert.equal(input.writes[0].name, "factory-validation");
+  assert.equal(input.writes[0].name, "factory-pr-integrity-gate");
   assert.equal(input.writes[0].head_sha, HEAD);
   assert.equal(input.writes[1].conclusion, "success");
+  assert.equal(input.writes[1].output.title, "Factory PR integrity passed");
 });
 
 test("worker validation failures publish a failing independent check", async () => {
@@ -113,6 +116,7 @@ test("worker validation failures publish a failing independent check", async () 
   await publishValidation({ ...input, core: { setFailed(message) { failures.push(message); } } });
   assert.match(failures[0], /protected validation settings/);
   assert.equal(input.writes[1].conclusion, "failure");
+  assert.equal(input.writes[1].output.title, "Factory PR integrity failed");
 });
 
 test("publishing preserves getter-backed GitHub context", async () => {

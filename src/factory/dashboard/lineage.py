@@ -10,7 +10,13 @@ from datetime import UTC, datetime
 DAY = 86400
 REPO = "jplane/aw-test"
 WORKER = ".github/workflows/factory-coding-worker.lock.yml"
-REQUIRED = {"frontend", "backend", "dashboard", "factory-policy", "factory-validation"}
+REQUIRED = {
+    "frontend",
+    "backend",
+    "dashboard",
+    "factory-policy",
+    "factory-pr-integrity-gate",
+}
 ACTIVE = {"waiting", "pending", "in_progress", "queued", "requested"}
 HANDOFFS = {
     "blocked": "Needs input",
@@ -120,7 +126,7 @@ def pr_state(pr, result):
     required = [c for c in checks if c.get("name") in REQUIRED]
     if {c["name"] for c in required} != REQUIRED or len(required) != len(REQUIRED):
         return "validate", "Checks unknown", None
-    gate = next(c for c in required if c["name"] == "factory-validation")
+    gate = next(c for c in required if c["name"] == "factory-pr-integrity-gate")
     if any(c.get("conclusion") != "success" for c in required if c is not gate):
         return "validate", "Checks unknown", None
     if (

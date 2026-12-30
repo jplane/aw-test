@@ -7,6 +7,20 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Rename the validation gate to Factory PR Integrity Gate
+
+The trusted PR integrity check is now named **Factory PR Integrity Gate** at
+the workflow level and publishes `factory-pr-integrity-gate` from the existing
+review App. This is a coordinated identity rename for the workflow file,
+concurrency key, implementation script, dashboard recognition and required
+check context. The anti-tampering behavior and independent App credential are
+unchanged.
+
+The old `factory-validation` required context remains in place until a fresh
+merge proves that trusted-main dispatch publishes the new context. Branch
+protection must then replace the old required check without enabling
+approvals or auto-merge.
+
 ## 2026-12-30: Prepare Azure Login v3 with live rollout verification
 
 [PR #188](https://github.com/jplane/aw-test/pull/188) updates Azure Login from
