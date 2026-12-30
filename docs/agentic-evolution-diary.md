@@ -10,53 +10,19 @@ is enabled or has worked in a live run.
 ## 2026-12-30: Activate informational CodeQL and dependency visibility
 
 After [PR #197](https://github.com/jplane/aw-test/pull/197) was manually merged,
-CodeQL default setup and Dependabot alerts were enabled. The
-[activation evidence](https://github.com/jplane/aw-test/pull/197#issuecomment-8232252976)
-records settings, coverage and initial triage at merged revision
-`306ae6dde75fe367309433bde87443971a9ea428`. Keep the default query suite, remote
-threat model, standard hosted runners and existing required checks; no workflow
-file, credential, feed or lockfile change was needed.
+CodeQL default setup for Python, JavaScript/TypeScript and Actions, plus
+Dependabot alerts, were enabled. The
+[initial analysis](https://github.com/jplane/aw-test/actions/runs/52822935673)
+and [ordinary PR analysis](https://github.com/jplane/aw-test/actions/runs/52824334100)
+succeeded; dependency inventory was verified for all three package projects.
+Keep analysis informational, existing required CI and manual merges unchanged,
+and security-update PRs disabled until proxy-compatible remediation is verified.
+No feeds, lockfiles, credentials or secret protections changed.
 
-The [initial CodeQL run](https://github.com/jplane/aw-test/actions/runs/52822935673)
-succeeded for Python, JavaScript/TypeScript and Actions. Each uploaded analysis
-matches the merged revision and reports no analysis error/warning. Coverage
-reports 100/100 Python files, 18/18 TypeScript files, 15/15 JavaScript files,
-4/4 HTML files and 14/14 Actions files. Database source archives confirm backend,
-factory, script, frontend and dashboard source is present; these figures are
-detected-file coverage, not proof of every possible security property.
-
-Dependency indexing initially returned empty counts, then populated all 20
-discovered manifests; SBOM export now succeeds. Fully paginate the actual graph
-and compare names/versions with native locks rather than treating a settings
-toggle or the first asynchronous response as coverage:
-
-| Project | Graph lock entries | Registry-backed versions matched | Direct dev dependencies present |
-| --- | --- | --- | --- |
-| Frontend | 359 | 359/359 | 18/18 |
-| Backend | 63, including the local project | 62/62 | 4/4 |
-| Factory | 44, including the local project | 43/43 | 2/2 |
-
-Both direct and transitive relationships are present. Inventory does not
-establish universal advisory or reachability coverage, SHA-pinned Actions
-alerts, or image/OS scanning.
-
-The initial dependency backlog has 8 frontend development-scope alerts:
-2 critical and 6 medium, all with fixed versions. The affected toolchain runs
-in development/CI but is not copied into the static frontend runtime image;
-development scope is not a reason to dismiss it. CodeQL has 4 open findings,
-3 high and 1 medium. Initial triage prioritizes the critical toolchain alerts
-and high CodeQL findings for dedicated maintainer review, without claiming
-exploitability or false positives. No findings were dismissed, agents assigned,
-dependencies upgraded or fixes applied; detailed findings stay in the security
-views rather than public rollout records.
-
-Automated security-update PRs remain disabled, verified before and after
-activation. Actions/Docker version maintenance, proxy feeds/lockfiles, required
-checks, manual merges, the ruleset and secret protections are unchanged.
-Post-enablement PR-trigger evidence will be recorded on the activation evidence
-comment after the ordinary documentation follow-up is opened. Weekly mode is
-configured, but the eventual scheduled execution remains unobserved; initial
-enablement alone does not start that schedule. Fork PRs remain excluded.
+This is a one-time rollout decision. Native security alerts and Actions run
+history are the ongoing records, not recurring evidence PRs or diary updates.
+Automatic issue creation for actionable CodeQL findings is a separate proposed
+follow-up. The first actual weekly scan remains unobserved.
 
 ## 2026-12-30: Prepare combined CodeQL and dependency visibility
 
