@@ -7,6 +7,38 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-31: Close the first verified security issues
+
+Both Stage 3A closure pilots passed. In a dry run with `FACTORY_SECURITY_CLOSE`
+unset, the closure preview listed both issues; after maintainer approval, the
+writer closed each one exactly once.
+
+- [#202](https://github.com/jplane/aw-test/issues/202), a CodeQL alert, was
+  fixed by maintainer PR [#203](https://github.com/jplane/aw-test/pull/203).
+  The evidence was the `main` CodeQL analysis of the #203 merge, which is
+  also the revision the dashboard serves.
+- [#201](https://github.com/jplane/aw-test/issues/201), two Dependabot alerts
+  for `ws`, was fixed by maintainer PR
+  [#205](https://github.com/jplane/aw-test/pull/205). The hosted worker could
+  not refresh the lockfile because the package proxy returned HTTP 403 in its
+  sandbox. The evidence was a private dependency receipt at the commit the
+  app serves, recorded after the lockfile and GitHub's dependency inventory
+  both showed the patched version.
+
+Both PRs were linked automatically from `Related to #N`
+([#204](https://github.com/jplane/aw-test/pull/204)). The CodeQL pilot first
+exposed a verifier defect, fixed in
+[#206](https://github.com/jplane/aw-test/pull/206) before closure was enabled.
+The writer then closed both issues as completed and recorded `close_attempt`
+and `closed_at`. Deployment claims were released, and a repeat run planned no
+further actions. Neither issue received a comment that exposed alert details.
+
+Recording Dependabot evidence still needs an operator, with a temporary
+data-write grant limited to the private table and removed afterwards. Hosted
+workers still cannot reach the npm and Python package proxy, so dependency
+fixes remain maintainer work. `FACTORY_SECURITY_CLOSE` stays enabled; unset it
+to pause closure.
+
 ## 2026-12-31: Accept the CodeQL analysis that actually observed a fix
 
 After [#204](https://github.com/jplane/aw-test/pull/204) merged, a live
