@@ -166,6 +166,50 @@ class RunHistoryTests(unittest.TestCase):
         self.assert_reconciled()
         self.assertTrue(read_lineage(self.table)["security"]["error"])
 
+    def test_preview_failure_and_rule_limit_preserve_loaded_count(self):
+        self.history_with_boundaries(6)
+        with (
+            patch.dict(
+                collect.os.environ,
+                {
+                    "FACTORY_SECURITY_COLLECT": "true",
+                    "FACTORY_SECURITY_REFRESH": "true",
+                },
+            ),
+            patch.object(
+                collect.Security,
+                "groups",
+                return_value=[
+                    (None, {"issue": 42, "alerts": {("codeql", 9)}}),
+                ],
+            ),
+            patch.object(
+                collect.Security,
+                "open_alerts",
+                return_value={
+                    ("codeql", 1): self.now - 2 * collect.DAY,
+                },
+            ),
+            patch.object(
+                collect.Security, "discover", side_effect=collect.SecurityLimit
+            ),
+            patch.object(collect.Security, "preview", side_effect=ValueError),
+            patch.object(
+                collect.Security,
+                "get",
+                return_value={
+                    "state": "open",
+                    "labels": [{"name": "security"}],
+                },
+            ),
+        ):
+            self.reconcile()
+        self.assert_reconciled()
+        summary = read_lineage(self.table)["security"]
+        self.assertEqual(summary["tracked"], [42])
+        self.assertEqual(summary["untracked"], 1)
+        self.assertTrue(summary["error"])
+
     def test_recursive_splits_preserve_both_sides_of_window_boundaries(self):
         self.history_with_boundaries(2001)
         usage = self.reconcile()
@@ -923,7 +967,7 @@ class CollectorTests(unittest.TestCase):
             }
         }
 
-        def issue(number):
+        def issue(number, **kwargs):
             if number == 80:
                 raise ValueError("Issue unavailable")
 

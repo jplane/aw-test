@@ -4,6 +4,8 @@ import json
 import re
 import subprocess
 import time
+import uuid
+from contextlib import ExitStack, contextmanager
 from urllib.parse import urlencode
 
 from azure.core import MatchConditions
@@ -18,6 +20,7 @@ SOURCES = {
 MAIN = "refs/heads/main"
 BOT_ID = 41898282
 LIMIT = 500
+ACTION_LIMIT = 5
 SECURITY_ERRORS = (
     AzureError,
     KeyError,
@@ -48,6 +51,14 @@ TEMPLATES = {
 
 class SecurityLimit(ValueError):
     pass
+
+
+class DeploymentBusy(ValueError):
+    pass
+
+
+def action_batch(decisions, action):
+    return [entry for entry in decisions if entry[0] == action][:ACTION_LIMIT]
 
 
 def sha(value):
@@ -183,10 +194,47 @@ class Security:
     def bindings(self, groups):
         result = {}
         for _, group in groups:
+            closed = group.get("closed_at")
+            if type(closed) is int and closed < self.c.now - 30 * DAY:
+                continue
             if issue := group.get("issue"):
                 for pr, head in group.get("pulls", {}).items():
                     result.setdefault(int(pr), []).append((issue, head))
         return result
+
+    @contextmanager
+    def deployment_claim(self, component, claim):
+        if component not in {"app", "dashboard"}:
+            raise ValueError("Unexpected deployment component")
+        table = self.c.service.get_table_client("deployments" + component)
+        row = table.get_entity(component, "current")
+        state = json.loads(row["payload"])
+        if state.get("operation"):
+            raise DeploymentBusy("Deployment already claimed")
+        state["operation"] = {
+            "claim": claim,
+            "started_at": time.time(),
+            "kind": "security-close",
+        }
+
+        def update(row):
+            table.update_entity(
+                {**row, "payload": json.dumps(state, separators=(",", ":"))},
+                mode="replace",
+                etag=row.metadata["etag"],
+                match_condition=MatchConditions.IfNotModified,
+            )
+
+        update(row)
+        try:
+            yield
+        finally:
+            row = table.get_entity(component, "current")
+            state = json.loads(row["payload"])
+            if (state.get("operation") or {}).get("claim") != claim:
+                raise ValueError("Security deployment claim is no longer owned")
+            state.pop("operation")
+            update(row)
 
     def open_alerts(self):
         alerts = {}
@@ -301,7 +349,7 @@ class Security:
             or self.get(f"/compare/{base}...{head}?per_page=1")["status"] == "ahead"
         )
 
-    def verified(self, group, merges):
+    def verified(self, group, merges, *, claim=None):
         if not merges:
             return False
         issue = group["issue"]
@@ -360,8 +408,10 @@ class Security:
                     ).get_entity(component, "current")["payload"]
                 )
                 serving = (current.get("verified") or {}).get("source_sha")
+                operation = current.get("operation")
                 if (
-                    current.get("operation")
+                    (bool(operation) != bool(claim))
+                    or (claim and operation.get("claim") != claim)
                     or current.get("rollback_hold")
                     or not sha(serving)
                     or revisions.setdefault(component, serving) != serving
@@ -519,7 +569,8 @@ class Security:
                                 else {"issue": group["issue"]}
                             ),
                         }
-                        for action, _, group in decisions[:20]
+                        for kind in ("recover", "create", "close")
+                        for action, _, group in action_batch(decisions, kind)
                     ]
                 ),
             },
@@ -597,10 +648,27 @@ class Security:
             return
         issue = group["issue"]
         merges = {item["pr"]: item for _, item in self.c.rows("merges")}
+        parts = {
+            component
+            for merge in merges.values()
+            if issue in merge["issues"]
+            for component in merge["parts"]
+        }
+        claim = str(uuid.uuid4()) if parts else None
+        try:
+            with ExitStack() as stack:
+                for component in sorted(parts):
+                    stack.enter_context(self.deployment_claim(component, claim))
+                self.close_under_claim(row, group, checkpoint, merges, claim)
+        except DeploymentBusy:
+            return
+
+    def close_under_claim(self, row, group, checkpoint, merges, claim):
+        issue = group["issue"]
         if (
             issue in self.open_links()
             or not is_security_issue(self.get(f"/issues/{issue}"))
-            or not self.verified(group, merges)
+            or not self.verified(group, merges, claim=claim)
             or self.checkpoint() != checkpoint
         ):
             return
@@ -638,19 +706,17 @@ class Security:
                 continue
             self.deadline = time.monotonic() + 90
             try:
-                _, decisions = self.decisions(
+                projection, decisions = self.decisions(
                     list(self.groups()), verify=actions == ("close",)
                 )
+                failed |= projection.get("error") is True
             except SecurityLimit:
                 continue
             except SECURITY_ERRORS:
                 failed = True
                 continue
             for action in actions:
-                batch = [
-                    (row, group) for kind, row, group in decisions if kind == action
-                ][:5]
-                for row, group in batch:
+                for _, row, group in action_batch(decisions, action):
                     try:
                         current = self.table.get_entity("groups", group["key"])
                         if row.metadata["etag"] != current.metadata["etag"]:

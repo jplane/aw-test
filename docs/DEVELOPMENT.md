@@ -77,7 +77,7 @@ Use `status:security` for the issue view. A linked issue remains in
 
 The feature is off by default. The trusted lineage identity has data access
 to `factorysecurity`; the dashboard identity must have none. In the approved
-lineage environment configure repository-scoped, expiring Dependabot-alert
+lineage and security-writer environments configure repository-scoped, expiring Dependabot-alert
 read access as `FACTORY_DEPENDABOT_READ_TOKEN` if the Actions token cannot
 read that endpoint. Use only that permission (no issue writes or other alert
 permissions). Verify CodeQL and Dependabot read access on `main` before
@@ -128,6 +128,14 @@ table updates for operator edits.
    `alerts` as `[source, number]` pairs. Ancestry alone is insufficient.
    Only after both pilots pass review, set `FACTORY_SECURITY_CLOSE=true`.
    The writer requires a stable, complete lineage checkpoint and records a
+   deployment claim for each affected component through the final check and
+   issue update. The separately federated `security-writer` identity has
+   table-scoped write access for the claims, not Azure deployment privileges;
+   the ordinary collector remains read-only on deployment tables.
+   If interrupted, wait for the writer to stop before using the deployment
+   claim recovery runbook. Settled bindings stop replaying after 30 days;
+   a reopened issue needs reviewed current bindings before rearming.
+   The writer records a
    `close_attempt` before sending the write and `closed_at` after confirmation.
    Reopening does not rearm it. To rearm, review current evidence and clear
    both fields in a conditional private-table update. An unconfirmed attempt

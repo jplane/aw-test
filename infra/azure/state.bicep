@@ -2,6 +2,7 @@ param location string
 param prefix string
 param dashboardPrincipalId string
 param lineagePrincipalId string
+param securityWriterPrincipalId string
 
 resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: 'awtest${take(uniqueString(subscription().id, resourceGroup().id, prefix), 16)}'
@@ -43,6 +44,16 @@ resource lineageRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [fo
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', index >= 2 ? '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3' : '76199698-9eea-4c19-bc75-cec21354c6b6')
     principalId: lineagePrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}]
+
+resource securityWriterRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [0, 1, 2, 3]: {
+  scope: tables[index]
+  name: guid(tables[index].id, securityWriterPrincipalId, 'security-writer')
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', index == 2 ? '76199698-9eea-4c19-bc75-cec21354c6b6' : '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3')
+    principalId: securityWriterPrincipalId
     principalType: 'ServicePrincipal'
   }
 }]

@@ -29,6 +29,12 @@ references; closure requires evidence at the exact serving revision, remains
 one-shot even after a reopen, and is isolated from intake and HUD refresh
 failures. The live proof and verification pilots remain pending.
 
+The follow-up review found that deployments could still race closure and
+that optional private lookups competed with the ordinary checkpoint budget.
+Closure now shares the deployment claim through the issue write using a
+separate table-scoped Azure identity. Private lookup and preview work is
+bounded independently, preserving the HUD count and tracked issues.
+
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
 requires private preview, live permission and table-isolation checks, and

@@ -22,6 +22,7 @@ jobs:
     concurrency:
       group: factory-lineage
       cancel-in-progress: false
+      queue: max
     environment: aw-test-dev-lineage
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -67,7 +68,8 @@ jobs:
     concurrency:
       group: factory-lineage
       cancel-in-progress: false
-    environment: aw-test-dev-lineage
+      queue: max
+    environment: aw-test-dev-security-writer
     runs-on: ubuntu-latest
     timeout-minutes: 6
     permissions:

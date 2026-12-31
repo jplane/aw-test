@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -122,14 +123,14 @@ def issue_times(events, created, cutover):
     return fields
 
 
-def closing_issues(number):
+def closing_issues(number, *, timeout=20):
     # Only GitHub's explicit links, not arbitrary references in titles or bodies.
     query = """query($n:Int!){repository(owner:"jplane",name:"aw-test"){
       pullRequest(number:$n){closingIssuesReferences(first:100){
       pageInfo{hasNextPage} nodes{number repository{nameWithOwner}}}}}}"""
     raw = subprocess.check_output(
         ["gh", "api", "graphql", "-f", "query=" + query, "-F", f"n={number}"],
-        timeout=20,
+        timeout=timeout,
     )
     links = json.loads(raw)["data"]["repository"]["pullRequest"][
         "closingIssuesReferences"
@@ -146,19 +147,25 @@ class RunHistoryLimitError(ValueError):
 
 
 class Collector:
-    def __init__(self, service, github):
+    def __init__(self, service, github, *, read_only=False):
         self.service = service
         self.table = service.get_table_client("factorylineage")
         self.github = github
         self.workflow_sha = os.getenv("GITHUB_WORKFLOW_SHA")
         self.security_bindings = {}
         self.security_binding_failed = False
+        self.security_binding_deadline = None
+        self.security_binding_reads = 0
+        self.security_private_read = False
+        self.security_checked_issues = {}
         self.now = int(time.time())
         self.deadline = time.monotonic() + 480
         self.run_pages_left = 100
         try:
             state = self.table.get_entity("control", "current")
         except ResourceNotFoundError:
+            if read_only:
+                raise
             self.table.create_entity(
                 {
                     "PartitionKey": "control",
@@ -206,6 +213,8 @@ class Collector:
     def pages(self, path, key=None):
         sep = "&" if "?" in path else "?"
         for page in range(1, 51):
+            if self.security_private_read and page > 3:
+                raise SecurityLimit("Private lineage page limit")
             if time.monotonic() >= self.deadline:
                 raise TimeoutError("Lineage read budget exhausted; retain checkpoint")
             if key == "workflow_runs":
@@ -454,6 +463,48 @@ class Collector:
             observe(self.attempt(number, attempt), latest=False)
         return records.values()
 
+    @contextmanager
+    def private_binding_budget(self):
+        if self.security_private_read:
+            yield
+            return
+        if self.security_binding_deadline is None:
+            self.security_binding_deadline = min(
+                self.deadline - 60, time.monotonic() + 30
+            )
+        if time.monotonic() + 3 >= self.security_binding_deadline:
+            raise TimeoutError("Private lineage deadline")
+        if self.security_binding_reads >= 30:
+            raise SecurityLimit("Private lineage request limit")
+        self.security_binding_reads += 1
+        deadline = self.deadline
+        self.deadline = self.security_binding_deadline
+        self.security_private_read = True
+        try:
+            yield
+        finally:
+            self.deadline = deadline
+            self.security_private_read = False
+
+    def bound_issue(self, number):
+        if number in self.security_checked_issues:
+            return self.security_checked_issues[number]
+        with self.private_binding_budget():
+            item = self.github.get(f"/issues/{number}", deadline=self.deadline)["data"]
+            if not item or item.get("pull_request"):
+                raise ValueError("Invalid private issue binding")
+            closed = timestamp(item.get("closed_at"))
+            if (
+                item.get("state") == "closed"
+                and closed
+                and closed < self.now - 30 * DAY
+            ):
+                self.security_checked_issues[number] = False
+                return False
+            self.issue(number, item=item)
+            self.security_checked_issues[number] = True
+            return True
+
     def pull(self, number, worker_links):
         pr = self.github.get(f"/pulls/{number}", deadline=self.deadline)["data"]
         if not pr:
@@ -485,7 +536,13 @@ class Collector:
                     },
                 )
             return
-        ids = closing_issues(number)
+        ids = (
+            closing_issues(
+                number, timeout=min(20, max(1, self.deadline - time.monotonic()))
+            )
+            if self.security_private_read
+            else closing_issues(number)
+        )
         worker = worker_links.get(number)
         if (
             worker
@@ -498,11 +555,12 @@ class Collector:
             if head != expected or issue in ids:
                 continue
             try:
-                self.issue(issue)
+                if self.bound_issue(issue):
+                    ids.add(issue)
+            except SecurityLimit:
+                continue
             except SECURITY_ERRORS:
                 self.security_binding_failed = True
-            else:
-                ids.add(issue)
         item = {
             "pr": number,
             "issues": sorted(ids),
@@ -608,10 +666,11 @@ class Collector:
         for issue in ids:
             self.issue(issue)
 
-    def issue(self, number):
+    def issue(self, number, *, item=None):
         if number in self.seen:
             return
-        item = self.github.get(f"/issues/{number}", deadline=self.deadline)["data"]
+        if item is None:
+            item = self.github.get(f"/issues/{number}", deadline=self.deadline)["data"]
         if not item or item.get("pull_request"):
             raise ValueError("Invalid issue evidence")
         events = list(self.pages(f"/issues/{number}/events"))
@@ -655,6 +714,7 @@ class Collector:
         groups = []
         if os.getenv("FACTORY_SECURITY_COLLECT") == "true":
             security = Security(self, security_dependency_reader(self.github))
+            security.deadline = time.monotonic() + 10
             try:
                 groups = list(security.groups())
                 self.security_bindings = security.bindings(groups)
@@ -664,7 +724,6 @@ class Collector:
                 )
                 self.state["security"] = json.dumps(previous)
             except SecurityLimit:
-                self.state["security"] = "{}"
                 security = None
             except SECURITY_ERRORS:
                 self.security_failed()
@@ -688,11 +747,27 @@ class Collector:
         pulls.update(p["number"] for p in self.pages("/pulls?state=open&base=main"))
         for number in sorted(pulls):
             self.pull(number, worker_links)
-        for number in sorted(self.security_bindings.keys() - pulls):
+        pending = sorted(self.security_bindings.keys() - pulls)
+        cursor = self.state.get("private_pull_cursor", 0)
+        for number in sorted(pending, key=lambda number: (number <= cursor, number))[
+            :10
+        ]:
             try:
-                self.pull(number, worker_links)
+                with self.private_binding_budget():
+                    # Do not resurrect lineage for an old, resolved private binding.
+                    if any(
+                        self.bound_issue(issue)
+                        for issue, _ in self.security_bindings[number]
+                    ):
+                        self.pull(number, worker_links)
+            except SecurityLimit:
+                if self.security_binding_reads >= 30:
+                    break
             except SECURITY_ERRORS:
                 self.security_binding_failed = True
+                if time.monotonic() + 3 >= (self.security_binding_deadline or 0):
+                    break
+            self.state["private_pull_cursor"] = number
         releases = []
         start_ms = max(self.start, self.now - 7 * DAY) * 1000
         for component in COMPONENTS:
@@ -735,16 +810,24 @@ class Collector:
             security.deadline = time.monotonic() + 90
             try:
                 alerts = security.open_alerts()
-                security.discover(groups, alerts)
-                groups = list(security.groups())
-                projection, decisions = security.decisions(groups, alerts=alerts)
+                projection, _ = security.decisions(groups, alerts=alerts, verify=False)
                 projection["tracked"] = sorted(
                     g["issue"] for _, g in groups if "issue" in g
                 )
-                security.preview(decisions)
                 self.state["security"] = json.dumps(projection)
+                try:
+                    security.discover(groups, alerts)
+                    groups = list(security.groups())
+                except SecurityLimit:
+                    pass
+                except SECURITY_ERRORS:
+                    self.security_binding_failed = True
+                verification, decisions = security.decisions(groups, alerts=alerts)
+                if verification.get("error"):
+                    self.security_failed()
+                security.preview(decisions)
             except SecurityLimit:
-                self.state["security"] = "{}"
+                pass
             except SECURITY_ERRORS:
                 self.security_failed()
         if self.security_binding_failed:
@@ -843,9 +926,10 @@ if __name__ == "__main__":
         read_timeout=10,
     ) as service:
         github = server.GitHub(os.environ["GH_TOKEN"])
-        collector = Collector(service, github)
-        if sys.argv[1:] == ["--security-write"]:
+        writer = sys.argv[1:] == ["--security-write"]
+        if writer:
             try:
+                collector = Collector(service, github, read_only=True)
                 Security(collector, security_dependency_reader(github)).write(
                     publish=os.getenv("FACTORY_SECURITY_PUBLISH") == "true",
                     close=os.getenv("FACTORY_SECURITY_CLOSE") == "true",
@@ -853,4 +937,4 @@ if __name__ == "__main__":
             except SECURITY_ERRORS:
                 sys.exit("Security issue reconciliation failed; inspect private state.")
         else:
-            collector.reconcile()
+            Collector(service, github).reconcile()

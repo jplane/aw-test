@@ -4,7 +4,15 @@ from unittest.mock import Mock
 
 from collect_lineage import iso
 from lineage import DAY, REPO
-from security_lineage import BOT_ID, MAIN, Security, decode_group, public_issue
+from security_lineage import (
+    BOT_ID,
+    MAIN,
+    DeploymentBusy,
+    Security,
+    decode_group,
+    public_issue,
+)
+from test_collect_lineage import Table
 
 NOW = 1_735_689_600
 HEAD = "a" * 40
@@ -101,6 +109,84 @@ class SecurityTests(unittest.TestCase):
         self.security.write(True, True)
         self.assertEqual(self.security.publish.call_count, 6)
         self.security.close_issue.assert_called_once()
+
+    def test_preview_uses_the_same_caps_and_order_as_writer(self):
+        decisions = [
+            *(("create", None, group()) for _ in range(21)),
+            ("close", None, group(issue=8)),
+            ("recover", None, group(reserved=True)),
+        ]
+        self.security.preview(decisions)
+        payload = self.security.table.upsert_entity.call_args.args[0]["payload"]
+        self.assertEqual(
+            [entry["action"] for entry in json.loads(payload)],
+            ["recover", *(["create"] * 5), "close"],
+        )
+
+    def test_writer_reports_verification_failures_after_processing_other_actions(self):
+        row = Mock(metadata={"etag": "matched"})
+        self.security.table.get_entity.return_value = row
+        self.security.get = Mock(return_value={"commit": {"sha": MERGE}})
+        self.security.groups = Mock(return_value=[])
+        self.security.decisions = Mock(
+            side_effect=[
+                ({}, [("create", row, group())]),
+                ({"error": True}, [("close", row, group(issue=8))]),
+            ]
+        )
+        self.security.publish = Mock()
+        self.security.close_issue = Mock()
+        with self.assertRaisesRegex(ValueError, "Some security issue decisions"):
+            self.security.write(True, True)
+        self.security.publish.assert_called_once()
+        self.security.close_issue.assert_called_once()
+
+    def test_final_verification_and_issue_update_hold_the_deployment_claim(self):
+        table = Table()
+        original = {"verified": {"source_sha": MERGE}}
+        table.create_entity(
+            {
+                "PartitionKey": "app",
+                "RowKey": "current",
+                "payload": json.dumps(original),
+            }
+        )
+        self.collector.service.get_table_client.return_value = table
+        self.collector.rows.side_effect = lambda part: (
+            [
+                (None, {"pr": 9, "issues": [8], "parts": {"app": {"at": NOW - 1}}}),
+            ]
+            if part == "merges"
+            else []
+        )
+        self.security.checkpoint = Mock(return_value="current")
+
+        def final_check(row, entry, checkpoint, merges, claim):
+            operation = json.loads(table.get_entity("app", "current")["payload"])[
+                "operation"
+            ]
+            self.assertEqual(operation["claim"], claim)
+            with (
+                self.assertRaises(DeploymentBusy),
+                self.security.deployment_claim("app", "another"),
+            ):
+                self.fail("competing claim was allowed")
+            raise ValueError("simulated issue write failure")
+
+        self.security.close_under_claim = Mock(side_effect=final_check)
+        with self.assertRaisesRegex(ValueError, "simulated issue write failure"):
+            self.security.close_issue(None, group(issue=8))
+        self.security.close_under_claim.assert_called_once()
+        self.assertEqual(
+            json.loads(table.get_entity("app", "current")["payload"]), original
+        )
+
+    def test_old_closed_receipt_no_longer_replays_pr_bindings(self):
+        closed = group(issue=8, pulls={"9": HEAD}, closed_at=NOW - 31 * DAY)
+        other = group(issue=10, pulls={"11": HEAD})
+        self.assertEqual(
+            self.security.bindings([(None, closed), (None, other)]), {11: [(10, HEAD)]}
+        )
 
     def test_recent_open_link_or_incomplete_checkpoint_blocks_closure(self):
         entry = group(issue=8)
