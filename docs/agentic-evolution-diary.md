@@ -51,6 +51,9 @@ The next review found that pre-write checks could strand a closure reservation
 and that alert state could change without a new `main` revision. Closure now
 releases owned reservations on pre-write failure and rereads the issue and
 mapped alert evidence before sending the close request.
+A follow-up keeps previously verified private links on the same PR head
+when a read fails, and completes all closure checks before conditionally
+reserving the write so a failed read cannot strand the reservation.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)

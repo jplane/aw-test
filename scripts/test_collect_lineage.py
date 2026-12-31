@@ -957,7 +957,8 @@ class CollectorTests(unittest.TestCase):
         github = Mock()
         collector = collect.Collector(service, github)
         head = "b" * 40
-        collector.security_bindings = {72: [(80, head), (81, head)]}
+        collector.security_bindings = {72: [(80, head), (81, head), (82, head)]}
+        collector.save("pulls", 72, {"head": head, "security_issues": [80, 82]})
         github.get.return_value = {
             "data": {
                 "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
@@ -977,11 +978,43 @@ class CollectorTests(unittest.TestCase):
             patch.object(collector, "pages", return_value=[]),
             collector.private_binding_budget(),
         ):
+            collector.security_checked_issues[82] = False
             collector.pull(72, {})
         saved = json.loads(table.get_entity("pulls", "72")["payload"])
         self.assertEqual(saved["issues"], [71])
-        self.assertEqual(saved["security_issues"], [81])
+        self.assertEqual(saved["security_issues"], [80, 81])
         self.assertTrue(collector.security_binding_failed)
+
+    def test_unavailable_private_mapping_preserves_links_only_on_the_same_head(self):
+        service = Mock()
+        table = service.get_table_client.return_value = Table()
+        collector = collect.Collector(service, Mock())
+        head = "b" * 40
+        pr = {
+            "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+            "head": {"ref": "maintainer/fix", "sha": head},
+            "state": "open",
+            "created_at": collect.iso(collector.now - 300),
+        }
+        collector.github.get.return_value = {"data": pr}
+        for bindings, current_head, expected in (
+            (None, head, [80]),
+            (None, "c" * 40, None),
+            ({}, head, None),
+        ):
+            with self.subTest(bindings=bindings, current_head=current_head):
+                collector.save("pulls", 72, {"head": head, "security_issues": [71, 80]})
+                collector.security_bindings = bindings
+                pr["head"]["sha"] = current_head
+                with (
+                    patch.object(collect, "closing_issues", return_value={71}),
+                    patch.object(collector, "issue"),
+                    patch.object(collector, "pages", return_value=[]),
+                ):
+                    collector.pull(72, {})
+                saved = json.loads(table.get_entity("pulls", "72")["payload"])
+                self.assertEqual(saved["issues"], [71])
+                self.assertEqual(saved.get("security_issues"), expected)
 
     def test_private_queue_rotates_ordinary_and_private_only_pulls_together(self):
         service = Mock()

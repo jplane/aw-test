@@ -552,15 +552,18 @@ class Collector:
         ):
             ids.add(worker)
         head = pr["head"]["sha"]
+        previous_ids = (
+            set(previous.get("security_issues", [])) - ids
+            if previous.get("head") == head
+            else set()
+        )
         bindings = {
             issue
-            for issue, expected in self.security_bindings.get(number, [])
+            for issue, expected in (self.security_bindings or {}).get(number, [])
             if head == expected and issue not in ids
         }
         private_ids = (
-            bindings.intersection(previous.get("security_issues", []))
-            if previous.get("head") == head
-            else set()
+            previous_ids if self.security_bindings is None else bindings & previous_ids
         )
         if self.security_private_read:
             for issue in sorted(bindings):
@@ -573,7 +576,6 @@ class Collector:
                     continue
                 except SECURITY_ERRORS:
                     self.security_binding_failed = True
-                    private_ids.discard(issue)
         linked = ids | private_ids
         item = {
             "pr": number,
@@ -731,6 +733,7 @@ class Collector:
         security = None
         groups = []
         if os.getenv("FACTORY_SECURITY_COLLECT") == "true":
+            self.security_bindings = None
             security = Security(self, security_dependency_reader(self.github))
             security.deadline = time.monotonic() + 10
             try:
@@ -747,6 +750,7 @@ class Collector:
                 self.security_failed()
                 security = None
         else:
+            self.security_bindings = {}
             self.state["security"] = "{}"
         runs = self.runs(run for _, run in self.rows("runs"))
         worker_links = {r["pr"]: r["issue"] for r in runs if r.get("pr")}
@@ -843,6 +847,8 @@ class Collector:
         )
 
     def reconcile_bindings(self, ordinary_pulls, worker_links):
+        if not self.security_bindings:
+            return
         self.security_binding_deadline = None
         self.security_binding_reads = 0
         cursor = self.state.get("private_pull_cursor", 0)

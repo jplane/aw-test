@@ -318,9 +318,7 @@ class SecurityTests(unittest.TestCase):
         self.security.close_issue(row, reserved)
         self.security.mutate.assert_called_once()
 
-    def test_main_advancing_after_reservation_skips_patch_and_releases_reservation(
-        self,
-    ):
+    def test_main_advancing_during_final_checks_skips_reservation_and_patch(self):
         entry = group(issue=8)
         row = Mock()
         self.security.open_links = Mock(return_value=set())
@@ -335,21 +333,10 @@ class SecurityTests(unittest.TestCase):
         self.security.checkpoint = Mock(return_value="current")
         self.security.verified = Mock(return_value=True)
         self.security.live_open_link = Mock(return_value=False)
-        reserved = {**entry, "close_attempt": NOW}
-        current = {
-            "RowKey": KEY,
-            "payload": json.dumps(
-                {
-                    **reserved,
-                    "alerts": sorted(reserved["alerts"]),
-                }
-            ),
-        }
-        self.security.table.get_entity.return_value = current
         self.security.save_group = Mock()
         self.security.mutate = Mock()
         self.security.close_issue(row, entry)
-        self.security.save_group.assert_called_with(current, entry)
+        self.security.save_group.assert_not_called()
         self.security.mutate.assert_not_called()
 
     def test_final_live_read_blocks_new_worker_pr_or_incomplete_listing(self):
@@ -365,17 +352,6 @@ class SecurityTests(unittest.TestCase):
         )
         self.security.checkpoint = Mock(return_value="current")
         self.security.verified = Mock(return_value=True)
-        reserved = {**entry, "close_attempt": NOW}
-        current = {
-            "RowKey": KEY,
-            "payload": json.dumps(
-                {
-                    **reserved,
-                    "alerts": sorted(reserved["alerts"]),
-                }
-            ),
-        }
-        self.security.table.get_entity.return_value = current
         self.security.save_group = Mock()
         self.security.mutate = Mock()
         self.security.pages = Mock(
@@ -394,14 +370,14 @@ class SecurityTests(unittest.TestCase):
             ]
         )
         self.security.close_issue(row, entry)
-        self.security.save_group.assert_called_with(current, entry)
+        self.security.save_group.assert_not_called()
         self.security.pages.side_effect = ValueError("PR list incomplete")
         with self.assertRaisesRegex(ValueError, "PR list incomplete"):
             self.security.close_issue(row, entry)
-        self.security.save_group.assert_called_with(current, entry)
+        self.security.save_group.assert_not_called()
         self.security.mutate.assert_not_called()
 
-    def test_final_guards_release_only_owned_reservations_before_patch(self):
+    def test_closure_reserves_only_after_final_reads_succeed(self):
         fixed = iso(NOW - 30)
         entry = group(
             issue=8,
@@ -484,31 +460,26 @@ class SecurityTests(unittest.TestCase):
                     return value
 
                 self.security.get = Mock(side_effect=get)
-                stored = entry if case == "ownership changed" else attempted
-                current = {
-                    "RowKey": KEY,
-                    "payload": json.dumps(
-                        {**stored, "alerts": sorted(stored["alerts"])}
-                    ),
-                }
-                self.security.table.get_entity.return_value = current
-                self.security.save_group = Mock()
+                self.security.table.get_entity.reset_mock()
+                self.security.save_group = Mock(
+                    side_effect=error if case == "ownership changed" else None
+                )
                 self.security.mutate = Mock(side_effect=error)
-                if case.endswith("unreadable") or case == "ambiguous patch":
+                if case.endswith("unreadable") or case in {
+                    "ownership changed",
+                    "ambiguous patch",
+                }:
                     with self.assertRaisesRegex(ValueError, "unavailable"):
                         self.security.close_under_claim(
                             row, entry, "current", merges, None
                         )
                 else:
                     self.security.close_under_claim(row, entry, "current", merges, None)
-                self.assertEqual(
-                    self.security.save_group.call_args_list[0].args, (row, attempted)
-                )
+                self.security.table.get_entity.assert_not_called()
                 if case in {"ownership changed", "ambiguous patch"}:
-                    self.security.save_group.assert_called_once()
+                    self.security.save_group.assert_called_once_with(row, attempted)
                 else:
-                    self.assertEqual(self.security.save_group.call_count, 2)
-                    self.security.save_group.assert_called_with(current, entry)
+                    self.security.save_group.assert_not_called()
                 if case == "ambiguous patch":
                     self.security.mutate.assert_called_once()
                 else:

@@ -138,8 +138,9 @@ table updates for operator edits.
    If interrupted, wait for the writer to stop before using the deployment
    claim recovery runbook. Settled bindings stop replaying after 30 days;
    a reopened issue needs reviewed current bindings before rearming.
-   The writer records a
-   `close_attempt` before sending the write and `closed_at` after confirmation.
+   After the final reads pass, the writer conditionally records `close_attempt`
+   and sends the write without another read between them. It records `closed_at`
+   after confirmation.
    Reopening does not rearm it. To rearm, review current evidence and clear
    both fields in a conditional private-table update. An unconfirmed attempt
    requires operator reconciliation before rearming. Dismissals, missing

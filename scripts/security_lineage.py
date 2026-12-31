@@ -779,31 +779,22 @@ class Security:
             or self.get("/branches/main")["commit"]["sha"] != main
         ):
             return
-        # Reserve before the write. A lost response or later reopen must not replay it.
+        if (
+            issue in self.open_links()
+            or self.live_open_link(group)
+            or any(
+                self.fixed_alert(source, number) != evidence
+                for (source, number), evidence in alert_evidence.items()
+            )
+            or self.get("/branches/main")["commit"]["sha"] != main
+            or not is_security_issue(self.get(f"/issues/{issue}"))
+            or self.checkpoint() != checkpoint
+        ):
+            return
+        # The ETag rejects a changed mapping. Don't read between reserving and
+        # writing: a lost response or later reopen must not replay the attempt.
         attempted = {**group, "close_attempt": self.c.now}
         self.save_group(row, attempted)
-        current = self.table.get_entity("groups", group["key"])
-        if decode_group(current) != attempted:
-            return
-        try:
-            changed = (
-                issue in self.open_links()
-                or self.checkpoint() != checkpoint
-                or self.live_open_link(group)
-                or any(
-                    self.fixed_alert(source, number) != evidence
-                    for (source, number), evidence in alert_evidence.items()
-                )
-                or self.get("/branches/main")["commit"]["sha"] != main
-                or not is_security_issue(self.get(f"/issues/{issue}"))
-            )
-        except SECURITY_ERRORS:
-            self.save_group(current, group)
-            raise
-        if changed:
-            # No issue write was attempted; this owned reservation can be retried.
-            self.save_group(current, group)
-            return
         closed = self.mutate(
             "PATCH",
             f"/issues/{issue}",
