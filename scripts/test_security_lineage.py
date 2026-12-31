@@ -888,6 +888,19 @@ class SecurityTests(unittest.TestCase):
             "payload": json.dumps({"verified": {"source_sha": MERGE}})
         }
         self.assertTrue(self.security.verified(entry, merges))
+        for claim in (None, "security-close-claim"):
+            with self.subTest(claim=claim):
+                recovered = {
+                    "verified": {"source_sha": MERGE},
+                    "last_error": "deployment_failed",
+                }
+                if claim:
+                    recovered["operation"] = {"claim": claim, "kind": "security-close"}
+                current.return_value = {"payload": json.dumps(recovered)}
+                self.assertFalse(self.security.verified(entry, merges, claim=claim))
+                del recovered["last_error"]
+                current.return_value = {"payload": json.dumps(recovered)}
+                self.assertTrue(self.security.verified(entry, merges, claim=claim))
         different = "c" * 40
         values[f"/compare/{MERGE}...{different}?per_page=1"] = {"status": "ahead"}
         current.return_value = {

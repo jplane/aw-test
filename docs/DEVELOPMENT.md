@@ -139,7 +139,9 @@ table updates for operator edits.
    the ordinary collector remains read-only on deployment tables.
    A deployment waits up to two minutes for a security closure claim.
    If interrupted, wait for the writer to stop before using the deployment
-   claim recovery runbook. Settled bindings stop replaying after 30 days;
+   claim recovery runbook. A recovered claim is not proof of serving state:
+   closure waits for a successful rollout or verified no-op to clear
+   `last_error`. Settled bindings stop replaying after 30 days;
    a reopened issue needs reviewed current bindings before rearming.
    After the final reads pass, the writer conditionally records `close_attempt`
    and sends the write without another read between them. It records `closed_at`

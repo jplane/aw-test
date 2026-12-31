@@ -78,6 +78,9 @@ The [writer review](https://github.com/jplane/aw-test/pull/199#discussion_r51120
 found that `main` could advance after planning. The writer now aborts if its
 workflow revision is no longer current immediately before either issue write
 reservation.
+The [rollout review](https://github.com/jplane/aw-test/pull/199#discussion_r5112143176)
+found that recovery could leave a stale verified revision after traffic moved.
+Closure now rejects deployment state with `last_error` until verification clears it.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)

@@ -490,6 +490,7 @@ class Security:
                     (bool(operation) != bool(claim))
                     or (claim and operation.get("claim") != claim)
                     or current.get("rollback_hold")
+                    or "last_error" in current
                     or not sha(serving)
                     or revisions.setdefault(component, serving) != serving
                     or not self.covers(merge["sha"], serving)
