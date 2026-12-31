@@ -10,7 +10,8 @@ from urllib.parse import urlencode
 
 from azure.core import MatchConditions
 from azure.core.exceptions import AzureError, ResourceExistsError
-from lineage import DAY, REPO, positive, timestamp
+from lineage import DAY, REPO, linked_issues, positive, timestamp
+from server import factory_issue, targets_main
 
 TABLE = "factorysecurity"
 SOURCES = {
@@ -364,7 +365,7 @@ class Security:
             pr = lineage["pr"]
             if (
                 pr not in worker_numbers
-                or issue not in lineage["issues"]
+                or issue not in linked_issues(lineage)
                 or pr in explicit
                 or lineage.get("off_main")
             ):
@@ -385,7 +386,7 @@ class Security:
             merge = merges[pr]
             pull = self.get(f"/pulls/{pr}")
             if (
-                issue not in merge["issues"]
+                issue not in linked_issues(merge)
                 or not merge["complete"]
                 or pull["base"]["repo"]["full_name"] != REPO
                 or pull["base"]["ref"] != "main"
@@ -501,8 +502,64 @@ class Security:
             issue
             for _, pull in self.c.rows("pulls")
             if pull["open"]
-            for issue in pull["issues"]
+            for issue in linked_issues(pull)
         }
+
+    def live_open_link(self, group):
+        issue = group["issue"]
+        bound = group.get("pulls", {})
+        workers = {
+            run["pr"]
+            for _, run in self.c.rows("runs")
+            if run.get("issue") == issue and run.get("pr")
+        }
+        for pull in self.pages("/pulls?state=open&base=main"):
+            if pull["state"] != "open" or not targets_main(pull):
+                raise ValueError("Unexpected open PR evidence")
+            number = pull["number"]
+            head = pull["head"]
+            if not positive(number) or not sha(head["sha"]):
+                raise ValueError("Invalid open PR identity")
+            if (
+                bound.get(str(number)) == head["sha"]
+                or factory_issue(pull) == issue
+                or (
+                    number in workers
+                    and head["ref"] == f"factory/issue-{issue}"
+                    and (head.get("repo") or {}).get("full_name") == REPO
+                )
+            ):
+                return True
+
+        # Native Development links can also associate an otherwise unrelated PR.
+        query = """query($n:Int!){repository(owner:"jplane",name:"aw-test"){
+          issue(number:$n){closedByPullRequestsReferences(first:100,includeClosedPrs:false){
+          pageInfo{hasNextPage} nodes{state baseRefName repository{nameWithOwner}}}}}}"""
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Open PR verification timed out")
+        result = subprocess.run(
+            ["gh", "api", "graphql", "-f", "query=" + query, "-F", f"n={issue}"],
+            capture_output=True,
+            timeout=min(20, remaining),
+            check=False,
+        )
+        if result.returncode:
+            raise ValueError("Native PR links unavailable")
+        response = json.loads(result.stdout)
+        if response.get("errors"):
+            raise ValueError("Native PR links incomplete")
+        links = response["data"]["repository"]["issue"][
+            "closedByPullRequestsReferences"
+        ]
+        if links["pageInfo"]["hasNextPage"]:
+            raise SecurityLimit("Native PR links exceeded read limit")
+        return any(
+            node["state"] == "OPEN"
+            and node["baseRefName"] == "main"
+            and node["repository"]["nameWithOwner"] == REPO
+            for node in links["nodes"]
+        )
 
     def decisions(self, groups, *, alerts=None, verify=True):
         alerts = self.open_alerts() if alerts is None else alerts
@@ -656,7 +713,7 @@ class Security:
         parts = {
             component
             for merge in merges.values()
-            if issue in merge["issues"]
+            if issue in linked_issues(merge)
             for component in merge["parts"]
         }
         claim = str(uuid.uuid4()) if parts else None
@@ -689,7 +746,15 @@ class Security:
             or self.checkpoint() != checkpoint
         ):
             return
-        if self.get("/branches/main")["commit"]["sha"] != main:
+        try:
+            changed = (
+                self.live_open_link(group)
+                or self.get("/branches/main")["commit"]["sha"] != main
+            )
+        except SECURITY_ERRORS:
+            self.save_group(current, group)
+            raise
+        if changed:
             # No issue write was attempted; this owned reservation can be retried.
             self.save_group(current, group)
             return

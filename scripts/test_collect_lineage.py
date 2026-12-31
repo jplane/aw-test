@@ -979,7 +979,8 @@ class CollectorTests(unittest.TestCase):
         ):
             collector.pull(72, {})
         saved = json.loads(table.get_entity("pulls", "72")["payload"])
-        self.assertEqual(saved["issues"], [71, 81])
+        self.assertEqual(saved["issues"], [71])
+        self.assertEqual(saved["security_issues"], [81])
         self.assertTrue(collector.security_binding_failed)
 
     def test_private_queue_rotates_ordinary_and_private_only_pulls_together(self):

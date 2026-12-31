@@ -39,6 +39,11 @@ Subsequent review of PR #199 tightened non-deployment verification to the
 current `main` revision, rotated all private PR reads separately from the
 ordinary pass, and added a bounded deployment wait for closure claims.
 
+Another review of PR #199 found that a new linked PR could arrive after
+collection and that private links could affect delivery metrics. The writer
+now rechecks open links on GitHub before closure. Private bindings remain
+visible in Flow without changing Ready-to-deployed or Waiting to ship.
+
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
 requires private preview, live permission and table-isolation checks, and

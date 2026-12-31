@@ -55,7 +55,8 @@ class FlowTests(unittest.TestCase):
             "merges": [
                 {
                     "pr": 9,
-                    "issues": [7],
+                    "issues": [],
+                    "security_issues": [7],
                     "merged": NOW - 60,
                     "complete": True,
                     "parts": {},
@@ -76,6 +77,44 @@ class FlowTests(unittest.TestCase):
         flow = project(snapshot, history)
         self.assertTrue(flow["load_error"])
         self.assertFalse(flow["attention"])
+
+    def test_private_security_links_do_not_add_or_hide_delivery_cycles(self):
+        snap = fixture()
+        snap["issues"]["data"][0]["labels"].append({"name": "security"})
+        merge = {
+            "pr": 9,
+            "issues": [],
+            "security_issues": [7],
+            "merged": NOW - 120,
+            "complete": True,
+            "parts": {"app": {"at": NOW - 60}},
+        }
+        history = {
+            "cutover": NOW - 10 * DAY,
+            "checked": NOW,
+            "issues": {"7": {"first": NOW - 180, "ready": NOW - 180}},
+            "security": {"checked": NOW, "tracked": [7]},
+            "merges": [merge],
+        }
+        flow = project(snap, history)
+        self.assertEqual(flow["cycles"], [])
+        self.assertEqual(flow["items"][0]["status"], "Awaiting security verification")
+
+        merge.update(issues=[7], security_issues=[])
+        baseline = project(snap, history)
+        self.assertEqual([cycle["issue"] for cycle in baseline["cycles"]], [7])
+        snap["pulls"]["data"] = [
+            {
+                "number": 10,
+                "issue_numbers": [],
+                "security_issue_numbers": [7],
+                "draft": True,
+            },
+        ]
+        flow = project(snap, history)
+        self.assertEqual(flow["items"][0]["prs"], [10])
+        self.assertEqual(flow["cycles"], baseline["cycles"])
+        self.assertEqual(flow["pending"], baseline["pending"])
 
     def test_human_approval_is_optional_and_change_requests_remain_visible(self):
         github = Mock()

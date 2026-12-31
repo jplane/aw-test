@@ -224,6 +224,7 @@ class SecurityTests(unittest.TestCase):
         )
         self.security.checkpoint = Mock(return_value="current")
         self.security.verified = Mock(return_value=True)
+        self.security.live_open_link = Mock(return_value=False)
         reserved = {**entry, "close_attempt": NOW}
         self.security.table.get_entity.return_value = {
             "RowKey": KEY,
@@ -257,6 +258,7 @@ class SecurityTests(unittest.TestCase):
         )
         self.security.checkpoint = Mock(return_value="current")
         self.security.verified = Mock(return_value=True)
+        self.security.live_open_link = Mock(return_value=False)
         reserved = {**entry, "close_attempt": NOW}
         current = {
             "RowKey": KEY,
@@ -271,6 +273,55 @@ class SecurityTests(unittest.TestCase):
         self.security.save_group = Mock()
         self.security.mutate = Mock()
         self.security.close_issue(row, entry)
+        self.security.save_group.assert_called_with(current, entry)
+        self.security.mutate.assert_not_called()
+
+    def test_final_live_read_blocks_new_worker_pr_or_incomplete_listing(self):
+        entry = group(issue=8)
+        row = Mock()
+        self.security.open_links = Mock(return_value=set())
+        self.security.get = Mock(
+            side_effect=lambda path: (
+                {"commit": {"sha": MERGE}}
+                if path == "/branches/main"
+                else {"state": "open", "labels": [{"name": "security"}]}
+            )
+        )
+        self.security.checkpoint = Mock(return_value="current")
+        self.security.verified = Mock(return_value=True)
+        reserved = {**entry, "close_attempt": NOW}
+        current = {
+            "RowKey": KEY,
+            "payload": json.dumps(
+                {
+                    **reserved,
+                    "alerts": sorted(reserved["alerts"]),
+                }
+            ),
+        }
+        self.security.table.get_entity.return_value = current
+        self.security.save_group = Mock()
+        self.security.mutate = Mock()
+        self.security.pages = Mock(
+            return_value=[
+                {
+                    "number": 10,
+                    "state": "open",
+                    "base": {"repo": {"full_name": REPO}, "ref": "main"},
+                    "head": {
+                        "sha": HEAD,
+                        "repo": {"full_name": REPO},
+                        "ref": "factory/issue-8",
+                    },
+                    "user": {"login": "github-actions[bot]"},
+                }
+            ]
+        )
+        self.security.close_issue(row, entry)
+        self.security.save_group.assert_called_with(current, entry)
+        self.security.pages.side_effect = ValueError("PR list incomplete")
+        with self.assertRaisesRegex(ValueError, "PR list incomplete"):
+            self.security.close_issue(row, entry)
         self.security.save_group.assert_called_with(current, entry)
         self.security.mutate.assert_not_called()
 

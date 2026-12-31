@@ -1594,14 +1594,14 @@ def snapshot(github, history=None):
         for pull in pulls:
             title = pull.get("title")
             link = history.get("pulls", {}).get(str(pull["number"]), {})
-            issue_numbers = (
-                set(link.get("issues", []))
-                if targets_main(pull)
+            link_matches = (
+                targets_main(pull)
                 and _validated_head_sha(pull)
                 and link.get("head") == _validated_head_sha(pull)
                 and link.get("open")
-                else set()
             )
+            issue_numbers = set(link.get("issues", ())) if link_matches else set()
+            private = set(link.get("security_issues", ())) if link_matches else set()
             worker_issue = factory_issue(pull)
             if worker_issue:
                 issue_numbers.add(worker_issue)
@@ -1612,8 +1612,17 @@ def snapshot(github, history=None):
                     "draft": pull.get("draft"),
                     "head_sha": _validated_head_sha(pull),
                     "issue_numbers": sorted(issue_numbers),
+                    **(
+                        {"security_issue_numbers": sorted(private - issue_numbers)}
+                        if private - issue_numbers
+                        else {}
+                    ),
                     "created_at": pull.get("created_at"),
-                    **(review_status(github, pull, link) if issue_numbers else {}),
+                    **(
+                        review_status(github, pull, link)
+                        if issue_numbers or private
+                        else {}
+                    ),
                 }
             )
         results["pulls"]["data"] = sanitized_pulls
@@ -1626,7 +1635,7 @@ def snapshot(github, history=None):
     linked = {
         str(pull["number"])
         for pull in (results["pulls"].get("data") or [])
-        if pull.get("issue_numbers")
+        if pull.get("issue_numbers") or pull.get("security_issue_numbers")
     }
     for key in enrichment_order(github, checks, linked):
         check_result = checks[key]

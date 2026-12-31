@@ -211,11 +211,15 @@ def validation_start(pr, result, previous, status):
     return requested
 
 
-def deliveries(history, open_links, workers, now):
+def linked_issues(item):
+    return set(item.get("issues", ())) | set(item.get("security_issues", ()))
+
+
+def deliveries(history, open_links, workers, now, *, include_security=False):
     """One completion per issue, after the last required PR and component."""
     grouped = defaultdict(list)
     for item in history.get("merges", []):
-        for number in item["issues"]:
+        for number in linked_issues(item) if include_security else item["issues"]:
             grouped[number].append(item)
     pending, completed, merged = {}, [], set()
     for number, merges in grouped.items():
@@ -336,7 +340,7 @@ def project(snapshot, history=None):
     checks = snapshot.get("checks", {})
     links = defaultdict(list)
     pr_states = {}
-    live_links = set()
+    live_links, ordinary_live_links = set(), set()
     alerts = []
     security = history.get("security", {})
     security_tracked = set(security.get("tracked", []))
@@ -379,12 +383,16 @@ def project(snapshot, history=None):
             )
         ):
             load_error = True
-        for number in pr["issue_numbers"]:
+        ordinary_live_links.update(
+            (pr["number"], number) for number in pr["issue_numbers"]
+        )
+        numbers = set(pr["issue_numbers"]) | set(pr.get("security_issue_numbers", ()))
+        for number in sorted(numbers):
             if (pr["number"], number) in live_links:
                 continue
             links[number].append(pr)
             live_links.add((pr["number"], number))
-        if not pr["issue_numbers"]:
+        if not numbers:
             partial = True
             alerts.append({"pr": pr["number"], "action": "Link issue"})
     # A PR disappearing from the live list does not tell us whether it merged.
@@ -392,7 +400,7 @@ def project(snapshot, history=None):
         number
         for pull in history.get("pulls", {}).values()
         if pull.get("open")
-        for number in pull["issues"]
+        for number in linked_issues(pull)
         if (pull["pr"], number) not in live_links
     }
     # The open-issues read can lead the collector by a close/reopen or label
@@ -445,14 +453,30 @@ def project(snapshot, history=None):
                 "state": conclusion or "completed",
                 "end": timestamp(current.get("updated_at")),
             }
-    pending, cycles, merged = deliveries(
-        history, links.keys() | awaiting_sync, workers, now
+    ordinary_awaiting = {
+        number
+        for pull in history.get("pulls", {}).values()
+        if pull.get("open")
+        for number in pull["issues"]
+        if (pull["pr"], number) not in ordinary_live_links
+    } | stale_issues
+    pending, cycles, _ = deliveries(
+        history,
+        {number for _, number in ordinary_live_links} | ordinary_awaiting,
+        workers,
+        now,
+    )
+    lane_pending, _, merged = deliveries(
+        history, links.keys() | awaiting_sync, workers, now, include_security=True
     )
     # The open-issues page can omit a closed issue that still has an open PR.
     for number, prs in links.items():
         for pr in prs:
             stage, status, job = pr_states[pr["number"]]
-            if stage in ("delivery", "approve"):
+            if (
+                stage in ("delivery", "approve")
+                and (pr["number"], number) in ordinary_live_links
+            ):
                 waiting = pending.setdefault(number, [])
                 if pr["number"] not in waiting:
                     waiting.append(pr["number"])
@@ -467,7 +491,7 @@ def project(snapshot, history=None):
                     alert["reason"] = "Changes requested"
                 alerts.append(alert)
     known_issues = {issue["number"] for issue in issues}
-    for number in pending:
+    for number in lane_pending.keys() | pending.keys():
         if number not in known_issues:
             issues.append(
                 {
@@ -494,7 +518,7 @@ def project(snapshot, history=None):
             details["run"] = worker["id"]
             details["attempt"] = worker["attempt"]
         details["merged"] = [
-            m["pr"] for m in history.get("merges", []) if number in m["issues"]
+            m["pr"] for m in history.get("merges", []) if number in linked_issues(m)
         ]
         if prs:
             choices = []
@@ -529,7 +553,7 @@ def project(snapshot, history=None):
                 ),
             )
         elif number in merged and number not in stale_issues:
-            if number not in pending:
+            if number not in lane_pending:
                 if (
                     number not in security_tracked
                     or number not in known_issues
@@ -539,7 +563,7 @@ def project(snapshot, history=None):
                 since = max(
                     at
                     for merge in history["merges"]
-                    if number in merge["issues"]
+                    if number in linked_issues(merge)
                     for at in (
                         merge["merged"],
                         *(p["at"] for p in merge["parts"].values()),
@@ -556,11 +580,11 @@ def project(snapshot, history=None):
                     (
                         merge["merged"]
                         for merge in history.get("merges", [])
-                        if merge["pr"] in pending[number]
+                        if merge["pr"] in lane_pending[number]
                     ),
                     default=None,
                 )
-        elif number not in known_issues and number in pending:
+        elif number not in known_issues and number in lane_pending:
             stage, status, since = "approve", "Awaiting deployment", None
         elif (
             worker
@@ -591,7 +615,7 @@ def project(snapshot, history=None):
                 (
                     p.get("closed") or 0
                     for p in history.get("pulls", {}).values()
-                    if number in p["issues"] and not p["open"]
+                    if number in linked_issues(p) and not p["open"]
                 ),
                 default=0,
             )
@@ -626,5 +650,5 @@ def project(snapshot, history=None):
         else None,
         "cycle_partial": not start
         or start > now - 7 * DAY
-        or bool(history.get("partial") or partial or awaiting_sync),
+        or bool(history.get("partial") or partial or ordinary_awaiting),
     }

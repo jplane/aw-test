@@ -26,6 +26,7 @@ from lineage import (
     WORKER,
     admission,
     artifact,
+    linked_issues,
     open_wait_start,
     positive,
     pr_state,
@@ -576,7 +577,7 @@ class Collector:
         linked = ids | private_ids
         item = {
             "pr": number,
-            "issues": sorted(linked),
+            "issues": sorted(ids),
             "head": head,
             "open": pr["state"] == "open",
             "created": timestamp(pr["created_at"]),
@@ -591,12 +592,14 @@ class Collector:
             parts = components(files)
             new = {
                 "pr": number,
-                "issues": sorted(linked),
+                "issues": sorted(ids),
                 "sha": pr["merge_commit_sha"],
                 "merged": merged,
                 "complete": len(files) == pr["changed_files"],
                 "parts": dict.fromkeys(parts),
             }
+            if private_ids:
+                new["security_issues"] = sorted(private_ids)
             try:
                 old = json.loads(
                     self.table.get_entity("merges", str(number))["payload"]
@@ -882,12 +885,12 @@ class Collector:
                 resolved.discard(run.get("issue"))
         for _, pull in self.rows("pulls"):
             if pull["open"]:
-                resolved.difference_update(pull["issues"])
+                resolved.difference_update(linked_issues(pull))
         for _, merge in self.rows("merges"):
             if not merge["complete"] or any(
                 not part or part["at"] >= before for part in merge["parts"].values()
             ):
-                resolved.difference_update(merge["issues"])
+                resolved.difference_update(linked_issues(merge))
 
         # An issue remains hot until every dependent row has actually gone,
         # including rows deferred by this pass's deletion limit.
@@ -896,7 +899,7 @@ class Collector:
             deleted = 0
             cutoff = before if part in ("issues", "audit") else None
             for row, item in self.rows(part, before=cutoff):
-                linked = item.get("issues", [])
+                linked = linked_issues(item)
                 if part == "runs" and item.get("issue"):
                     linked = [item["issue"]]
                 eligible = row["ingested"] < before and deleted < 100
