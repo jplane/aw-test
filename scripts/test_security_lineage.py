@@ -168,10 +168,21 @@ class SecurityTests(unittest.TestCase):
             ("recover", row, {**group(reserved=True), "key": key}) for key in keys
         ]
         self.security.decisions = Mock(return_value=({}, entries))
-        self.security.publish = Mock()
+        recovered = entries[5][2]
+        self.security.pages = Mock(
+            return_value=[
+                {
+                    "number": 123,
+                    "user": {"id": BOT_ID},
+                    "body": public_issue(recovered)["body"],
+                }
+            ]
+        )
+        self.security.save_group = Mock()
+        self.security.mutate = Mock()
         self.security.write(True, False)
-        first = [call.args[1]["key"] for call in self.security.publish.call_args_list]
-        self.assertEqual(first, keys[:5])
+        self.assertEqual(self.security.pages.call_count, 5)
+        self.security.save_group.assert_not_called()
 
         self.security.preview(entries)
         expected = keys[5:] + keys[:3]
@@ -179,12 +190,14 @@ class SecurityTests(unittest.TestCase):
             [entry["group"] for entry in json.loads(cursor["preview"]["payload"])],
             expected,
         )
-        self.security.publish.reset_mock()
+        self.security.pages.reset_mock()
         self.security.write(True, False)
-        self.assertEqual(
-            [call.args[1]["key"] for call in self.security.publish.call_args_list],
-            expected,
+        self.assertEqual(self.security.pages.call_count, 5)
+        self.assertEqual(cursor["recovery"]["cursor"], expected[-1])
+        self.security.save_group.assert_called_once_with(
+            row, {**recovered, "issue": 123}
         )
+        self.security.mutate.assert_not_called()
 
     def test_writer_reports_verification_failures_after_processing_other_actions(self):
         row = Mock(metadata={"etag": "matched"})
