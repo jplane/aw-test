@@ -132,7 +132,14 @@ table updates for operator edits.
    more than 10 cross-referencing PRs marks security data unavailable and
    skips closure.
 3. Verify a real fix from each source with closure off. CodeQL requires a
-   matching successful analysis on `main` that contains the merged fix.
+   successful analysis on `main` for the alert's category and analysis key,
+   created at or after both the alert's fix and the last bound merge, at a
+   commit that contains every bound merge. The verifier checks analyses
+   newest first and uses the first that also meets the serving or current
+   `main` requirement below, so no `serving_evidence` is needed when an
+   analysis exists at the serving revision. GitHub
+   keeps the last commit where the alert was seen in its instance, so that
+   commit is not the evidence.
    Dependabot does not supply a revision-bound graph receipt: after confirming
    the refreshed dependency inventory, add private `dependency_evidence` to
    the group keyed by alert number, with `sha` and ISO `observed_at`. GitHub

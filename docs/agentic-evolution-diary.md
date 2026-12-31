@@ -7,6 +7,34 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-31: Accept the CodeQL analysis that actually observed a fix
+
+After [#204](https://github.com/jplane/aw-test/pull/204) merged, a live
+lineage run linked [#203](https://github.com/jplane/aw-test/pull/203) to
+[#202](https://github.com/jplane/aw-test/issues/202) and the open
+[#205](https://github.com/jplane/aw-test/pull/205) to
+[#201](https://github.com/jplane/aw-test/issues/201) without a private
+table edit. The workflow token could read issue timelines and collaborator
+roles. The closure preview still had no decision for #202, although its
+CodeQL alert was fixed.
+
+Verification required an analysis at the commit in the alert's most recent
+instance. For a fixed alert GitHub keeps the last commit where the alert was
+seen there, which predates the fix, so a CodeQL closure could never verify.
+The fixing analysis was the `main` scan of the #203 merge, created at the
+alert's `fixed_at`. Verification now accepts a successful analysis of the
+same category and analysis key created at or after both the fix and the last
+bound merge, at a commit containing every bound merge. Review of
+[#206](https://github.com/jplane/aw-test/pull/206) found that choosing a
+scan before the serving and current-`main` checks could hide a valid one,
+and that reading the whole history could hit the page limit. The verifier
+now checks analyses newest first against every requirement and stops at the
+first match or once analyses predate the fix. A reappearance would reopen the alert, so a later clean
+analysis is valid while the alert stays fixed.
+
+The #202 and #201 closure dry runs and the separate approval for
+`FACTORY_SECURITY_CLOSE` remain pending.
+
 ## 2026-12-31: Link maintainer security fixes without a private table edit
 
 The first live security issues showed that a fix written by a maintainer

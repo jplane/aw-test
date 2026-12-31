@@ -10,6 +10,7 @@ from security_lineage import (
     MAIN,
     DeploymentBusy,
     Security,
+    SecurityLimit,
     StaleSecurityWriter,
     decode_group,
     public_issue,
@@ -364,6 +365,109 @@ class SecurityTests(unittest.TestCase):
         self.security.decisions.assert_called_with(
             [], verify=True, plan_publication=False
         )
+
+    def test_codeql_fix_uses_a_later_clean_analysis_preferring_the_serving_revision(
+        self,
+    ):
+        # GitHub keeps the last commit where the alert was seen in the instance.
+        seen, newer = "c" * 40, "d" * 40
+        merged_at, fixed_at = NOW - 300, NOW - 240
+        entry = group(issue=8, pulls={"9": HEAD}, alerts=[["codeql", 2]])
+        merges = {
+            9: {
+                "issues": [8],
+                "sha": MERGE,
+                "merged": merged_at,
+                "complete": True,
+                "parts": {"dashboard": {"at": NOW - 200}},
+            }
+        }
+        job = {
+            "ref": MAIN,
+            "analysis_key": "dynamic/github-code-scanning/codeql:analyze",
+            "category": "/language:javascript-typescript",
+        }
+
+        def analysis(commit, at, **overrides):
+            return {
+                **job,
+                "commit_sha": commit,
+                "created_at": iso(at),
+                "error": "",
+                "tool": {"name": "CodeQL"},
+                **overrides,
+            }
+
+        listing = [
+            analysis(newer, NOW - 60),
+            analysis(newer, NOW - 60, category="/language:python"),
+            analysis(MERGE, fixed_at),
+            analysis(seen, merged_at - 600),
+        ]
+        values = {
+            "/branches/main": {"commit": {"sha": newer}},
+            "/pulls/9": {
+                "base": {"repo": {"full_name": REPO}, "ref": "main"},
+                "head": {"sha": HEAD},
+                "merged": True,
+                "merge_commit_sha": MERGE,
+            },
+            "/code-scanning/alerts/2?ref=refs%2Fheads%2Fmain": {
+                "number": 2,
+                "state": "fixed",
+                "fixed_at": iso(fixed_at),
+                "tool": {"name": "CodeQL"},
+                "most_recent_instance": {**job, "commit_sha": seen, "state": "fixed"},
+            },
+            f"/compare/{MERGE}...{newer}?per_page=1": {"status": "ahead"},
+        }
+        self.security.get = Mock(side_effect=values.__getitem__)
+        self.security.pages = Mock(return_value=listing)
+        current = self.collector.service.get_table_client.return_value.get_entity
+        current.return_value = {
+            "payload": json.dumps({"verified": {"source_sha": MERGE}})
+        }
+        evidence = {}
+        self.assertTrue(self.security.verified(entry, merges, alert_evidence=evidence))
+        self.assertEqual(evidence["codeql", 2][1]["commit_sha"], seen)
+        # Without a clean analysis at the serving revision, the newer one needs
+        # serving evidence; an analysis before the fix never counts.
+        listing[2]["created_at"] = iso(fixed_at - 1)
+        self.assertFalse(self.security.verified(entry, merges))
+        reviewed = {
+            **entry,
+            "serving_evidence": {
+                "dashboard": {
+                    "sha": MERGE,
+                    "observed_at": iso(NOW - 30),
+                    "alerts": [["codeql", 2]],
+                }
+            },
+        }
+        self.assertTrue(self.security.verified(reviewed, merges))
+        listing[0]["error"] = "incomplete"
+        self.assertFalse(self.security.verified(reviewed, merges))
+        listing[0]["error"] = ""
+        listing[2]["created_at"] = iso(fixed_at)
+
+        # Stop at the first acceptable analysis instead of exhausting history.
+        def history(path):
+            self.assertIn("sort=created&direction=desc", path)
+            yield listing[2]
+            raise SecurityLimit("Security source exceeded read limit")
+
+        self.security.pages = Mock(side_effect=history)
+        self.assertTrue(self.security.verified(entry, merges))
+        # Without a deployment the evidence must be current main. A newer rerun
+        # of an older commit must not hide the current-main analysis.
+        merges[9]["parts"] = {}
+        values[f"/compare/{MERGE}...{newer}?per_page=1"] = {"status": "ahead"}
+        self.security.pages = Mock(
+            return_value=[analysis(MERGE, NOW - 30), analysis(newer, NOW - 60)]
+        )
+        self.assertTrue(self.security.verified(entry, merges))
+        self.security.pages = Mock(return_value=[analysis(MERGE, NOW - 30)])
+        self.assertFalse(self.security.verified(entry, merges))
 
     def test_final_verification_and_issue_update_hold_the_deployment_claim(self):
         table = Table()
@@ -951,6 +1055,8 @@ class SecurityTests(unittest.TestCase):
             },
             "/dependabot/alerts/2": dependabot,
             "/pulls/10": {"state": "closed", "merged": False},
+            f"/compare/{HEAD}...{MERGE}?per_page=1": {"status": "ahead"},
+            f"/compare/{MERGE}...{HEAD}?per_page=1": {"status": "behind"},
         }
         collections = {
             "runs": [(None, {"pr": 10, "issue": 8})],
