@@ -10,6 +10,7 @@ from security_lineage import (
     MAIN,
     DeploymentBusy,
     Security,
+    SecurityLimit,
     StaleSecurityWriter,
     decode_group,
     public_issue,
@@ -446,6 +447,27 @@ class SecurityTests(unittest.TestCase):
         self.assertTrue(self.security.verified(reviewed, merges))
         listing[0]["error"] = "incomplete"
         self.assertFalse(self.security.verified(reviewed, merges))
+        listing[0]["error"] = ""
+        listing[2]["created_at"] = iso(fixed_at)
+
+        # Stop at the first acceptable analysis instead of exhausting history.
+        def history(path):
+            self.assertIn("sort=created&direction=desc", path)
+            yield listing[2]
+            raise SecurityLimit("Security source exceeded read limit")
+
+        self.security.pages = Mock(side_effect=history)
+        self.assertTrue(self.security.verified(entry, merges))
+        # Without a deployment the evidence must be current main. A newer rerun
+        # of an older commit must not hide the current-main analysis.
+        merges[9]["parts"] = {}
+        values[f"/compare/{MERGE}...{newer}?per_page=1"] = {"status": "ahead"}
+        self.security.pages = Mock(
+            return_value=[analysis(MERGE, NOW - 30), analysis(newer, NOW - 60)]
+        )
+        self.assertTrue(self.security.verified(entry, merges))
+        self.security.pages = Mock(return_value=[analysis(MERGE, NOW - 30)])
+        self.assertFalse(self.security.verified(entry, merges))
 
     def test_final_verification_and_issue_update_hold_the_deployment_claim(self):
         table = Table()

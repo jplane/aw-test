@@ -589,39 +589,39 @@ class Security:
                 return False
             if source == "codeql":
                 # GitHub keeps the last commit where the alert was seen in the
-                # instance. Any later clean analysis of the same job, while the
-                # alert stays fixed, is evidence; prefer a serving revision.
-                analyses = [
-                    analysis
-                    for analysis in self.pages(
-                        "/code-scanning/analyses?" + urlencode({"ref": MAIN})
-                    )
-                    if analysis.get("ref") == MAIN
-                    and analysis.get("error") == ""
-                    and instance.get("category")
-                    and analysis.get("category") == instance.get("category")
-                    and analysis.get("analysis_key") == instance.get("analysis_key")
-                    and analysis.get("tool", {}).get("name") == "CodeQL"
-                    and sha(analysis.get("commit_sha"))
-                    and (timestamp(analysis.get("created_at")) or 0)
-                    >= max(latest, fixed_at)
-                ]
-                serving = set(revisions.values())
-                analyses.sort(
-                    key=lambda analysis: analysis["commit_sha"] not in serving
-                )
-                evidence_sha = next(
-                    (
-                        analysis["commit_sha"]
-                        for analysis in analyses
-                        if self.covers(analysis["commit_sha"], main)
-                        and all(
-                            self.covers(merges[pr]["sha"], analysis["commit_sha"])
-                            for pr in required
+                # instance. A later clean analysis of the same job, while the
+                # alert stays fixed, is evidence. Walk newest first and stop at
+                # the first one meeting every requirement.
+                evidence_sha = None
+                since = max(latest, fixed_at)
+                for analysis in self.pages(
+                    "/code-scanning/analyses?"
+                    + urlencode({"ref": MAIN, "sort": "created", "direction": "desc"})
+                ):
+                    created = timestamp(analysis.get("created_at"))
+                    if created is None:
+                        continue
+                    if created < since:
+                        break
+                    commit = analysis.get("commit_sha")
+                    if (
+                        analysis.get("ref") == MAIN
+                        and analysis.get("error") == ""
+                        and instance.get("category")
+                        and analysis.get("category") == instance.get("category")
+                        and analysis.get("analysis_key") == instance.get("analysis_key")
+                        and analysis.get("tool", {}).get("name") == "CodeQL"
+                        and sha(commit)
+                        and self.serves(
+                            group, revisions, main, commit, source, number, fixed_at
                         )
-                    ),
-                    None,
-                )
+                        and self.covers(commit, main)
+                        and all(
+                            self.covers(merges[pr]["sha"], commit) for pr in required
+                        )
+                    ):
+                        evidence_sha = commit
+                        break
                 if not evidence_sha:
                     return False
             else:
@@ -642,27 +642,33 @@ class Security:
                 ):
                     return False
                 evidence_sha = receipt["sha"]
-            if not revisions and evidence_sha != main:
+            if not self.serves(
+                group, revisions, main, evidence_sha, source, number, fixed_at
+            ):
                 return False
-            for component, serving in revisions.items():
-                if serving == evidence_sha:
-                    continue
-                receipts = group.get("serving_evidence")
-                receipt = (
-                    receipts.get(component) if isinstance(receipts, dict) else None
-                )
-                if (
-                    not isinstance(receipt, dict)
-                    or receipt.get("sha") != serving
-                    or not fixed_at
-                    <= (timestamp(receipt.get("observed_at")) or 0)
-                    <= self.c.now
-                    or not isinstance(receipt.get("alerts"), list)
-                    or [source, number] not in receipt["alerts"]
-                ):
-                    return False
             if alert_evidence is not None:
                 alert_evidence[source, number] = evidence
+        return True
+
+    def serves(self, group, revisions, main, evidence_sha, source, number, fixed_at):
+        """Evidence must be at current main or at, or reviewed for, each serving revision."""
+        if not revisions:
+            return evidence_sha == main
+        receipts = group.get("serving_evidence")
+        for component, serving in revisions.items():
+            if serving == evidence_sha:
+                continue
+            receipt = receipts.get(component) if isinstance(receipts, dict) else None
+            if (
+                not isinstance(receipt, dict)
+                or receipt.get("sha") != serving
+                or not fixed_at
+                <= (timestamp(receipt.get("observed_at")) or 0)
+                <= self.c.now
+                or not isinstance(receipt.get("alerts"), list)
+                or [source, number] not in receipt["alerts"]
+            ):
+                return False
         return True
 
     def open_links(self):

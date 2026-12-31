@@ -24,8 +24,12 @@ seen there, which predates the fix, so a CodeQL closure could never verify.
 The fixing analysis was the `main` scan of the #203 merge, created at the
 alert's `fixed_at`. Verification now accepts a successful analysis of the
 same category and analysis key created at or after both the fix and the last
-bound merge, at a commit containing every bound merge, and prefers one at a
-serving revision. A reappearance would reopen the alert, so a later clean
+bound merge, at a commit containing every bound merge. Review of
+[#206](https://github.com/jplane/aw-test/pull/206) found that choosing a
+scan before the serving and current-`main` checks could hide a valid one,
+and that reading the whole history could hit the page limit. The verifier
+now checks analyses newest first against every requirement and stops at the
+first match or once analyses predate the fix. A reappearance would reopen the alert, so a later clean
 analysis is valid while the alert stays fixed.
 
 The #202 and #201 closure dry runs and the separate approval for
