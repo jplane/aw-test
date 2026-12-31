@@ -7,6 +7,23 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-30: Activate informational CodeQL and dependency visibility
+
+After [PR #197](https://github.com/jplane/aw-test/pull/197) was manually merged,
+CodeQL default setup for Python, JavaScript/TypeScript and Actions, plus
+Dependabot alerts, were enabled. The
+[initial analysis](https://github.com/jplane/aw-test/actions/runs/52822935673)
+and [ordinary PR analysis](https://github.com/jplane/aw-test/actions/runs/52824334100)
+succeeded; dependency inventory was verified for all three package projects.
+Keep analysis informational, existing required CI and manual merges unchanged,
+and security-update PRs disabled until proxy-compatible remediation is verified.
+No feeds, lockfiles, credentials or secret protections changed.
+
+This is a one-time rollout decision. Native security alerts and Actions run
+history are the ongoing records, not recurring evidence PRs or diary updates.
+Automatic issue creation for actionable CodeQL findings is a separate proposed
+follow-up. The first actual weekly scan remains unobserved.
+
 ## 2026-12-30: Prepare combined CodeQL and dependency visibility
 
 Combine stages 2 and 3 from the research in
