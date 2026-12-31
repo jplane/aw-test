@@ -332,6 +332,7 @@ async function setup(snapshot = fixture(), options = {}) {
   const stages = controls().filter((b) => b.dataset.key?.startsWith("stage-"));
   const control = (key) => controls().find((b) => b.dataset.key === key);
   return {
+    app: context,
     document,
     elements,
     stages,
