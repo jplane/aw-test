@@ -78,6 +78,7 @@ def decode_group(row):
         not isinstance(group, dict)
         or not isinstance(group.get("pulls", {}), dict)
         or not isinstance(group.get("alerts"), list)
+        or type(group.get("rule_generated", False)) is not bool
         or not isinstance(group.get("template"), str)
         or group["template"] not in TEMPLATES
         or not 1 <= len(group["alerts"]) <= 50
@@ -135,6 +136,60 @@ def is_security_issue(item):
         and "pull_request" not in item
         and any(label.get("name") == "security" for label in item["labels"])
     )
+
+
+def alert_signature(source, item):
+    if source == "dependabot":
+        dependency = item.get("dependency") or {}
+        package = dependency.get("package") or {}
+        vulnerability = item.get("security_vulnerability") or {}
+        patched = vulnerability.get("first_patched_version") or {}
+        return (
+            package.get("ecosystem"),
+            dependency.get("manifest_path"),
+            package.get("name"),
+            patched.get("identifier"),
+        )
+    instance = item.get("most_recent_instance") or {}
+    return (item.get("rule") or {}).get("id"), (instance.get("location") or {}).get(
+        "path"
+    )
+
+
+def intake_rule(row):
+    rule = json.loads(row["payload"])
+    source, signature = rule["source"], rule["match"]
+    if (
+        source not in SOURCES
+        or not re.fullmatch("[0-9a-f]{32}", row["RowKey"])
+        or not isinstance(signature, list)
+        or len(signature) != (2 if source == "codeql" else 4)
+        or any(not isinstance(value, str) or not value for value in signature)
+    ):
+        raise ValueError("Invalid security intake rule")
+    template = rule["template"]
+    policy = {"template": template}
+    if source == "dependabot":
+        ecosystem, manifest, package, version = signature
+        if (
+            ecosystem == "npm"
+            and manifest == "src/app/frontend/package-lock.json"
+            and template == "frontend-npm"
+        ):
+            policy.update(package=package, version=version)
+        elif (
+            ecosystem == "pip"
+            and manifest in ("src/app/backend/uv.lock", "src/factory/uv.lock")
+            and template == "python"
+        ):
+            policy.update(
+                package=package, version=version, project=manifest.rsplit("/", 1)[0]
+            )
+        else:
+            raise ValueError("Unapproved dependency intake template")
+    elif template != "maintainer-hardening":
+        raise ValueError("Unapproved CodeQL intake template")
+    return source, tuple(signature), policy
 
 
 class Security:
@@ -257,23 +312,7 @@ class Security:
                 if not positive(number) or not at or item["state"] != "open":
                     raise ValueError("Incomplete security source")
                 alerts[source, number] = at
-                if source == "dependabot":
-                    dependency = item.get("dependency") or {}
-                    package = dependency.get("package") or {}
-                    vulnerability = item.get("security_vulnerability") or {}
-                    patched = vulnerability.get("first_patched_version") or {}
-                    self.signatures[source, number] = (
-                        package.get("ecosystem"),
-                        dependency.get("manifest_path"),
-                        package.get("name"),
-                        patched.get("identifier"),
-                    )
-                else:
-                    instance = item.get("most_recent_instance") or {}
-                    self.signatures[source, number] = (
-                        (item.get("rule") or {}).get("id"),
-                        (instance.get("location") or {}).get("path"),
-                    )
+                self.signatures[source, number] = alert_signature(source, item)
         return alerts
 
     def discover(self, groups, alerts):
@@ -289,18 +328,8 @@ class Security:
             if index >= 100:
                 raise SecurityLimit("Security rule read limit")
             key = row["RowKey"]
-            rule = json.loads(row["payload"])
-            source = rule["source"]
-            signature = rule["match"]
-            if (
-                source not in SOURCES
-                or not re.fullmatch("[0-9a-f]{32}", key)
-                or not isinstance(signature, list)
-                or len(signature) != (2 if source == "codeql" else 4)
-                or any(not isinstance(value, str) or not value for value in signature)
-            ):
-                raise ValueError("Invalid security intake rule")
-            identity = (source, tuple(signature))
+            source, signature, policy = intake_rule(row)
+            identity = (source, signature)
             if identity in rule_signatures:
                 raise ValueError("Conflicting security intake rules")
             rule_signatures.add(identity)
@@ -309,37 +338,21 @@ class Security:
             matches = sorted(
                 alert
                 for alert in alerts.keys() - claimed
-                if alert[0] == source and self.signatures[alert] == tuple(signature)
+                if alert[0] == source and self.signatures[alert] == signature
             )
             if not 1 <= len(matches) <= 50:
                 continue
-            policy = {field: rule[field] for field in ("template",)}
-            if source == "dependabot":
-                ecosystem, manifest, package, version = signature
-                if (
-                    ecosystem == "npm"
-                    and manifest == "src/app/frontend/package-lock.json"
-                    and policy["template"] == "frontend-npm"
-                ):
-                    policy.update(package=package, version=version)
-                elif (
-                    ecosystem == "pip"
-                    and manifest in ("src/app/backend/uv.lock", "src/factory/uv.lock")
-                    and policy["template"] == "python"
-                ):
-                    policy.update(
-                        package=package,
-                        version=version,
-                        project=manifest.rsplit("/", 1)[0],
-                    )
-                else:
-                    raise ValueError("Unapproved dependency intake template")
-            elif policy["template"] != "maintainer-hardening":
-                raise ValueError("Unapproved CodeQL intake template")
             entity = {
                 "PartitionKey": "groups",
                 "RowKey": key,
-                "payload": json.dumps({**policy, "alerts": matches, "publish": True}),
+                "payload": json.dumps(
+                    {
+                        **policy,
+                        "alerts": matches,
+                        "publish": True,
+                        "rule_generated": True,
+                    }
+                ),
             }
             group = decode_group(entity)
             claimed.update(group["alerts"])
@@ -363,8 +376,7 @@ class Security:
         params = "?" + urlencode({"ref": MAIN}) if source == "codeql" else ""
         return self.get(path + params)
 
-    def alert_is_open(self, source, number):
-        alert = self.read_alert(source, number)
+    def alert_is_open(self, source, number, alert):
         if alert["number"] != number or alert["state"] != "open":
             return False
         if source != "codeql":
@@ -529,7 +541,7 @@ class Security:
                 if (
                     not isinstance(receipt, dict)
                     or receipt.get("sha") != serving
-                    or not latest
+                    or not fixed_at
                     <= (timestamp(receipt.get("observed_at")) or 0)
                     <= self.c.now
                     or not isinstance(receipt.get("alerts"), list)
@@ -737,11 +749,23 @@ class Security:
                 self.save_group(row, {**group, "issue": matches[0]["number"]})
             return
         self.get("/labels/security")
-        if not all(
-            self.alert_is_open(source, number)
-            for source, number in sorted(group["alerts"])
-        ):
-            return
+        signatures = set()
+        for source, number in sorted(group["alerts"]):
+            alert = self.read_alert(source, number)
+            if not self.alert_is_open(source, number, alert):
+                return
+            if group.get("rule_generated"):
+                signatures.add((source, alert_signature(source, alert)))
+        if group.get("rule_generated"):
+            try:
+                rule = self.table.get_entity("rules", group["key"])
+            except ResourceNotFoundError:
+                return
+            approved_source, approved_signature, policy = intake_rule(rule)
+            if signatures != {(approved_source, approved_signature)} or any(
+                group.get(key) != value for key, value in policy.items()
+            ):
+                return
         # A lost POST response is ambiguous. Reserve first and never blindly retry.
         self.save_group(row, {**group, "reserved": True})
         row = self.table.get_entity("groups", group["key"])

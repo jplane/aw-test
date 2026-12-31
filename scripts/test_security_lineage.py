@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
+from azure.core.exceptions import ResourceNotFoundError
 from collect_lineage import iso
 from lineage import DAY, REPO
 from security_lineage import (
@@ -144,8 +145,6 @@ class SecurityTests(unittest.TestCase):
         )
 
     def test_recovery_rotates_past_unresolved_reservations_across_runs(self):
-        from azure.core.exceptions import ResourceNotFoundError
-
         row = Mock(metadata={"etag": "matched"})
         cursor = {}
 
@@ -542,6 +541,7 @@ class SecurityTests(unittest.TestCase):
         self.security.table.create_entity.assert_called_once()
         created = decode_group(self.security.table.create_entity.call_args.args[0])
         self.assertEqual(created["alerts"], {("codeql", 1), ("codeql", 2)})
+        self.assertIs(created["rule_generated"], True)
         self.assertNotIn("private/rule", json.dumps(public_issue(created)))
 
     def test_ambiguous_create_recovers_only_one_trusted_receipt(self):
@@ -628,6 +628,83 @@ class SecurityTests(unittest.TestCase):
                 else:
                     self.security.save_group.assert_not_called()
                     self.security.table.get_entity.assert_not_called()
+                    self.security.mutate.assert_not_called()
+
+    def test_rule_generated_publication_rechecks_current_approval_and_alert_signature(
+        self,
+    ):
+        manifest = "src/app/frontend/package-lock.json"
+
+        def rule(version):
+            return {
+                "RowKey": KEY,
+                "payload": json.dumps(
+                    {
+                        "source": "dependabot",
+                        "template": "frontend-npm",
+                        "match": ["npm", manifest, "fixture-package", version],
+                    }
+                ),
+            }
+
+        self.security.table.query_entities.return_value = [rule("1.2.3")]
+        self.security.signatures = {
+            ("dependabot", 2): ("npm", manifest, "fixture-package", "1.2.3")
+        }
+        self.security.discover([], {("dependabot", 2): NOW})
+        row = self.security.table.create_entity.call_args.args[0]
+        entry = decode_group(row)
+        reserved = {
+            **row,
+            "payload": json.dumps({**json.loads(row["payload"]), "reserved": True}),
+        }
+        for rule_version, patch_version in (
+            ("1.2.3", "2.0.0"),
+            ("2.0.0", "2.0.0"),
+            (None, "1.2.3"),
+            ("1.2.3", "1.2.3"),
+        ):
+            with self.subTest(rule_version=rule_version, patch_version=patch_version):
+                self.security.get = Mock(
+                    side_effect=[
+                        {},
+                        {
+                            "number": 2,
+                            "state": "open",
+                            "dependency": {
+                                "package": {
+                                    "ecosystem": "npm",
+                                    "name": "fixture-package",
+                                },
+                                "manifest_path": manifest,
+                            },
+                            "security_vulnerability": {
+                                "first_patched_version": {"identifier": patch_version}
+                            },
+                        },
+                    ]
+                )
+                self.security.table.get_entity = Mock(
+                    side_effect=[
+                        rule(rule_version)
+                        if rule_version
+                        else ResourceNotFoundError("revoked"),
+                        reserved,
+                    ]
+                )
+                self.security.save_group = Mock()
+                self.security.mutate = Mock(return_value={"number": 8})
+                self.security.publish(row, entry)
+                self.assertEqual(
+                    self.security.table.get_entity.call_args_list[0].args,
+                    ("rules", KEY),
+                )
+                if rule_version == patch_version == "1.2.3":
+                    self.security.mutate.assert_called_once_with(
+                        "POST", "/issues", public_issue(entry)
+                    )
+                else:
+                    self.security.save_group.assert_not_called()
                     self.security.mutate.assert_not_called()
 
     def test_all_alerts_must_be_fixed_on_the_bound_merged_revision(self):
@@ -738,6 +815,16 @@ class SecurityTests(unittest.TestCase):
                 }
             },
         }
+        self.assertTrue(self.security.verified(reviewed, merges))
+        # The CodeQL alert was fixed again after the serving revision was last reviewed.
+        refixed = iso(NOW - 15)
+        codeql = values["/code-scanning/alerts/2?ref=refs%2Fheads%2Fmain"]
+        codeql["fixed_at"] = refixed
+        instance["commit_sha"] = newer
+        analysis.update(commit_sha=newer, created_at=refixed)
+        values["/branches/main"]["commit"]["sha"] = newer
+        self.assertFalse(self.security.verified(reviewed, merges))
+        reviewed["serving_evidence"]["app"]["observed_at"] = refixed
         self.assertTrue(self.security.verified(reviewed, merges))
         current.return_value = {
             "payload": json.dumps(

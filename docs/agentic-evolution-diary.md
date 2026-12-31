@@ -59,6 +59,12 @@ private pass, so a timing read failure cannot interrupt the ordinary checkpoint.
 [Publication review](https://github.com/jplane/aw-test/pull/199#discussion_r5111270505)
 found that an alert could close after the batch was selected. New issues
 now require a fresh open-state check for every mapped alert before reservation.
+The [next review](https://github.com/jplane/aw-test/pull/199#pullrequestreview-6576965034)
+found stale rule approvals, stale serving receipts, and a commit inventory
+limit in the integrity gate. Rule-generated issues now require a current
+exact match and the approved template values. Serving proofs must cover the
+current fix, and the gate validates complete commit inventories beyond the
+REST limit using GraphQL pagination.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)

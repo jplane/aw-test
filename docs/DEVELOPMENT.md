@@ -89,7 +89,7 @@ Authorized maintainers manage these records in the private Azure Table:
 | Partition | Row key | JSON `payload` |
 | --- | --- | --- |
 | `rules` | Random, opaque 32-character lowercase hex key | `source`, `template`, `match`. CodeQL matches exact rule ID and file path; Dependabot matches exact ecosystem, manifest path, package and first patched version. Approve a rule only when all matches share a fix and the template is safe to publish. |
-| `groups` | Opaque key; discovered groups use the rule's key | `alerts` as `[source, number]` pairs, `template`, optional `issue` for existing work, `pulls` as PR number strings mapped to reviewed head SHAs. To opt a manual group into publication set `publish: true`; dependency templates also require `package`, `version` and, for Python, `project`. |
+| `groups` | Opaque key; discovered groups use the rule's key | `alerts` as `[source, number]` pairs, `template`, optional `issue` for existing work, `pulls` as PR number strings mapped to reviewed head SHAs. The collector marks discovered groups `rule_generated: true`; the writer requires that rule and its exact alert match to remain current. To opt a manual group into publication set `publish: true`; dependency templates also require `package`, `version` and, for Python, `project`. |
 | `control` | `preview` | Collector-owned decisions for review: issues it would create or close. |
 
 Supported templates are `frontend-npm` (frontend npm lockfile), `python`
@@ -125,9 +125,10 @@ table updates for operator edits.
    for a different commit, a maintainer must independently verify the actual
    serving revision and record private `serving_evidence` keyed by component
    (`app` or `dashboard`), with `sha`, ISO `observed_at`, and the verified
-   `alerts` as `[source, number]` pairs. If no deployment applies, alert
-   evidence must match the current `main` revision. Ancestry alone is
-   insufficient in either case.
+   `alerts` as `[source, number]` pairs. The observation must be at least as
+   recent as each mapped alert's current fix. If no deployment applies,
+   alert evidence must match the current `main` revision. Ancestry alone
+   is insufficient in either case.
    Only after both pilots pass review, set `FACTORY_SECURITY_CLOSE=true`.
    The writer requires a stable, complete lineage checkpoint and records a
    deployment claim for each affected component through the final check and

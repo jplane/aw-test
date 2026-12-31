@@ -26,6 +26,58 @@ function closingNumbers(text, { owner, repo }) {
   return [...String(text || "").matchAll(local)].map((match) => Number(match[1] || match[2]));
 }
 
+async function commitMessages(client, repo, pull_number, pr) {
+  const incomplete = "Incomplete PR commit messages.";
+  if (!Number.isSafeInteger(pr.commits) || pr.commits < 0) throw new Error(incomplete);
+  if (pr.commits <= 250) {
+    const commits = await client.paginate(client.rest.pulls.listCommits, {
+      ...repo, pull_number, per_page: 100,
+    });
+    if (commits.length !== pr.commits ||
+        commits.some((commit) => typeof commit.commit?.message !== "string")) {
+      throw new Error(incomplete);
+    }
+    return commits.map((commit) => commit.commit.message);
+  }
+
+  const messages = new Map();
+  let cursor = null;
+  do {
+    const result = await client.graphql(`query($owner:String!,$repo:String!,$number:Int!,$cursor:String) {
+      repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
+        headRefOid
+        commits(first:100,after:$cursor) {
+          totalCount pageInfo { hasNextPage endCursor }
+          nodes { commit { oid message } }
+        }
+      } }
+    }`, { ...repo, number: pull_number, cursor });
+    const pull = result.repository?.pullRequest;
+    const page = pull?.commits;
+    if (pull?.headRefOid !== pr.head.sha || page?.totalCount !== pr.commits ||
+        !Array.isArray(page.nodes) || !page.nodes.length ||
+        typeof page.pageInfo?.hasNextPage !== "boolean") {
+      throw new Error(incomplete);
+    }
+    for (const node of page.nodes) {
+      const { oid, message } = node?.commit || {};
+      if (typeof oid !== "string" || !/^[a-f0-9]{40}$/.test(oid) ||
+          typeof message !== "string" || messages.has(oid)) {
+        throw new Error(incomplete);
+      }
+      messages.set(oid, message);
+    }
+    const { hasNextPage, endCursor } = page.pageInfo;
+    if (messages.size > pr.commits || (hasNextPage && (messages.size === pr.commits ||
+        typeof endCursor !== "string" || !endCursor || cursor === endCursor))) {
+      throw new Error(incomplete);
+    }
+    cursor = hasNextPage ? endCursor : null;
+  } while (cursor);
+  if (messages.size !== pr.commits || !messages.has(pr.head.sha)) throw new Error(incomplete);
+  return [...messages.values()];
+}
+
 async function checkSecurityLinks({ client, context, pr, pull_number }) {
   const refs = await client.graphql(`query($owner:String!,$repo:String!,$number:Int!) {
     repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
@@ -49,14 +101,8 @@ async function checkSecurityLinks({ client, context, pr, pull_number }) {
     }
     checked.add(issue.number);
   }
-  const commits = await client.paginate(client.rest.pulls.listCommits, {
-    ...context.repo, pull_number, per_page: 100,
-  });
-  if (commits.length !== pr.commits || commits.length >= 250 ||
-      commits.some((commit) => typeof commit.commit?.message !== "string")) {
-    throw new Error("Incomplete PR commit messages.");
-  }
-  const numbers = new Set([pr.title, pr.body, ...commits.map((commit) => commit.commit.message)]
+  const messages = await commitMessages(client, context.repo, pull_number, pr);
+  const numbers = new Set([pr.title, pr.body, ...messages]
     .flatMap((text) => closingNumbers(text, context.repo)));
   if (numbers.size > 100) throw new Error("Too many PR closing references.");
   for (const issue_number of numbers) {
