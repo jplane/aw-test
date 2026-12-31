@@ -169,11 +169,13 @@ def variables(config, environment, identity, activation):
 def configure(config):
     for component in (*COMPONENTS, "validation"):
         protect_environment(config["prefix"] + "-" + component)
-    if "lineage" in config["identities"]:
-        environment = config["prefix"] + "-lineage"
-        identity = config["identities"]["lineage"]
+    for name in ("lineage", "security-writer"):
+        if name not in config["identities"]:
+            continue
+        environment = config["prefix"] + "-" + name
+        identity = config["identities"][name]
         if identity["name"] != environment:
-            raise ValueError("Unexpected lineage identity")
+            raise ValueError("Unexpected reconciliation identity")
         protect_environment(environment)
         federate(config, environment, identity)
         for name, value in {

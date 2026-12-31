@@ -5,7 +5,7 @@ param prefix string
 param tenantId string
 
 var suffix = uniqueString(subscription().id, resourceGroup().id)
-var identityNames = ['api', 'migration', 'bootstrap', 'dashboard', 'collector', 'validation', 'deploy-app', 'deploy-dashboard', 'learn', 'lineage']
+var identityNames = ['api', 'migration', 'bootstrap', 'dashboard', 'collector', 'validation', 'deploy-app', 'deploy-dashboard', 'learn', 'lineage', 'security-writer']
 
 resource identities 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = [for name in identityNames: {
   name: '${prefix}-${name}'

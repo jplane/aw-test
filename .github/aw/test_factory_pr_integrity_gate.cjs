@@ -21,6 +21,7 @@ test("integrity gate runs when a pull request is retargeted to main", () => {
 function fixture(files, options = {}) {
   const pr = {
     state: "open", changed_files: files.length,
+    commits: options.messages?.length || 0, body: options.body,
     head: { ref: options.branch || "factory/issue-7", sha: HEAD },
     base: { ref: "main", sha: BASE },
   };
@@ -34,12 +35,18 @@ function fixture(files, options = {}) {
     rest: {
       pulls: {
         listFiles: "files",
+        listCommits: "commits",
         async get() {
           reads += 1;
           if (options.race && reads >= options.race) {
             return { data: { ...pr, head: { ...pr.head, sha: "d".repeat(40) } } };
           }
           return { data: pr };
+        },
+      },
+      issues: {
+        async get({ issue_number }) {
+          return { data: { labels: issue_number === 9 ? [{ name: "security" }] : [] } };
         },
       },
       repos: {
@@ -62,10 +69,80 @@ function fixture(files, options = {}) {
         async update(args) { writes.push(args); },
       },
     },
-    async paginate() { return files; },
+    async paginate(method) {
+      return method === "files" ? files : (options.messages || []).map((message) => ({ commit: { message } }));
+    },
+    async graphql() {
+      return { repository: { pullRequest: { closingIssuesReferences: {
+        pageInfo: { hasNextPage: false },
+        nodes: options.links || [],
+      } } } };
+    },
   };
   return { github, context, pr, writes, expectedHead: HEAD };
 }
+
+test("security issues cannot close through native links, PR bodies or commits", async () => {
+  const native = { number: 9, repository: { nameWithOwner: "jplane/aw-test" },
+    labels: { pageInfo: { hasNextPage: false }, nodes: [{ name: "security" }] } };
+  for (const options of [
+    { links: [native] },
+    { body: "Closes #9" },
+    { messages: ["Fixes jplane/aw-test#9"] },
+    { messages: ["Resolves https://github.com/jplane/aw-test/issues/9"] },
+  ]) {
+    await assert.rejects(checkValidation(fixture([], options)), /must not close on merge/);
+  }
+  await checkValidation(fixture([], { body: "Related to #9\nCloses #8" }));
+});
+
+test("complete REST commit inventories are accepted at the 250-commit boundary", async () => {
+  const input = fixture([], { messages: Array(250).fill("Update documentation") });
+  await checkValidation(input);
+  const incomplete = fixture([], { messages: Array(249).fill("Update documentation") });
+  incomplete.pr.commits = 250;
+  await assert.rejects(checkValidation(incomplete), /Incomplete PR commit messages/);
+});
+
+test("larger PRs validate every GraphQL commit page and reject incomplete inventories", async () => {
+  const nodes = Array.from({ length: 251 }, (_, index) => ({
+    commit: { oid: (index + 1).toString(16).padStart(40, "0"), message: "Update documentation" },
+  }));
+  nodes[250].commit.oid = HEAD;
+  const input = fixture([], { branch: "human/change" });
+  input.pr.commits = nodes.length;
+  let lateMessage = "Update documentation";
+  let incomplete = false;
+  let duplicate = false;
+  const cursors = [];
+  const originalQuery = input.github.graphql;
+  input.github.graphql = async (query, args) => {
+    if (!query.includes("commits(first:100,after:$cursor)")) return originalQuery();
+    const { cursor } = args;
+    cursors.push(cursor);
+    const start = cursor === null ? 0 : Number(cursor);
+    const end = Math.min(start + 100, nodes.length);
+    const commits = nodes.slice(start, end);
+    if (end === nodes.length) {
+      if (incomplete) commits.pop();
+      else commits[commits.length - 1] = {
+        commit: { oid: duplicate ? nodes[0].commit.oid : HEAD, message: lateMessage },
+      };
+    }
+    return { repository: { pullRequest: { headRefOid: HEAD, commits: {
+      totalCount: nodes.length, nodes: commits,
+      pageInfo: { hasNextPage: end < nodes.length, endCursor: String(end) },
+    } } } };
+  };
+  await checkValidation(input);
+  assert.deepEqual(cursors, [null, "100", "200"]);
+  lateMessage = "Fixes #9";
+  await assert.rejects(checkValidation(input), /must not close on merge/);
+  duplicate = true;
+  await assert.rejects(checkValidation(input), /Incomplete PR commit messages/);
+  incomplete = true;
+  await assert.rejects(checkValidation(input), /Incomplete PR commit messages/);
+});
 
 test("dependency updates keep validation settings while changed settings fail", async () => {
   for (const path of [manifest, "src/app/backend/pyproject.toml",

@@ -149,6 +149,195 @@ class RunHistoryTests(unittest.TestCase):
         self.reconcile()
         self.assert_reconciled()
 
+    def test_security_source_failure_does_not_hold_back_lineage_checkpoint(self):
+        self.history_with_boundaries(6)
+        with (
+            patch.dict(
+                collect.os.environ,
+                {
+                    "FACTORY_SECURITY_COLLECT": "true",
+                    "FACTORY_SECURITY_REFRESH": "true",
+                },
+            ),
+            patch.object(collect.Security, "groups", return_value=[]),
+            patch.object(collect.Security, "open_alerts", side_effect=ValueError),
+        ):
+            self.reconcile()
+        self.assert_reconciled()
+        self.assertTrue(read_lineage(self.table)["security"]["error"])
+
+    def test_invalid_security_projection_preserves_ordinary_checkpoint(self):
+        self.history_with_boundaries(6)
+        for stored, groups_error, expected in (
+            ("{", ValueError("Security groups unavailable"), {"error": True}),
+            ("[]", None, {"error": True, "tracked": []}),
+        ):
+            with self.subTest(stored=stored):
+                self.table.rows["control", "current"].update(
+                    checked=self.checked, security=stored
+                )
+                with (
+                    patch.dict(
+                        collect.os.environ,
+                        {
+                            "FACTORY_SECURITY_COLLECT": "true",
+                            "FACTORY_SECURITY_REFRESH": "false",
+                        },
+                    ),
+                    patch.object(
+                        collect.Security,
+                        "groups",
+                        return_value=[],
+                        side_effect=groups_error,
+                    ),
+                ):
+                    self.reconcile()
+                self.assert_reconciled()
+                state = self.table.get_entity("control", "current")
+                self.assertEqual(json.loads(state["security"]), expected)
+
+    def test_archived_private_links_stop_driving_finalize_when_removed_or_disabled(
+        self,
+    ):
+        self.history_with_boundaries(6)
+        merged_at = self.now - 10 * collect.DAY
+        head = "a" * 40
+        groups = [
+            (None, {"issue": 7}),
+            (None, {"issue": 8, "pulls": {"71": head, "72": "b" * 40}}),
+        ]
+        snapshot = {
+            "generated_at": collect.iso(self.now),
+            "issues": {
+                "data": [
+                    {
+                        "number": n,
+                        "title": f"Issue {n}",
+                        "labels": [],
+                        "created_at": collect.iso(merged_at - 1),
+                    }
+                    for n in (7, 8, 9)
+                ]
+            },
+        }
+        for enabled, error, expected in (
+            (
+                "true",
+                ValueError("Private bindings unavailable"),
+                {70: [7], 71: [8], 72: [8]},
+            ),
+            ("true", None, {71: [8]}),
+            ("false", None, {}),
+        ):
+            with self.subTest(enabled=enabled, error=error):
+                for pr, security_issues, issues in (
+                    (70, [7], [9]),
+                    (71, [8], []),
+                    (72, [8], []),
+                ):
+                    link = {
+                        "pr": pr,
+                        "issues": issues,
+                        "security_issues": security_issues,
+                    }
+                    self.collector.save(
+                        "pulls",
+                        pr,
+                        {**link, "open": False, "head": head, "closed": merged_at},
+                    )
+                    self.collector.save(
+                        "merges",
+                        pr,
+                        {
+                            **link,
+                            "sha": head,
+                            "merged": merged_at,
+                            "complete": True,
+                            "parts": {"app": None},
+                            **({"head": head} if pr == 72 else {}),
+                        },
+                    )
+                with (
+                    patch.dict(
+                        collect.os.environ,
+                        {
+                            "FACTORY_SECURITY_COLLECT": enabled,
+                            "FACTORY_SECURITY_REFRESH": "false",
+                        },
+                    ),
+                    patch.object(
+                        collect.Security,
+                        "groups",
+                        return_value=groups,
+                        side_effect=error,
+                    ),
+                    patch.object(self.collector, "bound_issue", return_value=False),
+                    patch.object(self.collector, "pull") as read_pull,
+                ):
+                    self.reconcile()
+                read_pull.assert_not_called()
+                self.assert_reconciled()
+                history = read_lineage(self.table)
+                for item in (*history["merges"], *history["pulls"].values()):
+                    self.assertEqual(
+                        item.get("security_issues"), expected.get(item["pr"])
+                    )
+                lanes = {
+                    item["number"]: item for item in project(snapshot, history)["items"]
+                }
+                self.assertEqual(lanes[9]["status"], "Awaiting deployment")
+                for issue in (7, 8):
+                    prs = [pr for pr, issues in expected.items() if issue in issues]
+                    self.assertEqual(lanes[issue]["merged"], prs)
+                    self.assertEqual(
+                        lanes[issue]["status"],
+                        "Awaiting deployment" if prs else "Untriaged",
+                    )
+
+    def test_preview_failure_and_rule_limit_preserve_loaded_count(self):
+        self.history_with_boundaries(6)
+        with (
+            patch.dict(
+                collect.os.environ,
+                {
+                    "FACTORY_SECURITY_COLLECT": "true",
+                    "FACTORY_SECURITY_REFRESH": "true",
+                },
+            ),
+            patch.object(
+                collect.Security,
+                "groups",
+                return_value=[
+                    (None, {"issue": 42, "alerts": {("codeql", 9)}}),
+                ],
+            ),
+            patch.object(
+                collect.Security,
+                "open_alerts",
+                return_value={
+                    ("codeql", 1): self.now - 2 * collect.DAY,
+                },
+            ),
+            patch.object(
+                collect.Security, "discover", side_effect=collect.SecurityLimit
+            ),
+            patch.object(collect.Security, "preview", side_effect=ValueError),
+            patch.object(
+                collect.Security,
+                "get",
+                return_value={
+                    "state": "open",
+                    "labels": [{"name": "security"}],
+                },
+            ),
+        ):
+            self.reconcile()
+        self.assert_reconciled()
+        summary = read_lineage(self.table)["security"]
+        self.assertEqual(summary["tracked"], [42])
+        self.assertEqual(summary["untracked"], 1)
+        self.assertTrue(summary["error"])
+
     def test_recursive_splits_preserve_both_sides_of_window_boundaries(self):
         self.history_with_boundaries(2001)
         usage = self.reconcile()
@@ -888,6 +1077,130 @@ class CollectorTests(unittest.TestCase):
         saved = json.loads(table.get_entity("pulls", "72")["payload"])
         self.assertEqual(saved["validation_at"], collector.now - 30)
         self.assertLessEqual(sanitize.call_args.args[2], collector.deadline - 3)
+
+    def test_inaccessible_private_binding_does_not_drop_an_ordinary_pull(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        head = "b" * 40
+        collector.security_bindings = {72: [(80, head), (81, head), (82, head)]}
+        collector.save("pulls", 72, {"head": head, "security_issues": [80, 82]})
+        github.get.return_value = {
+            "data": {
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "head": {"ref": "maintainer/fix", "sha": head},
+                "state": "open",
+                "created_at": collect.iso(collector.now - 300),
+            }
+        }
+
+        def issue(number, **kwargs):
+            if number == 80:
+                raise ValueError("Issue unavailable")
+
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue", side_effect=issue),
+            patch.object(collector, "pages", return_value=[]),
+            collector.private_binding_budget(),
+        ):
+            collector.security_checked_issues[82] = False
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["issues"], [71])
+        self.assertEqual(saved["security_issues"], [80, 81])
+        self.assertTrue(collector.security_binding_failed)
+
+    def test_unavailable_private_mapping_preserves_links_only_on_the_same_head(self):
+        service = Mock()
+        table = service.get_table_client.return_value = Table()
+        collector = collect.Collector(service, Mock())
+        head = "b" * 40
+        pr = {
+            "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+            "head": {"ref": "maintainer/fix", "sha": head},
+            "state": "open",
+            "created_at": collect.iso(collector.now - 300),
+        }
+        collector.github.get.return_value = {"data": pr}
+        for bindings, current_head, expected in (
+            (None, head, [80]),
+            (None, "c" * 40, None),
+            ({}, head, None),
+        ):
+            with self.subTest(bindings=bindings, current_head=current_head):
+                collector.save("pulls", 72, {"head": head, "security_issues": [71, 80]})
+                collector.security_bindings = bindings
+                pr["head"]["sha"] = current_head
+                with (
+                    patch.object(collect, "closing_issues", return_value={71}),
+                    patch.object(collector, "issue"),
+                    patch.object(collector, "pages", return_value=[]),
+                ):
+                    collector.pull(72, {})
+                saved = json.loads(table.get_entity("pulls", "72")["payload"])
+                self.assertEqual(saved["issues"], [71])
+                self.assertEqual(saved.get("security_issues"), expected)
+
+    def test_private_queue_rotates_ordinary_and_private_only_pulls_together(self):
+        service = Mock()
+        service.get_table_client.return_value = Table()
+        collector = collect.Collector(service, Mock())
+        collector.security_bindings = {
+            pr: [(100 + pr, "a" * 40)] for pr in range(1, 14)
+        }
+        ordinary = set(range(1, 13))
+        collector.state["private_pull_cursor"] = 9
+        collector.security_binding_deadline = 0
+        with (
+            patch.object(collector, "pull") as pull,
+            patch.object(collector, "bound_issue", return_value=True) as bound,
+        ):
+            collector.reconcile_bindings(ordinary, {})
+        self.assertEqual(
+            [call.args[0] for call in pull.call_args_list],
+            [10, 11, 12, 13, 1, 2, 3, 4, 5, 6],
+        )
+        bound.assert_called_once_with(113)
+        self.assertEqual(collector.state["private_pull_cursor"], 6)
+
+    def test_private_only_timing_reads_stay_in_the_bounded_pass(self):
+        service = Mock()
+        table = service.get_table_client.return_value = Table()
+        collector = collect.Collector(service, Mock())
+        head = "a" * 40
+        timing = {"at_gate": False, "validation_at": collector.now - 90}
+        collector.security_bindings = {72: [(80, head)]}
+        collector.save(
+            "pulls",
+            72,
+            {"head": head, "open": True, "security_issues": [80], **timing},
+        )
+        collector.github.get.return_value = {
+            "data": {
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "head": {"ref": "maintainer/fix", "sha": head},
+                "state": "open",
+                "created_at": collect.iso(collector.now - 300),
+            }
+        }
+        with (
+            patch.object(collect, "closing_issues", return_value=set()),
+            patch.object(collector, "bound_issue", return_value=True),
+            patch.object(
+                collector, "pages", side_effect=ValueError("Checks unavailable")
+            ) as pages,
+        ):
+            collector.pull(72, {})
+            pages.assert_not_called()
+            collector.reconcile_bindings({72}, {})
+            pages.assert_called_once_with(f"/commits/{head}/check-runs", "check_runs")
+            self.assertTrue(collector.security_binding_failed)
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["security_issues"], [80])
+        self.assertEqual({key: saved[key] for key in timing}, timing)
 
     def test_unknown_provenance_preserves_confirmed_gate_for_new_head(self):
         table = Table()

@@ -91,6 +91,32 @@ def read_lineage(table):
         "merges": [],
         "pulls": {},
     }
+    if state.get("security"):
+        try:
+            security = json.loads(state["security"])
+            if not isinstance(security, dict):
+                raise ValueError("Invalid security projection")
+            tracked = security.get("tracked", [])
+            if (
+                not isinstance(tracked, list)
+                or len(tracked) > 500
+                or not all(
+                    type(number) is int and 0 < number < 2**53 for number in tracked
+                )
+            ):
+                raise ValueError("Invalid security verification state")
+            result["security"] = {
+                "error": security.get("error") is True,
+                "checked": security.get("checked")
+                if type(security.get("checked")) is int
+                else 0,
+                "untracked": security.get("untracked")
+                if type(security.get("untracked")) is int
+                else 0,
+                "tracked": tracked,
+            }
+        except (TypeError, ValueError):
+            result["security"] = {"error": True}
     deadline = time.monotonic() + 8
     partitions = ("issues", "pulls", "merges", "runs")
     for index, partition in enumerate(partitions):

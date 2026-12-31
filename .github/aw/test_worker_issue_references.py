@@ -26,6 +26,14 @@ class WorkerIssueReferenceTests(unittest.TestCase):
             PROMPT,
         )
 
+    def test_security_issues_never_close_on_merge(self):
+        self.assertIn(
+            "for an issue labeled `security`, always use `Related to #N`, even "
+            "for a complete fix.",
+            PROMPT,
+        )
+        self.assertIn("Verification owns closure after merge.", PROMPT)
+
     def test_incidental_issue_mentions_are_not_relationships(self):
         self.assertIn(
             "Mentioning an issue in narrative text does not make it resolved or related.",

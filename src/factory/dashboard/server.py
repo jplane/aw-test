@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
@@ -123,6 +123,17 @@ class GitHub:
                     "etag": response.headers.get("ETag"),
                     "remaining": response.headers.get("X-RateLimit-Remaining"),
                 }
+                if path.startswith("/dependabot/alerts") and result["truncated"]:
+                    link = re.search(
+                        r'<([^>]+)>;\s*rel="next"', response.headers.get("Link", "")
+                    )
+                    cursor = (
+                        parse_qs(urlsplit(link[1]).query).get("after") if link else None
+                    )
+                    if cursor and len(cursor) == 1 and len(cursor[0]) <= 1024:
+                        result["next_cursor"] = urlencode(
+                            {"per_page": 100, "after": cursor[0]}
+                        )
                 with self._cache_lock:
                     if path not in self.cache and len(self.cache) >= 512:
                         self.cache.pop(next(iter(self.cache)))
@@ -1434,16 +1445,23 @@ def review_status(github, pr, previous=None):
     return decisions
 
 
-def enrichment_order(github, checks, linked):
+def enrichment_order(github, checks, linked, private_linked):
     priority = [number for number in checks if number in linked]
-    other = [number for number in checks if number not in linked]
+    private = [
+        number for number in checks if number in private_linked and number not in linked
+    ]
+    other = [
+        number
+        for number in checks
+        if number not in linked and number not in private_linked
+    ]
     cursor = getattr(github, "_enrichment_cursor", None)
     if priority and isinstance(cursor, dict):
         with github._cache_lock:
             offset = cursor["next"] % len(priority)
             cursor["next"] = (offset + 1) % len(priority)
         priority = priority[offset:] + priority[:offset]
-    return priority + other
+    return priority + private + other
 
 
 def snapshot(github, history=None):
@@ -1583,14 +1601,14 @@ def snapshot(github, history=None):
         for pull in pulls:
             title = pull.get("title")
             link = history.get("pulls", {}).get(str(pull["number"]), {})
-            issue_numbers = (
-                set(link.get("issues", []))
-                if targets_main(pull)
+            link_matches = (
+                targets_main(pull)
                 and _validated_head_sha(pull)
                 and link.get("head") == _validated_head_sha(pull)
                 and link.get("open")
-                else set()
             )
+            issue_numbers = set(link.get("issues", ())) if link_matches else set()
+            private = set(link.get("security_issues", ())) if link_matches else set()
             worker_issue = factory_issue(pull)
             if worker_issue:
                 issue_numbers.add(worker_issue)
@@ -1601,8 +1619,17 @@ def snapshot(github, history=None):
                     "draft": pull.get("draft"),
                     "head_sha": _validated_head_sha(pull),
                     "issue_numbers": sorted(issue_numbers),
+                    **(
+                        {"security_issue_numbers": sorted(private - issue_numbers)}
+                        if private - issue_numbers
+                        else {}
+                    ),
                     "created_at": pull.get("created_at"),
-                    **(review_status(github, pull, link) if issue_numbers else {}),
+                    **(
+                        review_status(github, pull, link)
+                        if issue_numbers or private
+                        else {}
+                    ),
                 }
             )
         results["pulls"]["data"] = sanitized_pulls
@@ -1617,7 +1644,12 @@ def snapshot(github, history=None):
         for pull in (results["pulls"].get("data") or [])
         if pull.get("issue_numbers")
     }
-    for key in enrichment_order(github, checks, linked):
+    private_linked = {
+        str(pull["number"])
+        for pull in (results["pulls"].get("data") or [])
+        if pull.get("security_issue_numbers")
+    }
+    for key in enrichment_order(github, checks, linked, private_linked):
         check_result = checks[key]
         checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
     results["checks"] = checks

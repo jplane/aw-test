@@ -16,10 +16,113 @@ function validationSettings(path, content) {
   ], { input: content, encoding: "utf8" }).trim();
 }
 
-async function checkValidation({ github, context, expectedHead }) {
+function closingNumbers(text, { owner, repo }) {
+  const qualified = `${owner}/${repo}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const local = new RegExp(
+    `\\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\\s*:?\\s+(?:${qualified})?#([1-9][0-9]*)\\b|` +
+    `\\b(?:clos(?:e|es|ed)|fix(?:es|ed)?|resolv(?:e|es|ed))\\s*:?\\s+https://github\\.com/${qualified}/issues/([1-9][0-9]*)\\b`,
+    "gi",
+  );
+  return [...String(text || "").matchAll(local)].map((match) => Number(match[1] || match[2]));
+}
+
+async function commitMessages(client, repo, pull_number, pr) {
+  const incomplete = "Incomplete PR commit messages.";
+  if (!Number.isSafeInteger(pr.commits) || pr.commits < 0) throw new Error(incomplete);
+  if (pr.commits <= 250) {
+    const commits = await client.paginate(client.rest.pulls.listCommits, {
+      ...repo, pull_number, per_page: 100,
+    });
+    if (commits.length !== pr.commits ||
+        commits.some((commit) => typeof commit.commit?.message !== "string")) {
+      throw new Error(incomplete);
+    }
+    return commits.map((commit) => commit.commit.message);
+  }
+
+  const messages = new Map();
+  let cursor = null;
+  do {
+    const result = await client.graphql(`query($owner:String!,$repo:String!,$number:Int!,$cursor:String) {
+      repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
+        headRefOid
+        commits(first:100,after:$cursor) {
+          totalCount pageInfo { hasNextPage endCursor }
+          nodes { commit { oid message } }
+        }
+      } }
+    }`, { ...repo, number: pull_number, cursor });
+    const pull = result.repository?.pullRequest;
+    const page = pull?.commits;
+    if (pull?.headRefOid !== pr.head.sha || page?.totalCount !== pr.commits ||
+        !Array.isArray(page.nodes) || !page.nodes.length ||
+        typeof page.pageInfo?.hasNextPage !== "boolean") {
+      throw new Error(incomplete);
+    }
+    for (const node of page.nodes) {
+      const { oid, message } = node?.commit || {};
+      if (typeof oid !== "string" || !/^[a-f0-9]{40}$/.test(oid) ||
+          typeof message !== "string" || messages.has(oid)) {
+        throw new Error(incomplete);
+      }
+      messages.set(oid, message);
+    }
+    const { hasNextPage, endCursor } = page.pageInfo;
+    if (messages.size > pr.commits || (hasNextPage && (messages.size === pr.commits ||
+        typeof endCursor !== "string" || !endCursor || cursor === endCursor))) {
+      throw new Error(incomplete);
+    }
+    cursor = hasNextPage ? endCursor : null;
+  } while (cursor);
+  if (messages.size !== pr.commits || !messages.has(pr.head.sha)) throw new Error(incomplete);
+  return [...messages.values()];
+}
+
+async function checkSecurityLinks({ client, context, pr, pull_number }) {
+  const refs = await client.graphql(`query($owner:String!,$repo:String!,$number:Int!) {
+    repository(owner:$owner,name:$repo) { pullRequest(number:$number) {
+      closingIssuesReferences(first:100) {
+        pageInfo { hasNextPage }
+        nodes { number repository { nameWithOwner } labels(first:100) {
+          pageInfo { hasNextPage } nodes { name }
+        } }
+      }
+    } }
+  }`, { ...context.repo, number: pull_number });
+  const links = refs.repository.pullRequest.closingIssuesReferences;
+  if (links.pageInfo.hasNextPage) throw new Error("Incomplete PR closing links.");
+  const own = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
+  const checked = new Set();
+  for (const issue of links.nodes) {
+    if (issue.repository.nameWithOwner.toLowerCase() !== own) continue;
+    if (issue.labels.pageInfo.hasNextPage) throw new Error("Incomplete closing issue labels.");
+    if (issue.labels.nodes.some((label) => label.name === "security")) {
+      throw new Error("Security issues must not close on merge.");
+    }
+    checked.add(issue.number);
+  }
+  const messages = await commitMessages(client, context.repo, pull_number, pr);
+  const numbers = new Set([pr.title, pr.body, ...messages]
+    .flatMap((text) => closingNumbers(text, context.repo)));
+  if (numbers.size > 100) throw new Error("Too many PR closing references.");
+  for (const issue_number of numbers) {
+    if (checked.has(issue_number)) continue;
+    try {
+      const { data } = await client.rest.issues.get({ ...context.repo, issue_number });
+      if (data.labels.some((label) => (label.name || label) === "security")) {
+        throw new Error("Security issues must not close on merge.");
+      }
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+  }
+}
+
+async function checkValidation({ github, context, expectedHead, securityGithub = github }) {
   const pull_number = context.payload.pull_request.number;
   const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number });
   if (pr.head.sha !== expectedHead) throw new Error("PR head changed before validation.");
+  await checkSecurityLinks({ client: securityGithub, context, pr, pull_number });
   if (/^factory\/issue-[1-9][0-9]*$/.test(pr.head.ref)) {
     const files = await github.paginate(github.rest.pulls.listFiles, {
       ...context.repo, pull_number, per_page: 100,
@@ -56,12 +159,13 @@ async function checkValidation({ github, context, expectedHead }) {
   }
   const { data: latest } = await github.rest.pulls.get({ ...context.repo, pull_number });
   if (latest.head.sha !== pr.head.sha || latest.base.sha !== pr.base.sha ||
-      latest.head.ref !== pr.head.ref || latest.state !== "open" || latest.base.ref !== "main") {
+      latest.head.ref !== pr.head.ref || latest.body !== pr.body || latest.title !== pr.title ||
+      latest.state !== "open" || latest.base.ref !== "main") {
     throw new Error("PR changed during validation; rerun the check.");
   }
 }
 
-async function publishValidation({ github, context, core }) {
+async function publishValidation({ github, context, core, securityGithub }) {
   let pull_number;
   if (context.eventName === "pull_request_target") {
     pull_number = context.payload.pull_request.number;
@@ -87,7 +191,7 @@ async function publishValidation({ github, context, core }) {
     await checkValidation({
       github, context: { ...context, repo: context.repo,
         payload: { pull_request: { number: pull_number } } },
-      expectedHead: head,
+      expectedHead: head, securityGithub,
     });
   } catch (caught) {
     error = caught instanceof Error ? caught.message : String(caught);

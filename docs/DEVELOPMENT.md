@@ -64,6 +64,101 @@ If analysis needs pausing, change CodeQL independently and document the reason.
 Do not weaken required CI or disable unrelated dependency visibility to quiet
 analysis errors.
 
+## Security remediation through the factory
+
+Stage 3A connects CodeQL and Dependabot to regular issues without making
+GitHub Security public. The lineage collector counts open alerts that still
+have no open, mapped security issue after 24 hours. The HUD displays one
+**Needs attention** entry linking to GitHub Security; it has no alert token.
+Counts expire after 12 hours to tolerate observed GitHub schedule gaps; a
+trusted manual dispatch can refresh them sooner.
+Use `status:security` for the issue view. A linked issue remains in
+**Finalize** after deployment while verification is pending.
+
+The feature is off by default. The trusted lineage identity has data access
+to `factorysecurity`; the dashboard identity must have none. In the approved
+lineage and security-writer environments configure repository-scoped, expiring Dependabot-alert
+read access as `FACTORY_DEPENDABOT_READ_TOKEN` if the Actions token cannot
+read that endpoint. Use only that permission (no issue writes or other alert
+permissions). Verify CodeQL and Dependabot read access on `main` before
+enabling writes. Never put restricted payloads or credentials in issues,
+PRs, repository commits, logs or Actions artifacts.
+
+Authorized maintainers manage these records in the private Azure Table:
+
+| Partition | Row key | JSON `payload` |
+| --- | --- | --- |
+| `rules` | Random, opaque 32-character lowercase hex key | `source`, `template`, `match`. CodeQL matches exact rule ID and file path; Dependabot matches exact ecosystem, manifest path, package and first patched version. Approve a rule only when all matches share a fix and the template is safe to publish. |
+| `groups` | Opaque key; discovered groups use the rule's key | `alerts` as `[source, number]` pairs, `template`, optional `issue` for existing work, `pulls` as PR number strings mapped to reviewed head SHAs. The collector marks discovered groups `rule_generated: true`; the writer requires that rule and its exact alert match to remain current. To opt a manual group into publication set `publish: true`; dependency templates also require `package`, `version` and, for Python, `project`. |
+| `control` | `preview` | Collector-owned decisions for review: issues it would create or close. |
+
+Supported templates are `frontend-npm` (frontend npm lockfile), `python`
+(backend or factory uv lockfile) and `maintainer-hardening` (no public alert
+details; the maintainer uses the private fix specification). Unknown or
+uncertain findings stay in GitHub Security and contribute to the HUD count.
+Don't reuse a closed group's key for a different remediation. To resume
+unresolved work, reconcile the previous mapping privately before creating a
+new group. The collector never retries an ambiguous create blindly; it looks
+for the exact opaque marker on a GitHub Actions bot issue. If none exists,
+an operator must reconcile the reservation before retrying. Use conditional
+table updates for operator edits.
+
+1. After approved Azure rollout, set repository variable
+   `FACTORY_SECURITY_COLLECT=true`, keep `FACTORY_SECURITY_PUBLISH` and
+   `FACTORY_SECURITY_CLOSE` unset, and run **Factory lineage** from `main`.
+   Verify both alert reads, private preview, HUD count and table isolation.
+2. Ensure the repository has a `security` label. After preview review set
+   `FACTORY_SECURITY_PUBLISH=true` for bounded daily or manual issue creation.
+   The writer stops if `main` no longer matches its workflow revision before
+   reserving issue creation or closure.
+   Maintainers still control `factory:ready`, protected changes and merges.
+   The required integrity check rejects closing references in reviewed PRs.
+   Do not add closing references after validation or in the final merge
+   message. If links or issue labels change, refresh the integrity check
+   before merging: a GitHub check is attached to the commit, not the labels
+   or the final message entered at merge.
+3. Verify a real fix from each source with closure off. CodeQL requires a
+   matching successful analysis on `main` that contains the merged fix.
+   Dependabot does not supply a revision-bound graph receipt: after confirming
+   the refreshed dependency inventory, add private `dependency_evidence` to
+   the group keyed by alert number, with `sha` and ISO `observed_at`. GitHub
+   must still report the alert fixed. For each affected component, use alert
+   evidence for the exact serving revision. If the scan or graph receipt is
+   for a different commit, a maintainer must independently verify the actual
+   serving revision and record private `serving_evidence` keyed by component
+   (`app` or `dashboard`), with `sha`, ISO `observed_at`, and the verified
+   `alerts` as `[source, number]` pairs. The observation must be at least as
+   recent as each mapped alert's current fix. If no deployment applies,
+   alert evidence must match the current `main` revision. Ancestry alone
+   is insufficient in either case.
+   Only after both pilots pass review, set `FACTORY_SECURITY_CLOSE=true`.
+   The writer requires a stable, complete lineage checkpoint and records a
+   deployment claim for each affected component through the final check and
+   issue update. The separately federated `security-writer` identity has
+   table-scoped write access for the claims, not Azure deployment privileges;
+   the ordinary collector remains read-only on deployment tables.
+   A deployment waits up to two minutes for a security closure claim.
+   If interrupted, wait for the writer to stop before using the deployment
+   claim recovery runbook. A recovered claim is not proof of serving state:
+   closure waits for a successful rollout or verified no-op to clear
+   `last_error`. Settled bindings stop replaying after 30 days;
+   a reopened issue needs reviewed current bindings before rearming.
+   After the final reads pass, the writer conditionally records `close_attempt`
+   and sends the write without another read between them. It records `closed_at`
+   after confirmation.
+   Reopening does not rearm it. To rearm, review current evidence and clear
+   both fields in a conditional private-table update. An unconfirmed attempt
+   requires operator reconciliation before rearming. Dismissals, missing
+   proof and rollback never count as fixes.
+
+To stop writes, unset publication and closure and cancel any in-flight
+writer run. Leave collection enabled for HUD visibility, or unset it as
+well to remove the projection and its private PR links on the next successful
+lineage run. When collection is enabled, a successful binding read also
+removes saved links that no longer match. Preserve the private mappings
+for reconciliation. This rollout does not change required checks,
+package feeds, alert settings or Dependabot security-update PRs.
+
 ## Dependency maintenance
 
 The [Dependabot configuration](../.github/dependabot.yml) proposes weekly

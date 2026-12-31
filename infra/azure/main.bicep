@@ -67,6 +67,7 @@ module factoryState 'state.bicep' = {
     prefix: prefix
     dashboardPrincipalId: identities.dashboard.principalId
     lineagePrincipalId: identities.lineage.principalId
+    securityWriterPrincipalId: identities['security-writer'].principalId
   }
 }
 

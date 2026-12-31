@@ -7,6 +7,87 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-31: Route eligible security fixes through the existing factory
+
+Stage 3A follows [the informational rollout](https://github.com/jplane/aw-test/pull/198).
+The design keeps raw alerts in GitHub and associations in a collector-only
+table. The HUD receives a count and verification state rather than a second
+security feed. Normal worker admission, validation, shipping metrics and
+manual merges stay in place; security issues do not close on merge.
+
+The [GH-AW Issue Triage pattern](https://github.github.com/gh-aw/gallery/ai-issue-triage/)
+was evaluated. Unlike open-issue triage, restricted security intake uses
+exact maintainer-approved grouping rules and fixed public templates. The
+collector and separately gated issue writer are deterministic so an agent
+does not receive alert data or choose what to disclose. The existing GH-AW
+worker retains its safe outputs and gains the non-closing relationship rule.
+
+[Review of PR #199](https://github.com/jplane/aw-test/pull/199) found that
+worker instructions did not enforce that rule and a descendant deployment
+could contain a revert. The existing integrity check now validates closing
+references; closure requires evidence at the exact serving revision, remains
+one-shot even after a reopen, and is isolated from intake and HUD refresh
+failures. The live proof and verification pilots remain pending.
+
+The follow-up review found that deployments could still race closure and
+that optional private lookups competed with the ordinary checkpoint budget.
+Closure now shares the deployment claim through the issue write using a
+separate table-scoped Azure identity. Private lookup and preview work is
+bounded independently, preserving the HUD count and tracked issues.
+
+Subsequent review of PR #199 tightened non-deployment verification to the
+current `main` revision, rotated all private PR reads separately from the
+ordinary pass, and added a bounded deployment wait for closure claims.
+
+Another review of PR #199 found that a new linked PR could arrive after
+collection and that private links could affect delivery metrics. The writer
+now rechecks open links on GitHub before closure. Private bindings remain
+visible in Flow without changing Ready-to-deployed or Waiting to ship.
+Follow-up restricts intake to CodeQL (excluding other SARIF producers)
+and gives ordinary linked PRs first access to the HUD provenance budget.
+Recovery now rotates its bounded batch so reservations without a matching
+issue cannot indefinitely block later reservations.
+The next review found that pre-write checks could strand a closure reservation
+and that alert state could change without a new `main` revision. Closure now
+releases owned reservations on pre-write failure and rereads the issue and
+mapped alert evidence before sending the close request.
+A follow-up keeps previously verified private links on the same PR head
+when a read fails, and completes all closure checks before conditionally
+reserving the write so a failed read cannot strand the reservation.
+Saved private-only PR links now refresh their timing only in the bounded
+private pass, so a timing read failure cannot interrupt the ordinary checkpoint.
+[Publication review](https://github.com/jplane/aw-test/pull/199#discussion_r5111270505)
+found that an alert could close after the batch was selected. New issues
+now require a fresh open-state check for every mapped alert before reservation.
+The [next review](https://github.com/jplane/aw-test/pull/199#pullrequestreview-6576965034)
+found stale rule approvals, stale serving receipts, and a commit inventory
+limit in the integrity gate. Rule-generated issues now require a current
+exact match and the approved template values. Serving proofs must cover the
+current fix, and the gate validates complete commit inventories beyond the
+REST limit using GraphQL pagination.
+The [follow-up review](https://github.com/jplane/aw-test/pull/199#pullrequestreview-6577046588)
+found stale approvals could crowd out valid creates and malformed security
+state could stall the ordinary checkpoint. Preview and batch selection now
+exclude stale approvals, and invalid security state falls back to a load warning
+without interrupting ordinary lineage.
+The [subsequent review](https://github.com/jplane/aw-test/pull/199#pullrequestreview-6577279127)
+flagged stale private links in archived PR and merge rows. The collector now
+removes those links after a successful binding read or when collection is
+disabled, so they no longer drive Finalize. Ordinary links are preserved.
+The [writer review](https://github.com/jplane/aw-test/pull/199#discussion_r5112036009)
+found that `main` could advance after planning. The writer now aborts if its
+workflow revision is no longer current immediately before either issue write
+reservation.
+The [rollout review](https://github.com/jplane/aw-test/pull/199#discussion_r5112143176)
+found that recovery could leave a stale verified revision after traffic moved.
+Closure now rejects deployment state with `last_error` until verification clears it.
+
+Collection, publication and closure remain off. The
+[operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
+requires private preview, live permission and table-isolation checks, and
+one real fix per alert source before enabling closure. No alert or deployment
+was changed by this implementation.
+
 ## 2026-12-30: Activate informational CodeQL and dependency visibility
 
 After [PR #197](https://github.com/jplane/aw-test/pull/197) was manually merged,
