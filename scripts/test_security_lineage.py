@@ -10,6 +10,7 @@ from security_lineage import (
     MAIN,
     DeploymentBusy,
     Security,
+    StaleSecurityWriter,
     decode_group,
     public_issue,
 )
@@ -379,7 +380,7 @@ class SecurityTests(unittest.TestCase):
             side_effect=[
                 {"commit": {"sha": MERGE}},
                 {"state": "open", "labels": [{"name": "security"}]},
-                {"commit": {"sha": MERGE}},
+                {"state": "open", "labels": [{"name": "security"}]},
                 {"commit": {"sha": HEAD}},
             ]
         )
@@ -388,9 +389,40 @@ class SecurityTests(unittest.TestCase):
         self.security.live_open_link = Mock(return_value=False)
         self.security.save_group = Mock()
         self.security.mutate = Mock()
-        self.security.close_issue(row, entry)
+        with self.assertRaises(StaleSecurityWriter):
+            self.security.close_issue(row, entry)
         self.security.save_group.assert_not_called()
         self.security.mutate.assert_not_called()
+
+    def test_writer_aborts_if_main_advances_after_planning(self):
+        row = Mock(metadata={"etag": "matched"})
+        for action in ("create", "close"):
+            with self.subTest(action=action):
+                entry = group(issue=8) if action == "close" else group()
+                self.security.groups = Mock(return_value=[])
+                self.security.decisions = Mock(
+                    return_value=({}, [(action, row, entry)] * 2)
+                )
+                self.security.table.get_entity = Mock(return_value=row)
+                self.security.checkpoint = Mock(return_value="current")
+                self.security.get = Mock(
+                    side_effect=[
+                        {"commit": {"sha": MERGE}},
+                        *(
+                            [{}, {"number": 2, "state": "open"}]
+                            if action == "create"
+                            else []
+                        ),
+                        {"commit": {"sha": HEAD}},
+                    ]
+                )
+                self.security.save_group = Mock()
+                self.security.mutate = Mock()
+                with self.assertRaisesRegex(StaleSecurityWriter, "not on current main"):
+                    self.security.write(action == "create", action == "close")
+                self.security.table.get_entity.assert_called_once_with("groups", KEY)
+                self.security.save_group.assert_not_called()
+                self.security.mutate.assert_not_called()
 
     def test_final_live_read_blocks_new_worker_pr_or_incomplete_listing(self):
         entry = group(issue=8)
@@ -646,7 +678,9 @@ class SecurityTests(unittest.TestCase):
             (open_codeql, open_dependency),
         ):
             with self.subTest(codeql=codeql, dependency=dependency):
-                self.security.get = Mock(side_effect=[{}, codeql, dependency])
+                self.security.get = Mock(
+                    side_effect=[{}, codeql, dependency, {"commit": {"sha": MERGE}}]
+                )
                 self.security.save_group = Mock()
                 self.security.mutate = Mock(return_value={"number": 8})
                 self.security.table.get_entity.reset_mock()
@@ -736,6 +770,7 @@ class SecurityTests(unittest.TestCase):
                                 "first_patched_version": {"identifier": patch_version}
                             },
                         },
+                        {"commit": {"sha": MERGE}},
                     ]
                 )
                 self.security.table.get_entity = Mock(

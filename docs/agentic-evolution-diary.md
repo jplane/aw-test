@@ -74,6 +74,10 @@ The [subsequent review](https://github.com/jplane/aw-test/pull/199#pullrequestre
 flagged stale private links in archived PR and merge rows. The collector now
 removes those links after a successful binding read or when collection is
 disabled, so they no longer drive Finalize. Ordinary links are preserved.
+The [writer review](https://github.com/jplane/aw-test/pull/199#discussion_r5112036009)
+found that `main` could advance after planning. The writer now aborts if its
+workflow revision is no longer current immediately before either issue write
+reservation.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)

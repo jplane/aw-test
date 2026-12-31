@@ -109,6 +109,8 @@ table updates for operator edits.
    Verify both alert reads, private preview, HUD count and table isolation.
 2. Ensure the repository has a `security` label. After preview review set
    `FACTORY_SECURITY_PUBLISH=true` for bounded daily or manual issue creation.
+   The writer stops if `main` no longer matches its workflow revision before
+   reserving issue creation or closure.
    Maintainers still control `factory:ready`, protected changes and merges.
    The required integrity check rejects closing references in reviewed PRs.
    Do not add closing references after validation or in the final merge

@@ -58,6 +58,10 @@ class DeploymentBusy(ValueError):
     pass
 
 
+class StaleSecurityWriter(ValueError):
+    pass
+
+
 def action_batch(decisions, action, cursor=""):
     batch = [entry for entry in decisions if entry[0] == action]
     if action == "recover":
@@ -771,6 +775,15 @@ class Security:
             match_condition=MatchConditions.IfNotModified,
         )
 
+    def require_current_main(self):
+        workflow_sha = self.c.workflow_sha
+        if (
+            not sha(workflow_sha)
+            or self.get("/branches/main")["commit"]["sha"] != workflow_sha
+        ):
+            raise StaleSecurityWriter("Security writer is not on current main")
+        return workflow_sha
+
     def publish(self, row, group):
         fields = public_issue(group)
         if group.get("reserved"):
@@ -800,6 +813,7 @@ class Security:
             if not matches_approval(group, rule, signatures):
                 return
         # A lost POST response is ambiguous. Reserve first and never blindly retry.
+        self.require_current_main()
         self.save_group(row, {**group, "reserved": True})
         row = self.table.get_entity("groups", group["key"])
         reserved = decode_group(row)
@@ -845,7 +859,7 @@ class Security:
 
     def close_under_claim(self, row, group, checkpoint, merges, claim):
         issue = group["issue"]
-        main = self.get("/branches/main")["commit"]["sha"]
+        main = self.require_current_main()
         alert_evidence = {}
         if (
             issue in self.open_links()
@@ -854,7 +868,6 @@ class Security:
                 group, merges, claim=claim, main=main, alert_evidence=alert_evidence
             )
             or self.checkpoint() != checkpoint
-            or self.get("/branches/main")["commit"]["sha"] != main
         ):
             return
         if (
@@ -864,7 +877,6 @@ class Security:
                 self.fixed_alert(source, number) != evidence
                 for (source, number), evidence in alert_evidence.items()
             )
-            or self.get("/branches/main")["commit"]["sha"] != main
             or not is_security_issue(self.get(f"/issues/{issue}"))
             or self.checkpoint() != checkpoint
         ):
@@ -872,6 +884,7 @@ class Security:
         # The ETag rejects a changed mapping. Don't read between reserving and
         # writing: a lost response or later reopen must not replay the attempt.
         attempted = {**group, "close_attempt": self.c.now}
+        self.require_current_main()
         self.save_group(row, attempted)
         closed = self.mutate(
             "PATCH",
@@ -886,8 +899,7 @@ class Security:
     def write(self, publish, close):
         if not (publish or close):
             return
-        if self.get("/branches/main")["commit"]["sha"] != self.c.workflow_sha:
-            raise ValueError("Security writer is not on current main")
+        self.require_current_main()
         failed = False
         for actions in (
             ("recover", "create") if publish else (),
@@ -936,6 +948,8 @@ class Security:
                             self.close_issue(row, group)
                         else:
                             self.publish(row, group)
+                    except StaleSecurityWriter:
+                        raise
                     except SecurityLimit:
                         continue
                     except SECURITY_ERRORS:
