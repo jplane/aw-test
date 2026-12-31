@@ -553,10 +553,82 @@ class SecurityTests(unittest.TestCase):
             ]
         )
         self.security.save_group = Mock()
+        self.security.read_alert = Mock()
         self.security.mutate = Mock()
         self.security.publish({}, entry)
+        self.security.read_alert.assert_not_called()
         self.security.mutate.assert_not_called()
         self.assertEqual(self.security.save_group.call_args.args[1]["issue"], 4)
+
+    def test_publication_rechecks_all_mapped_alerts_before_reserving(self):
+        entry = group(
+            template="maintainer-hardening", alerts=[["codeql", 1], ["dependabot", 2]]
+        )
+        row = Mock()
+        open_codeql = {
+            "number": 1,
+            "state": "open",
+            "tool": {"name": "CodeQL"},
+            "most_recent_instance": {"ref": MAIN, "state": "open"},
+        }
+        open_dependency = {"number": 2, "state": "open"}
+        codeql_path = "/code-scanning/alerts/1?ref=refs%2Fheads%2Fmain"
+        errors = ValueError("Security source unavailable")
+        for codeql, dependency in (
+            ({**open_codeql, "state": "fixed"}, open_dependency),
+            (
+                {
+                    **open_codeql,
+                    "most_recent_instance": {
+                        "ref": "refs/heads/other",
+                        "state": "open",
+                    },
+                },
+                open_dependency,
+            ),
+            ({**open_codeql, "tool": {"name": "Other scanner"}}, open_dependency),
+            (open_codeql, {**open_dependency, "state": "dismissed"}),
+            (open_codeql, errors),
+            (open_codeql, open_dependency),
+        ):
+            with self.subTest(codeql=codeql, dependency=dependency):
+                self.security.get = Mock(side_effect=[{}, codeql, dependency])
+                self.security.save_group = Mock()
+                self.security.mutate = Mock(return_value={"number": 8})
+                self.security.table.get_entity.reset_mock()
+                reserved = {**entry, "reserved": True}
+                self.security.table.get_entity.return_value = {
+                    "RowKey": KEY,
+                    "payload": json.dumps(
+                        {**reserved, "alerts": sorted(reserved["alerts"])}
+                    ),
+                }
+                if dependency is errors:
+                    with self.assertRaisesRegex(
+                        ValueError, "Security source unavailable"
+                    ):
+                        self.security.publish(row, entry)
+                else:
+                    self.security.publish(row, entry)
+                self.assertEqual(
+                    self.security.get.call_args_list[1].args, (codeql_path,)
+                )
+                if codeql == open_codeql:
+                    self.assertEqual(
+                        self.security.get.call_args_list[2].args,
+                        ("/dependabot/alerts/2",),
+                    )
+                if codeql == open_codeql and dependency == open_dependency:
+                    self.assertEqual(
+                        self.security.save_group.call_args_list[0].args, (row, reserved)
+                    )
+                    self.security.mutate.assert_called_once_with(
+                        "POST", "/issues", public_issue(entry)
+                    )
+                else:
+                    self.security.save_group.assert_not_called()
+                    self.security.table.get_entity.assert_not_called()
+                    self.security.mutate.assert_not_called()
 
     def test_all_alerts_must_be_fixed_on_the_bound_merged_revision(self):
         merged_at = NOW - 120

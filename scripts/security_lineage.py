@@ -358,10 +358,26 @@ class Security:
             or self.get(f"/compare/{base}...{head}?per_page=1")["status"] == "ahead"
         )
 
-    def fixed_alert(self, source, number):
+    def read_alert(self, source, number):
         path = f"{SOURCES[source]}/{number}"
         params = "?" + urlencode({"ref": MAIN}) if source == "codeql" else ""
-        alert = self.get(path + params)
+        return self.get(path + params)
+
+    def alert_is_open(self, source, number):
+        alert = self.read_alert(source, number)
+        if alert["number"] != number or alert["state"] != "open":
+            return False
+        if source != "codeql":
+            return True
+        instance = alert.get("most_recent_instance") or {}
+        return (
+            (alert.get("tool") or {}).get("name") == "CodeQL"
+            and instance.get("ref") == MAIN
+            and instance.get("state") == "open"
+        )
+
+    def fixed_alert(self, source, number):
+        alert = self.read_alert(source, number)
         fixed_at = timestamp(alert.get("fixed_at"))
         if alert["number"] != number or alert["state"] != "fixed" or not fixed_at:
             return None
@@ -720,8 +736,13 @@ class Security:
             if len(matches) == 1:
                 self.save_group(row, {**group, "issue": matches[0]["number"]})
             return
-        # A lost POST response is ambiguous. Reserve first and never blindly retry.
         self.get("/labels/security")
+        if not all(
+            self.alert_is_open(source, number)
+            for source, number in sorted(group["alerts"])
+        ):
+            return
+        # A lost POST response is ambiguous. Reserve first and never blindly retry.
         self.save_group(row, {**group, "reserved": True})
         row = self.table.get_entity("groups", group["key"])
         reserved = decode_group(row)
