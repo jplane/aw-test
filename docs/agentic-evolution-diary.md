@@ -70,6 +70,10 @@ found stale approvals could crowd out valid creates and malformed security
 state could stall the ordinary checkpoint. Preview and batch selection now
 exclude stale approvals, and invalid security state falls back to a load warning
 without interrupting ordinary lineage.
+The [subsequent review](https://github.com/jplane/aw-test/pull/199#pullrequestreview-6577279127)
+flagged stale private links in archived PR and merge rows. The collector now
+removes those links after a successful binding read or when collection is
+disabled, so they no longer drive Finalize. Ordinary links are preserved.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)

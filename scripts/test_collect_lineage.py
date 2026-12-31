@@ -196,6 +196,104 @@ class RunHistoryTests(unittest.TestCase):
                 state = self.table.get_entity("control", "current")
                 self.assertEqual(json.loads(state["security"]), expected)
 
+    def test_archived_private_links_stop_driving_finalize_when_removed_or_disabled(
+        self,
+    ):
+        self.history_with_boundaries(6)
+        merged_at = self.now - 10 * collect.DAY
+        head = "a" * 40
+        groups = [
+            (None, {"issue": 7}),
+            (None, {"issue": 8, "pulls": {"71": head, "72": "b" * 40}}),
+        ]
+        snapshot = {
+            "generated_at": collect.iso(self.now),
+            "issues": {
+                "data": [
+                    {
+                        "number": n,
+                        "title": f"Issue {n}",
+                        "labels": [],
+                        "created_at": collect.iso(merged_at - 1),
+                    }
+                    for n in (7, 8, 9)
+                ]
+            },
+        }
+        for enabled, error, expected in (
+            (
+                "true",
+                ValueError("Private bindings unavailable"),
+                {70: [7], 71: [8], 72: [8]},
+            ),
+            ("true", None, {71: [8]}),
+            ("false", None, {}),
+        ):
+            with self.subTest(enabled=enabled, error=error):
+                for pr, security_issues, issues in (
+                    (70, [7], [9]),
+                    (71, [8], []),
+                    (72, [8], []),
+                ):
+                    link = {
+                        "pr": pr,
+                        "issues": issues,
+                        "security_issues": security_issues,
+                    }
+                    self.collector.save(
+                        "pulls",
+                        pr,
+                        {**link, "open": False, "head": head, "closed": merged_at},
+                    )
+                    self.collector.save(
+                        "merges",
+                        pr,
+                        {
+                            **link,
+                            "sha": head,
+                            "merged": merged_at,
+                            "complete": True,
+                            "parts": {"app": None},
+                            **({"head": head} if pr == 72 else {}),
+                        },
+                    )
+                with (
+                    patch.dict(
+                        collect.os.environ,
+                        {
+                            "FACTORY_SECURITY_COLLECT": enabled,
+                            "FACTORY_SECURITY_REFRESH": "false",
+                        },
+                    ),
+                    patch.object(
+                        collect.Security,
+                        "groups",
+                        return_value=groups,
+                        side_effect=error,
+                    ),
+                    patch.object(self.collector, "bound_issue", return_value=False),
+                    patch.object(self.collector, "pull") as read_pull,
+                ):
+                    self.reconcile()
+                read_pull.assert_not_called()
+                self.assert_reconciled()
+                history = read_lineage(self.table)
+                for item in (*history["merges"], *history["pulls"].values()):
+                    self.assertEqual(
+                        item.get("security_issues"), expected.get(item["pr"])
+                    )
+                lanes = {
+                    item["number"]: item for item in project(snapshot, history)["items"]
+                }
+                self.assertEqual(lanes[9]["status"], "Awaiting deployment")
+                for issue in (7, 8):
+                    prs = [pr for pr, issues in expected.items() if issue in issues]
+                    self.assertEqual(lanes[issue]["merged"], prs)
+                    self.assertEqual(
+                        lanes[issue]["status"],
+                        "Awaiting deployment" if prs else "Untriaged",
+                    )
+
     def test_preview_failure_and_rule_limit_preserve_loaded_count(self):
         self.history_with_boundaries(6)
         with (

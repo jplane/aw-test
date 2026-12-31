@@ -149,8 +149,10 @@ table updates for operator edits.
 
 To stop writes, unset publication and closure and cancel any in-flight
 writer run. Leave collection enabled for HUD visibility, or unset it as
-well to remove the projection on the next lineage run. Preserve the private
-mappings for reconciliation. This rollout does not change required checks,
+well to remove the projection and its private PR links on the next successful
+lineage run. When collection is enabled, a successful binding read also
+removes saved links that no longer match. Preserve the private mappings
+for reconciliation. This rollout does not change required checks,
 package feeds, alert settings or Dependabot security-update PRs.
 
 ## Dependency maintenance

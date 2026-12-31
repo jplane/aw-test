@@ -601,6 +601,7 @@ class Collector:
             }
             if private_ids:
                 new["security_issues"] = sorted(private_ids)
+                new["head"] = head
             try:
                 old = json.loads(
                     self.table.get_entity("merges", str(number))["payload"]
@@ -730,6 +731,23 @@ class Collector:
         self.save("issues", number, info)
         self.seen.add(number)
 
+    def trim_security_links(self, item, head):
+        if self.security_bindings is None or not item.get("security_issues"):
+            return False
+        allowed = {
+            issue
+            for issue, expected in self.security_bindings.get(item["pr"], ())
+            if expected == head
+        }
+        remaining = sorted(allowed.intersection(item["security_issues"]))
+        if remaining == item["security_issues"]:
+            return False
+        if remaining:
+            item["security_issues"] = remaining
+        else:
+            item.pop("security_issues")
+        return True
+
     def reconcile(self):
         self.seen = set()
         # A failed or overlapping pass must never expose only part of a release graph.
@@ -765,12 +783,18 @@ class Collector:
         runs = self.runs(run for _, run in self.rows("runs"))
         worker_links = {r["pr"]: r["issue"] for r in runs if r.get("pr")}
         pulls = set(worker_links)
+        saved_heads = {}
         for _, pull in self.rows("pulls"):
+            number = pull["pr"]
+            if number in (self.security_bindings or {}):
+                saved_heads[number] = pull.get("head")
+            if self.trim_security_links(pull, pull.get("head")):
+                self.save("pulls", number, pull)
             # A previously open PR can leave both listings between passes.
             if pull["open"]:
-                pulls.add(pull["pr"])
-            elif pull.get("off_main") or worker_links.get(pull["pr"]) in pull["issues"]:
-                pulls.discard(pull["pr"])
+                pulls.add(number)
+            elif pull.get("off_main") or worker_links.get(number) in pull["issues"]:
+                pulls.discard(number)
         for item in self.pages(f"/issues?state=all&since={iso(self.since)}"):
             if "pull_request" in item:
                 pulls.add(item["number"])
@@ -815,7 +839,12 @@ class Collector:
 
         for _, merge in self.rows("merges"):
             retired = retire_unresolved_relay(merge)
-            if confirm(merge, releases, compare) or retired:
+            trimmed = self.trim_security_links(
+                merge, merge.get("head", saved_heads.get(merge["pr"]))
+            )
+            if trimmed and not merge.get("security_issues"):
+                merge.pop("head", None)
+            if confirm(merge, releases, compare) or retired or trimmed:
                 self.save("merges", merge["pr"], merge)
         self.prune()
         if security and os.getenv("FACTORY_SECURITY_REFRESH") == "true":
