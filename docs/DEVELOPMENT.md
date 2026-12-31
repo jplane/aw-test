@@ -120,8 +120,10 @@ table updates for operator edits.
    Generated issues tell contributors to write `Related to #N` instead.
    A same-repository PR to `main` whose author has the maintain or admin role
    and whose description says `Related to #N` is bound to issue N at its
-   current head by the collector and the closure writer. An open PR blocks
-   closure; a closed, unmerged PR is ignored. A reviewed private `pulls` entry
+   current head by the collector and the closure writer. Use that phrase
+   only in a PR that is part of the fix: every bound PR must merge before the
+   alert is fixed, so an unrelated one blocks closure until its description
+   is edited. An open PR blocks closure; a closed, unmerged PR is ignored. A reviewed private `pulls` entry
    for the same PR takes precedence, and closure stores discovered bindings
    with its attempt. Factory worker PRs link through admission receipts. Other
    PRs still need a private `pulls` binding. Discovery fails closed: a read

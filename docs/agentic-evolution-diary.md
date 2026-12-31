@@ -28,6 +28,11 @@ issue bodies now state the `Related to` convention. Closure still requires
 fixed alerts, analysis or dependency evidence and serving evidence; the
 binding only says which merged PRs must be part of that proof.
 
+The phrase has to be reserved for fix PRs. This change's own PR first
+mentioned both pilot issues that way; once merged, it would have become a
+required fix PR merged after the alerts were fixed and blocked both closures.
+Such a mistake fails closed and clears when the description is edited.
+
 A user with write access can edit a maintainer's PR description to add the
 reference. That PR still needs a maintainer merge and full verification, so
 the change does not let a non-maintainer close an issue. The closure pilots
