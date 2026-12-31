@@ -884,12 +884,22 @@ function render() {
   ]
     .filter(Boolean)
     .join(" · ");
-  main.replaceChildren(...{ flow: board, focus: queue, age: ageMatrix }[view]());
+  main.replaceChildren(...layout(view));
   if (restore) {
     const target = Array.from(main.querySelectorAll("[data-key],a")).find((el) =>
       active.dataset.key ? el.dataset.key === active.dataset.key : active.href && el.href === active.href,
     );
     (target || main).focus({ preventScroll: true });
+  }
+}
+function layout(name) {
+  switch (name) {
+    case "focus":
+      return queue();
+    case "age":
+      return ageMatrix();
+    default:
+      return board();
   }
 }
 function navigate(next, lane = stage, number = selected, replace = false) {
