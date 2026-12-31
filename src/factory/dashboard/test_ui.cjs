@@ -106,6 +106,28 @@ test("age excludes untracked work from time buckets but keeps it accessible", as
   assert.match(ui.elements.dialog.textContent, /Export project list/);
 });
 
+test("unknown or inherited view names fall back to the board", async () => {
+  for (const name of ["constructor", "toString", "__proto__", "missing"]) {
+    const ui = await setup(fixture(), { hash: `#view=${name}` });
+    assert.equal(ui.elements.hud.className, "board");
+    assert.equal(ui.elements.flow.getAttribute("aria-pressed"), "true");
+    assert.ok(ui.control("issue-440"));
+  }
+});
+
+test("layout dispatch renders the board for unknown or inherited names", async () => {
+  const ui = await setup();
+  const board = ui.app.layout("flow").map((node) => node.textContent);
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty", "missing", undefined]) {
+    const nodes = ui.app.layout(name);
+    assert.deepEqual(
+      nodes.map((node) => node.textContent),
+      board,
+      String(name),
+    );
+  }
+});
+
 test("filters apply across layouts, and alerts can leave an unrelated filter", async () => {
   const ui = await setup();
   ui.elements.filter.value = "keyboard";
