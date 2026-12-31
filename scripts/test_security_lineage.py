@@ -271,6 +271,82 @@ class SecurityTests(unittest.TestCase):
         self.security.publish.assert_called_once()
         self.security.close_issue.assert_called_once()
 
+    def test_maintainer_related_pulls_bind_their_current_head(self):
+        def pull(number, body="Related to #8", login="maintainer", **overrides):
+            return {
+                "base": {"repo": {"full_name": REPO}, "ref": "main"},
+                "head": {"sha": f"{number:x}" * 40, "repo": {"full_name": REPO}},
+                "state": "closed",
+                "merged": True,
+                "body": body,
+                "user": {"login": login, "type": "User"},
+                **overrides,
+            }
+
+        def reference(number, repo=REPO, pull_request=True):
+            source = {"number": number, "repository": {"full_name": repo}}
+            if pull_request:
+                source["pull_request"] = {"url": "fixture"}
+            return {"event": "cross-referenced", "source": {"issue": source}}
+
+        values = {
+            "/pulls/1": pull(1, body="Context\n\nrelated to #8."),
+            "/pulls/2": pull(2, state="open", merged=False),
+            "/pulls/3": pull(3, login="writer"),
+            "/pulls/4": pull(4, body="Related to #80"),
+            "/pulls/5": pull(5, body="Fixes #8"),
+            "/pulls/6": pull(6, merged=False),
+            "/pulls/7": pull(7, head={"sha": HEAD, "repo": {"full_name": "a/b"}}),
+            "/pulls/9": pull(9, user={"login": "copilot-swe-agent", "type": "Bot"}),
+            "/pulls/10": pull(10, base={"repo": {"full_name": REPO}, "ref": "dev"}),
+            "/collaborators/maintainer/permission": {"role_name": "maintain"},
+            "/collaborators/writer/permission": {"role_name": "write"},
+        }
+        timeline = [reference(n) for n in (1, 2, 3, 4, 5, 6, 7, 9, 10, 1)]
+        timeline += [reference(11, pull_request=False), reference(12, repo="a/b")]
+        timeline.append({"event": "commented"})
+        self.security.get = Mock(side_effect=values.__getitem__)
+        self.security.pages = Mock(return_value=timeline)
+        reviewed = group(issue=8, pulls={"2": HEAD})
+        closed = group(issue=12, closed_at=NOW)
+        linked = self.security.link_maintainer_pulls(
+            [("row", reviewed), ("closed", closed), ("unpublished", group())]
+        )
+        self.assertEqual(
+            linked[0], ("row", {**reviewed, "pulls": {"1": "1" * 40, "2": HEAD}})
+        )
+        self.assertEqual(linked[1:], [("closed", closed), ("unpublished", group())])
+        self.security.pages.assert_called_once_with("/issues/8/timeline")
+        permission_reads = [
+            call.args[0]
+            for call in self.security.get.call_args_list
+            if call.args[0].startswith("/collaborators/")
+        ]
+        self.assertEqual(sorted(permission_reads), sorted(set(permission_reads)))
+        self.assertEqual(
+            self.security.bindings(linked), {1: [(8, "1" * 40)], 2: [(8, HEAD)]}
+        )
+        self.security.related_pulls.clear()
+        self.security.pages.return_value = [reference(n) for n in range(1, 13)]
+        with self.assertRaisesRegex(ValueError, "Too many related PRs"):
+            self.security.link_maintainer_pulls([("row", reviewed)])
+
+    def test_writer_links_maintainer_pulls_only_for_closure(self):
+        row = Mock(metadata={"etag": "matched"})
+        self.security.get = Mock(return_value={"commit": {"sha": MERGE}})
+        self.security.groups = Mock(return_value=[(row, group(issue=8))])
+        self.security.link_maintainer_pulls = Mock(return_value=[])
+        self.security.decisions = Mock(return_value=({}, []))
+        self.security.write(True, False)
+        self.security.link_maintainer_pulls.assert_not_called()
+        self.security.write(False, True)
+        self.security.link_maintainer_pulls.assert_called_once_with(
+            [(row, group(issue=8))]
+        )
+        self.security.decisions.assert_called_with(
+            [], verify=True, plan_publication=False
+        )
+
     def test_final_verification_and_issue_update_hold_the_deployment_claim(self):
         table = Table()
         original = {"verified": {"source_sha": MERGE}}
@@ -588,6 +664,7 @@ class SecurityTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", json.dumps(fields))
         self.assertIn("`fixture-package` to at least `1.2.3`", fields["body"])
         self.assertEqual(fields["labels"], ["security"])
+        self.assertIn("`Related to`", fields["body"])
         with self.assertRaises(ValueError):
             group(package="hello`\nraw restricted text")
 

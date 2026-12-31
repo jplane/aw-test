@@ -766,7 +766,7 @@ class Collector:
             security = Security(self, security_dependency_reader(self.github))
             security.deadline = time.monotonic() + 10
             try:
-                groups = list(security.groups())
+                groups = security.link_maintainer_pulls(security.groups())
                 self.security_bindings = security.bindings(groups)
                 previous["tracked"] = sorted(
                     g["issue"] for _, g in groups if "issue" in g
@@ -860,7 +860,7 @@ class Collector:
                 self.state["security"] = json.dumps(projection)
                 try:
                     security.discover(groups, alerts)
-                    groups = list(security.groups())
+                    groups = security.link_maintainer_pulls(security.groups())
                 except SecurityLimit:
                     pass
                 except SECURITY_ERRORS:

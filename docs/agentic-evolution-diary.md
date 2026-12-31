@@ -7,6 +7,32 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-31: Link maintainer security fixes without a private table edit
+
+The first live security issues showed that a fix written by a maintainer
+did not count toward closure unless someone also added a hidden binding to
+the private Azure Table. The hosted worker could not refresh the npm
+lockfile for [#201](https://github.com/jplane/aw-test/issues/201) because
+the package proxy returned HTTP 403 inside its sandbox, and
+[#202](https://github.com/jplane/aw-test/issues/202) is maintainer-only by
+template, so both pilots depend on maintainer PRs such as
+[#203](https://github.com/jplane/aw-test/pull/203). A maintainer is unlikely
+to remember an off-GitHub step at merge time.
+
+The collector and the closure writer now discover same-repository PRs to
+`main` that reference a security issue with `Related to #N`, and bind those
+whose author has the maintain or admin role at the PR's current head.
+Reviewed private bindings still win. An open linked PR blocks closure and a
+closed, unmerged one is ignored. Discovery errors fail closed. Generated
+issue bodies now state the `Related to` convention. Closure still requires
+fixed alerts, analysis or dependency evidence and serving evidence; the
+binding only says which merged PRs must be part of that proof.
+
+A user with write access can edit a maintainer's PR description to add the
+reference. That PR still needs a maintainer merge and full verification, so
+the change does not let a non-maintainer close an issue. The closure pilots
+for #201 and #202 remain pending, and `FACTORY_SECURITY_CLOSE` stays unset.
+
 ## 2026-12-31: Route eligible security fixes through the existing factory
 
 Stage 3A follows [the informational rollout](https://github.com/jplane/aw-test/pull/198).

@@ -22,6 +22,8 @@ MAIN = "refs/heads/main"
 BOT_ID = 41898282
 LIMIT = 500
 ACTION_LIMIT = 5
+MAINTAINER_ROLES = {"admin", "maintain"}
+RELATED_PULL_LIMIT = 10
 SECURITY_ERRORS = (
     AzureError,
     KeyError,
@@ -128,10 +130,18 @@ def public_issue(group):
         )
     return {
         "title": title,
-        "body": f"{body}\n\nDo not close on merge; wait for verification.\n\n"
+        "body": f"{body}\n\nIn the pull request description, write `Related to` "
+        "followed by this issue's number. Never use a closing keyword such as "
+        "`Fixes`. Do not close on merge; wait for verification.\n\n"
         f"<!-- factory-remediation:{group['key']} -->",
         "labels": ["security"],
     }
+
+
+def related_to(body, issue):
+    return isinstance(body, str) and bool(
+        re.search(rf"(?i)\brelated to #{issue}(?![0-9])", body)
+    )
 
 
 def is_security_issue(item):
@@ -212,6 +222,8 @@ class Security:
         self.table = collector.service.get_table_client(TABLE)
         self.deadline = time.monotonic() + 90
         self.signatures = {}
+        self.related_pulls = {}
+        self.maintainers = {}
 
     def reader(self, path):
         return (
@@ -273,6 +285,63 @@ class Security:
                 for pr, head in group.get("pulls", {}).items():
                     result.setdefault(int(pr), []).append((issue, head))
         return result
+
+    def maintainer(self, user):
+        login = (user or {}).get("login")
+        if (user or {}).get("type") != "User" or not (
+            isinstance(login, str)
+            and re.fullmatch(r"[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}", login)
+        ):
+            return False
+        if login not in self.maintainers:
+            role = self.get(f"/collaborators/{login}/permission").get("role_name")
+            self.maintainers[login] = role in MAINTAINER_ROLES
+        return self.maintainers[login]
+
+    def maintainer_pulls(self, issue):
+        """Same-repository PRs to main whose maintainer author wrote `Related to #N`."""
+        if issue in self.related_pulls:
+            return self.related_pulls[issue]
+        candidates = set()
+        for event in self.pages(f"/issues/{issue}/timeline"):
+            source = (event.get("source") or {}).get("issue") or {}
+            if (
+                event.get("event") == "cross-referenced"
+                and isinstance(source.get("pull_request"), dict)
+                and (source.get("repository") or {}).get("full_name") == REPO
+                and positive(source.get("number"))
+            ):
+                candidates.add(source["number"])
+        if len(candidates) > RELATED_PULL_LIMIT:
+            raise ValueError("Too many related PRs to verify")
+        found = {}
+        for number in sorted(candidates):
+            pull = self.get(f"/pulls/{number}")
+            head = pull["head"]
+            if (
+                pull["base"]["repo"]["full_name"] == REPO
+                and pull["base"]["ref"] == "main"
+                and (head.get("repo") or {}).get("full_name") == REPO
+                and sha(head["sha"])
+                and (pull["state"] == "open" or pull["merged"] is True)
+                and related_to(pull.get("body"), issue)
+                and self.maintainer(pull.get("user"))
+            ):
+                found[str(number)] = head["sha"]
+        self.related_pulls[issue] = found
+        return found
+
+    def link_maintainer_pulls(self, groups):
+        """Add maintainer PR bindings in memory; reviewed private bindings win."""
+        linked = []
+        for row, group in groups:
+            issue = group.get("issue")
+            if issue and type(group.get("closed_at")) is not int:
+                pulls = {**self.maintainer_pulls(issue), **group.get("pulls", {})}
+                if pulls != group.get("pulls", {}):
+                    group = {**group, "pulls": pulls}
+            linked.append((row, group))
+        return linked
 
     @contextmanager
     def deployment_claim(self, component, claim):
@@ -910,8 +979,11 @@ class Security:
                 continue
             self.deadline = time.monotonic() + 90
             try:
+                groups = list(self.groups())
+                if actions == ("close",):
+                    groups = self.link_maintainer_pulls(groups)
                 projection, decisions = self.decisions(
-                    list(self.groups()),
+                    groups,
                     verify=actions == ("close",),
                     plan_publication=actions != ("close",),
                 )

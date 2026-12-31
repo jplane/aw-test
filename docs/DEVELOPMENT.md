@@ -89,7 +89,7 @@ Authorized maintainers manage these records in the private Azure Table:
 | Partition | Row key | JSON `payload` |
 | --- | --- | --- |
 | `rules` | Random, opaque 32-character lowercase hex key | `source`, `template`, `match`. CodeQL matches exact rule ID and file path; Dependabot matches exact ecosystem, manifest path, package and first patched version. Approve a rule only when all matches share a fix and the template is safe to publish. |
-| `groups` | Opaque key; discovered groups use the rule's key | `alerts` as `[source, number]` pairs, `template`, optional `issue` for existing work, `pulls` as PR number strings mapped to reviewed head SHAs. The collector marks discovered groups `rule_generated: true`; the writer requires that rule and its exact alert match to remain current. To opt a manual group into publication set `publish: true`; dependency templates also require `package`, `version` and, for Python, `project`. |
+| `groups` | Opaque key; discovered groups use the rule's key | `alerts` as `[source, number]` pairs, `template`, optional `issue` for existing work, `pulls` as PR number strings mapped to reviewed head SHAs, for PRs not linked automatically. The collector marks discovered groups `rule_generated: true`; the writer requires that rule and its exact alert match to remain current. To opt a manual group into publication set `publish: true`; dependency templates also require `package`, `version` and, for Python, `project`. |
 | `control` | `preview` | Collector-owned decisions for review: issues it would create or close. |
 
 Supported templates are `frontend-npm` (frontend npm lockfile), `python`
@@ -117,6 +117,16 @@ table updates for operator edits.
    message. If links or issue labels change, refresh the integrity check
    before merging: a GitHub check is attached to the commit, not the labels
    or the final message entered at merge.
+   Generated issues tell contributors to write `Related to #N` instead.
+   A same-repository PR to `main` whose author has the maintain or admin role
+   and whose description says `Related to #N` is bound to issue N at its
+   current head by the collector and the closure writer. An open PR blocks
+   closure; a closed, unmerged PR is ignored. A reviewed private `pulls` entry
+   for the same PR takes precedence, and closure stores discovered bindings
+   with its attempt. Factory worker PRs link through admission receipts. Other
+   PRs still need a private `pulls` binding. Discovery fails closed: a read
+   error or more than 10 cross-referencing PRs marks security data
+   unavailable and skips closure.
 3. Verify a real fix from each source with closure off. CodeQL requires a
    matching successful analysis on `main` that contains the merged fix.
    Dependabot does not supply a revision-bound graph receipt: after confirming
