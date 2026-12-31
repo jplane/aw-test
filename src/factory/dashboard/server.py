@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from features.workflows import enrich_snapshot
@@ -123,6 +123,17 @@ class GitHub:
                     "etag": response.headers.get("ETag"),
                     "remaining": response.headers.get("X-RateLimit-Remaining"),
                 }
+                if path.startswith("/dependabot/alerts") and result["truncated"]:
+                    link = re.search(
+                        r'<([^>]+)>;\s*rel="next"', response.headers.get("Link", "")
+                    )
+                    cursor = (
+                        parse_qs(urlsplit(link[1]).query).get("after") if link else None
+                    )
+                    if cursor and len(cursor) == 1 and len(cursor[0]) <= 1024:
+                        result["next_cursor"] = urlencode(
+                            {"per_page": 100, "after": cursor[0]}
+                        )
                 with self._cache_lock:
                     if path not in self.cache and len(self.cache) >= 512:
                         self.cache.pop(next(iter(self.cache)))

@@ -6,6 +6,7 @@ on:
     types: [completed]
   schedule:
     - cron: "7,22,37,52 * * * *"
+    - cron: "21 2 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -30,6 +31,7 @@ jobs:
       issues: read
       pull-requests: read
       contents: read
+      security-events: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,4 +52,50 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LINEAGE_ENDPOINT: ${{ vars.LINEAGE_ENDPOINT }}
+          FACTORY_SECURITY_COLLECT: ${{ vars.FACTORY_SECURITY_COLLECT }}
+          FACTORY_SECURITY_REFRESH: ${{ github.event_name != 'workflow_run' }}
+          FACTORY_DEPENDABOT_READ_TOKEN: ${{ github.event_name != 'workflow_run' && vars.FACTORY_SECURITY_COLLECT == 'true' && secrets.FACTORY_DEPENDABOT_READ_TOKEN || '' }}
         run: uv run --project src/factory --locked --no-dev python scripts/collect_lineage.py
+
+  security-issues:
+    needs: reconcile
+    if: >-
+      github.repository == 'jplane/aw-test' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 && vars.FACTORY_SECURITY_COLLECT == 'true' &&
+      (github.event_name == 'workflow_dispatch' || github.event.schedule == '21 2 * * *') &&
+      (vars.FACTORY_SECURITY_PUBLISH == 'true' || vars.FACTORY_SECURITY_CLOSE == 'true')
+    concurrency:
+      group: factory-security-issues
+      cancel-in-progress: false
+    environment: aw-test-dev-lineage
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      issues: write
+      contents: read
+      pull-requests: read
+      security-events: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.21"
+          python-version: "3.13"
+      - run: uv sync --project src/factory --locked --no-dev
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Recheck and reconcile issue decisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAGE_ENDPOINT: ${{ vars.LINEAGE_ENDPOINT }}
+          FACTORY_SECURITY_PUBLISH: ${{ vars.FACTORY_SECURITY_PUBLISH }}
+          FACTORY_SECURITY_CLOSE: ${{ vars.FACTORY_SECURITY_CLOSE }}
+          FACTORY_DEPENDABOT_READ_TOKEN: ${{ secrets.FACTORY_DEPENDABOT_READ_TOKEN }}
+        run: uv run --project src/factory --locked --no-dev python scripts/collect_lineage.py --security-write

@@ -7,6 +7,27 @@ approval gates. The [development guide](DEVELOPMENT.md) explains how to work on
 the app. Neither a roadmap entry nor a workflow file proves that a capability
 is enabled or has worked in a live run.
 
+## 2026-12-31: Route eligible security fixes through the existing factory
+
+Stage 3A follows [the informational rollout](https://github.com/jplane/aw-test/pull/198).
+The design keeps raw alerts in GitHub and associations in a collector-only
+table. The HUD receives a count and verification state rather than a second
+security feed. Normal worker admission, validation, shipping metrics and
+manual merges stay in place; security issues do not close on merge.
+
+The [GH-AW Issue Triage pattern](https://github.github.com/gh-aw/gallery/ai-issue-triage/)
+was evaluated. Unlike open-issue triage, restricted security intake uses
+exact maintainer-approved grouping rules and fixed public templates. The
+collector and separately gated issue writer are deterministic so an agent
+does not receive alert data or choose what to disclose. The existing GH-AW
+worker retains its safe outputs and gains the non-closing relationship rule.
+
+Collection, publication and closure remain off. The
+[operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
+requires private preview, live permission and table-isolation checks, and
+one real fix per alert source before enabling closure. No alert or deployment
+was changed by this implementation.
+
 ## 2026-12-30: Activate informational CodeQL and dependency visibility
 
 After [PR #197](https://github.com/jplane/aw-test/pull/197) was manually merged,

@@ -22,7 +22,7 @@ resource service 'Microsoft.Storage/storageAccounts/tableServices@2023-05-01' = 
   name: 'default'
 }
 
-resource tables 'Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01' = [for name in ['deploymentsapp', 'deploymentsdashboard', 'factorylineage']: {
+resource tables 'Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01' = [for name in ['deploymentsapp', 'deploymentsdashboard', 'factorylineage', 'factorysecurity']: {
   parent: service
   name: name
 }]
@@ -37,11 +37,11 @@ resource dashboardReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' =
   }
 }]
 
-resource lineageRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [0, 1, 2]: {
+resource lineageRoles 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for index in [0, 1, 2, 3]: {
   scope: tables[index]
   name: guid(tables[index].id, lineagePrincipalId, 'lineage')
   properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', index == 2 ? '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3' : '76199698-9eea-4c19-bc75-cec21354c6b6')
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', index >= 2 ? '0a9a7e1f-b9d0-4cc4-a60d-0319b160aaa3' : '76199698-9eea-4c19-bc75-cec21354c6b6')
     principalId: lineagePrincipalId
     principalType: 'ServicePrincipal'
   }

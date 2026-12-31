@@ -435,8 +435,23 @@ test("attention distinguishes an empty queue from failed sources", async () => {
       json: async () => (url === "/api/snapshot" ? clean : evidence(url)),
     }),
   });
+
   assert.doesNotMatch(text(failed), /Nothing waiting/);
   assert.match(failed.control("attention").textContent, /—/);
+});
+
+test("untracked security alerts use one attention entry and link to GitHub", async () => {
+  const data = fixture();
+  data.flow.items.find((issue) => issue.number === 433).security = true;
+  data.flow.attention = [
+    { security: true, action: "Security alerts need triage", reason: "3 untracked" },
+  ];
+  const ui = await setup(data, { hash: "#filter=status%3Asecurity" });
+  assert.match(ui.control("issue-433").textContent, /Security/);
+  assert.equal(ui.control("issue-438"), undefined);
+  assert.match(ui.control("attention").textContent, /Needs attention\s*1/);
+  ui.control("attention-security-0").click();
+  assert.match(ui.elements.dialog.textContent, /GitHub Security.*3 untracked/);
 });
 
 test("deployment totals show app and dashboard counts without a relay", async () => {

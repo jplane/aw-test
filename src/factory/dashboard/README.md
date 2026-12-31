@@ -32,6 +32,10 @@ and incomplete attention coverage; it is not treated as a failed required check
 or an approval requirement.
 **Deployments** shows pending work, verified history, serving revisions and
 publication links. **Activity** opens worker and workflow status.
+`status:security` filters security work. When Stage 3A collection is active,
+**Needs attention** can show one count of untracked security alerts with a
+link to GitHub Security. **Finalize** includes open security fixes awaiting
+verification after merge and any required deployment.
 
 Every source follows one rule. The HUD shows whatever loaded, and `—` only
 when there is nothing to show. If a load fails or times out, it says

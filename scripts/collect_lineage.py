@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from azure.core import MatchConditions
-from azure.core.exceptions import ResourceNotFoundError
+from azure.core.exceptions import AzureError, ResourceNotFoundError
 from azure.data.tables import TableServiceClient
 from azure.identity import AzureCliCredential
 
@@ -32,6 +32,17 @@ from lineage import (
     readiness_checks,
     timestamp,
     validation_start,
+)
+from security_lineage import Security, SecurityLimit
+
+SECURITY_ERRORS = (
+    AzureError,
+    KeyError,
+    TypeError,
+    ValueError,
+    OSError,
+    TimeoutError,
+    subprocess.SubprocessError,
 )
 
 
@@ -149,6 +160,8 @@ class Collector:
         self.service = service
         self.table = service.get_table_client("factorylineage")
         self.github = github
+        self.workflow_sha = os.getenv("GITHUB_WORKFLOW_SHA")
+        self.security_bindings = {}
         self.now = int(time.time())
         self.deadline = time.monotonic() + 480
         self.run_pages_left = 100
@@ -490,6 +503,11 @@ class Collector:
         ):
             ids.add(worker)
         head = pr["head"]["sha"]
+        ids.update(
+            issue
+            for issue, expected in self.security_bindings.get(number, [])
+            if head == expected
+        )
         item = {
             "pr": number,
             "issues": sorted(ids),
@@ -638,6 +656,21 @@ class Collector:
             match_condition=MatchConditions.IfNotModified,
         )
         self.state = self.table.get_entity("control", "current")
+        security = None
+        groups = []
+        if os.getenv("FACTORY_SECURITY_COLLECT") == "true":
+            security = Security(self, security_dependency_reader(self.github))
+            try:
+                groups = list(security.groups())
+                self.security_bindings = security.bindings(groups)
+            except SecurityLimit:
+                self.state["security"] = "{}"
+                security = None
+            except SECURITY_ERRORS:
+                self.security_failed()
+                security = None
+        else:
+            self.state["security"] = "{}"
         runs = self.runs(run for _, run in self.rows("runs"))
         worker_links = {r["pr"]: r["issue"] for r in runs if r.get("pr")}
         pulls = set(worker_links)
@@ -655,6 +688,12 @@ class Collector:
         pulls.update(p["number"] for p in self.pages("/pulls?state=open&base=main"))
         for number in sorted(pulls):
             self.pull(number, worker_links)
+        bindings_failed = False
+        for number in sorted(self.security_bindings.keys() - pulls):
+            try:
+                self.pull(number, worker_links)
+            except SECURITY_ERRORS:
+                bindings_failed = True
         releases = []
         start_ms = max(self.start, self.now - 7 * DAY) * 1000
         for component in COMPONENTS:
@@ -693,6 +732,22 @@ class Collector:
             if confirm(merge, releases, compare) or retired:
                 self.save("merges", merge["pr"], merge)
         self.prune()
+        if bindings_failed:
+            self.security_failed()
+        elif security and os.getenv("FACTORY_SECURITY_REFRESH") == "true":
+            security.deadline = time.monotonic() + 90
+            try:
+                alerts = security.open_alerts()
+                security.discover(groups, alerts)
+                projection, decisions = security.decisions(
+                    list(security.groups()), alerts=alerts
+                )
+                security.preview(decisions)
+                self.state["security"] = json.dumps(projection)
+            except SecurityLimit:
+                self.state["security"] = "{}"
+            except SECURITY_ERRORS:
+                self.security_failed()
         self.state.update(
             checked=self.now,
             writing=False,
@@ -703,6 +758,12 @@ class Collector:
             self.state,
             etag=self.state.metadata["etag"],
             match_condition=MatchConditions.IfNotModified,
+        )
+
+    def security_failed(self):
+        previous = json.loads(self.state.get("security", "{}"))
+        self.state["security"] = json.dumps(
+            {"error": True, "waiting": previous.get("waiting", {})}
         )
 
     def prune(self):
@@ -766,6 +827,11 @@ class Collector:
                     break
 
 
+def security_dependency_reader(github):
+    token = os.getenv("FACTORY_DEPENDABOT_READ_TOKEN")
+    return server.GitHub(token) if token else github
+
+
 if __name__ == "__main__":
     endpoint = os.environ["LINEAGE_ENDPOINT"]
     if not re.fullmatch(r"https://[a-z0-9]+\.table\.core\.windows\.net/?", endpoint):
@@ -777,4 +843,15 @@ if __name__ == "__main__":
         connection_timeout=5,
         read_timeout=10,
     ) as service:
-        Collector(service, server.GitHub(os.environ["GH_TOKEN"])).reconcile()
+        github = server.GitHub(os.environ["GH_TOKEN"])
+        collector = Collector(service, github)
+        if sys.argv[1:] == ["--security-write"]:
+            try:
+                Security(collector, security_dependency_reader(github)).write(
+                    publish=os.getenv("FACTORY_SECURITY_PUBLISH") == "true",
+                    close=os.getenv("FACTORY_SECURITY_CLOSE") == "true",
+                )
+            except SECURITY_ERRORS:
+                sys.exit("Security issue reconciliation failed; inspect private state.")
+        else:
+            collector.reconcile()

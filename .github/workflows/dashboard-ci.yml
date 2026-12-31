@@ -60,6 +60,7 @@ jobs:
           files=(
             scripts/azure*.py scripts/release_evidence.py scripts/test_azure*.py
             scripts/{collect_lineage,test_collect_lineage}.py
+            scripts/{security_lineage,test_security_lineage}.py
             src/factory/dashboard/{lineage,test_lineage}.py
             scripts/learn_identity.py scripts/test_learn_identity.py
             scripts/factory_otel_identity.py scripts/test_factory_otel_identity.py

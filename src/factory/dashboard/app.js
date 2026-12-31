@@ -130,7 +130,10 @@ const ageOf = (row) => (row.since ? clock() - row.since : null);
 const items = () =>
   snapshot.flow.items.filter(
     (row) =>
-      !filter || `#${row.number} ${row.title} ${row.status}`.toLowerCase().includes(filter.toLowerCase()),
+      !filter ||
+      (filter.toLowerCase() === "status:security"
+        ? row.security
+        : `#${row.number} ${row.title} ${row.status}`.toLowerCase().includes(filter.toLowerCase())),
   );
 const list = (name) => items().filter((i) => i.stage === name);
 const tone = (i) =>
@@ -378,7 +381,8 @@ function alertButton(a) {
   const action = () => {
     if ($("dialog").open) $("dialog").close();
     const issue = snapshot.flow.items.find((i) => i.number === a.issue);
-    if (issue) {
+    if (a.security) modal(a.action, row(gh("GitHub Security", "security"), a.reason));
+    else if (issue) {
       filter = "";
       navigate("focus", issue.stage, issue.number);
     } else if (a.pr) modal(a.action, row(prLink(a.pr)));
@@ -398,7 +402,7 @@ function alertButton(a) {
     .join(" · ");
   return button(
     "row",
-    `attention-${a.issue || a.run || a.finding || "other"}-${a.pr || 0}`,
+    `attention-${a.security ? "security" : a.issue || a.run || a.finding || "other"}-${a.pr || 0}`,
     action,
     span(`symbol ${type}`, icon(type === "review" ? "approve" : type)),
     span("", bold(a.action), small(summary)),
@@ -554,7 +558,7 @@ function card(i) {
     `card panel ${tone(i)}-edge`,
     `issue-${i.number}`,
     () => pick(i),
-    span("row spread meta", `#${i.number}`, span("", elapsed(ageOf(i)))),
+    span("row spread meta", i.security ? `#${i.number} · Security` : `#${i.number}`, span("", elapsed(ageOf(i)))),
     bold(i.title),
     span("row spread", tag(i), i.pr && small(`PR ${i.pr}`)),
   );

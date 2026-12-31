@@ -46,6 +46,33 @@ def fixture():
 
 
 class FlowTests(unittest.TestCase):
+    def test_security_attention_and_post_deployment_wait_do_not_change_delivery(self):
+        snapshot = fixture()
+        snapshot["issues"]["data"][0]["labels"].append({"name": "security"})
+        history = {
+            "cutover": NOW - 45 * DAY,
+            "checked": NOW,
+            "merges": [
+                {
+                    "pr": 9,
+                    "issues": [7],
+                    "merged": NOW - 60,
+                    "complete": True,
+                    "parts": {},
+                }
+            ],
+            "security": {"checked": NOW, "untracked": 3, "waiting": {"7": NOW - 60}},
+        }
+        flow = project(snapshot, history)
+        self.assertEqual(flow["items"][0]["status"], "Awaiting security verification")
+        self.assertTrue(flow["items"][0]["security"])
+        self.assertEqual(flow["pending"], [])
+        self.assertEqual(flow["attention"][0]["reason"], "3 untracked")
+        history["security"]["checked"] = NOW - DAY
+        flow = project(snapshot, history)
+        self.assertTrue(flow["load_error"])
+        self.assertFalse(flow["attention"])
+
     def test_human_approval_is_optional_and_change_requests_remain_visible(self):
         github = Mock()
         pr = {

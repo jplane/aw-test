@@ -338,9 +338,27 @@ def project(snapshot, history=None):
     pr_states = {}
     live_links = set()
     alerts = []
+    security = history.get("security", {})
+    security_checked = security.get("checked", 0)
+    security_error = bool(
+        security.get("error") or (security_checked and now - security_checked > 45 * 60)
+    )
+    if (
+        not security_error
+        and 0 < security_checked <= now
+        and security.get("untracked", 0) > 0
+    ):
+        alerts.append(
+            {
+                "security": True,
+                "action": "Security alerts need triage",
+                "reason": f"{security['untracked']} untracked",
+            }
+        )
     # One flag for anything that failed to load. usage_window reports usage.
     load_error = bool(
         history.get("error")
+        or security_error
         or history.get("read_error")
         or snapshot.get("admission_incomplete")
         or any(run.get("admission_pending") for run in history.get("runs", []))
@@ -472,6 +490,8 @@ def project(snapshot, history=None):
             "title": issue["title"],
             "prs": [pr["number"] for pr in prs],
         }
+        if any(label.get("name") == "security" for label in issue["labels"]):
+            details["security"] = True
         if worker:
             details["run"] = worker["id"]
             details["attempt"] = worker["attempt"]
@@ -512,16 +532,24 @@ def project(snapshot, history=None):
             )
         elif number in merged and number not in stale_issues:
             if number not in pending:
-                continue
-            stage, status = "approve", "Awaiting deployment"
-            since = max(
-                (
-                    merge["merged"]
-                    for merge in history.get("merges", [])
-                    if merge["pr"] in pending[number]
-                ),
-                default=None,
-            )
+                since = security.get("waiting", {}).get(str(number))
+                if not since or number not in known_issues:
+                    continue
+                stage, status = "approve", "Awaiting security verification"
+                if now - since >= DAY:
+                    alerts.append(
+                        {"issue": number, "action": "Review security verification"}
+                    )
+            else:
+                stage, status = "approve", "Awaiting deployment"
+                since = max(
+                    (
+                        merge["merged"]
+                        for merge in history.get("merges", [])
+                        if merge["pr"] in pending[number]
+                    ),
+                    default=None,
+                )
         elif number not in known_issues and number in pending:
             stage, status, since = "approve", "Awaiting deployment", None
         elif (

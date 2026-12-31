@@ -330,6 +330,9 @@ not appropriate for every worker PR. In the PR body, add an `Issue
 relationships` section and classify each issue independently:
 
 - Use `Closes #N` only when this PR fully satisfies that issue's requirements.
+- Exception: for an issue labeled `security`, always use `Related to #N`, even
+  for a complete fix. Never use a closing keyword for that issue in the PR,
+  commits or GitHub development links. Verification owns closure after merge.
 - Use `Related to #N` when the issue is relevant but remains unresolved,
   including partial implementation or research-only work.
 - Omit incidental issue mentions from this section. Mentioning an issue in

@@ -149,6 +149,23 @@ class RunHistoryTests(unittest.TestCase):
         self.reconcile()
         self.assert_reconciled()
 
+    def test_security_source_failure_does_not_hold_back_lineage_checkpoint(self):
+        self.history_with_boundaries(6)
+        with (
+            patch.dict(
+                collect.os.environ,
+                {
+                    "FACTORY_SECURITY_COLLECT": "true",
+                    "FACTORY_SECURITY_REFRESH": "true",
+                },
+            ),
+            patch.object(collect.Security, "groups", return_value=[]),
+            patch.object(collect.Security, "open_alerts", side_effect=ValueError),
+        ):
+            self.reconcile()
+        self.assert_reconciled()
+        self.assertTrue(read_lineage(self.table)["security"]["error"])
+
     def test_recursive_splits_preserve_both_sides_of_window_boundaries(self):
         self.history_with_boundaries(2001)
         usage = self.reconcile()
