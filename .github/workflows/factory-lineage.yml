@@ -65,7 +65,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' || github.event.schedule == '21 2 * * *') &&
       (vars.FACTORY_SECURITY_PUBLISH == 'true' || vars.FACTORY_SECURITY_CLOSE == 'true')
     concurrency:
-      group: factory-security-issues
+      group: factory-lineage
       cancel-in-progress: false
     environment: aw-test-dev-lineage
     runs-on: ubuntu-latest

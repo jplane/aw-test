@@ -49,10 +49,103 @@ class SecurityTests(unittest.TestCase):
         bindings = [(None, group(issue=8, pulls={"9": HEAD}))]
         self.assertEqual(self.security.bindings(bindings), {9: [(8, HEAD)]})
         projection, decisions = self.security.decisions(bindings)
-        self.assertEqual(projection, {"checked": NOW, "untracked": 1, "waiting": {}})
+        self.assertEqual(projection, {"checked": NOW, "untracked": 1})
         self.assertEqual(decisions, [])
         self.security.get.return_value["state"] = "closed"
         self.assertEqual(self.security.decisions(bindings)[0]["untracked"], 2)
+
+    def test_invalid_private_shapes_fall_back(self):
+        with self.assertRaises(ValueError):
+            decode_group({"RowKey": KEY, "payload": "[]"})
+        for pulls in (None, [], "bad"):
+            with self.assertRaises(ValueError):
+                group(pulls=pulls)
+
+    def test_verification_error_keeps_known_count_and_independent_intake(self):
+        alerts = {("codeql", 1): NOW - DAY, ("dependabot", 2): NOW - DAY}
+        mapped = group(issue=8, alerts=[["codeql", 3]])
+        self.security.get = Mock(
+            return_value={"state": "open", "labels": [{"name": "security"}]}
+        )
+        self.security.verified = Mock(
+            side_effect=ValueError("verification unavailable")
+        )
+        entries = [(None, mapped), (None, group())]
+        projection, decisions = self.security.decisions(entries, alerts=alerts)
+        self.assertEqual(projection, {"checked": NOW, "untracked": 2, "error": True})
+        self.assertEqual([action for action, *_ in decisions], ["create"])
+        self.security.verified.reset_mock()
+        projection, decisions = self.security.decisions(
+            entries, alerts=alerts, verify=False
+        )
+        self.security.verified.assert_not_called()
+        self.assertNotIn("error", projection)
+
+    def test_recovery_batch_does_not_consume_create_or_close_quota(self):
+        row = Mock(metadata={"etag": "matched"})
+        self.security.table.get_entity.return_value = row
+        self.security.get = Mock(return_value={"commit": {"sha": MERGE}})
+        self.security.groups = Mock(return_value=[])
+        self.security.decisions = Mock(
+            return_value=(
+                {},
+                [
+                    *(("recover", row, group(reserved=True)) for _ in range(6)),
+                    ("create", row, group()),
+                    ("close", row, group(issue=8)),
+                ],
+            )
+        )
+        self.security.publish = Mock()
+        self.security.close_issue = Mock()
+        self.security.write(True, True)
+        self.assertEqual(self.security.publish.call_count, 6)
+        self.security.close_issue.assert_called_once()
+
+    def test_recent_open_link_or_incomplete_checkpoint_blocks_closure(self):
+        entry = group(issue=8)
+        self.security.open_links = Mock(return_value={8})
+        self.security.get = Mock(
+            return_value={"state": "open", "labels": [{"name": "security"}]}
+        )
+        self.security.checkpoint = Mock(return_value="current")
+        self.security.save_group = Mock()
+        self.security.mutate = Mock()
+        self.security.close_issue(None, entry)
+        self.security.open_links.return_value = set()
+        self.security.checkpoint.return_value = None
+        self.security.close_issue(None, entry)
+        self.security.checkpoint.side_effect = ["first", "changed"]
+        self.security.verified = Mock(return_value=True)
+        self.security.close_issue(None, entry)
+        self.security.save_group.assert_not_called()
+        self.security.mutate.assert_not_called()
+
+    def test_close_records_attempt_and_receipt_and_cannot_replay(self):
+        entry = group(issue=8)
+        row = Mock()
+        self.security.open_links = Mock(return_value=set())
+        self.security.get = Mock(
+            return_value={"state": "open", "labels": [{"name": "security"}]}
+        )
+        self.security.checkpoint = Mock(return_value="current")
+        self.security.verified = Mock(return_value=True)
+        reserved = {**entry, "close_attempt": NOW}
+        self.security.table.get_entity.return_value = {
+            "RowKey": KEY,
+            "payload": json.dumps({**reserved, "alerts": sorted(reserved["alerts"])}),
+        }
+        self.security.save_group = Mock()
+        self.security.mutate = Mock(return_value={"number": 8, "state": "closed"})
+        self.security.close_issue(row, entry)
+        self.assertEqual(
+            self.security.save_group.call_args_list[0].args, (row, reserved)
+        )
+        self.assertEqual(
+            self.security.save_group.call_args.args[1], {**reserved, "closed_at": NOW}
+        )
+        self.security.close_issue(row, reserved)
+        self.security.mutate.assert_called_once()
 
     def test_open_alert_cursor_pagination_does_not_publish_partial_zero(self):
         reader = self.security.dependency_reader
@@ -92,7 +185,21 @@ class SecurityTests(unittest.TestCase):
             ("codeql", 1): ("private/rule", "private/path"),
             ("codeql", 2): ("private/rule", "private/path"),
             ("codeql", 3): ("private/rule", "different/path"),
+            **{("codeql", i): ("wide/rule", "wide/path") for i in range(4, 55)},
         }
+        self.security.table.query_entities.return_value.insert(
+            0,
+            {
+                "RowKey": "2" * 32,
+                "payload": json.dumps(
+                    {
+                        "source": "codeql",
+                        "match": ["wide/rule", "wide/path"],
+                        "template": "maintainer-hardening",
+                    }
+                ),
+            },
+        )
         self.security.discover([], dict.fromkeys(self.security.signatures, NOW))
         self.security.table.create_entity.assert_called_once()
         created = decode_group(self.security.table.create_entity.call_args.args[0])
@@ -159,10 +266,25 @@ class SecurityTests(unittest.TestCase):
                 "most_recent_instance": instance,
             },
             "/dependabot/alerts/2": dependabot,
+            "/pulls/10": {"state": "closed", "merged": False},
         }
+        collections = {
+            "runs": [(None, {"pr": 10, "issue": 8})],
+            "pulls": [(None, {"pr": 10, "issues": [8], "head": HEAD})],
+        }
+        self.collector.rows.side_effect = lambda part: collections.get(part, [])
         self.security.get = Mock(side_effect=values.__getitem__)
         self.security.pages = Mock(return_value=[analysis])
         self.assertTrue(self.security.verified(entry, merges))
+        self.assertFalse(
+            self.security.verified({**entry, "dependency_evidence": None}, merges)
+        )
+        self.assertFalse(
+            self.security.verified({**entry, "dependency_evidence": {"2": []}}, merges)
+        )
+        self.assertFalse(
+            self.security.verified({**entry, "pulls": {"9": HEAD, "10": HEAD}}, merges)
+        )
         for record, key, invalid in (
             (dependabot, "state", "dismissed"),
             (dependabot, "fixed_at", iso(merged_at - 1)),
@@ -181,6 +303,23 @@ class SecurityTests(unittest.TestCase):
             "payload": json.dumps({"verified": {"source_sha": MERGE}})
         }
         self.assertTrue(self.security.verified(entry, merges))
+        different = "c" * 40
+        values[f"/compare/{MERGE}...{different}?per_page=1"] = {"status": "ahead"}
+        current.return_value = {
+            "payload": json.dumps({"verified": {"source_sha": different}})
+        }
+        self.assertFalse(self.security.verified(entry, merges))
+        reviewed = {
+            **entry,
+            "serving_evidence": {
+                "app": {
+                    "sha": different,
+                    "observed_at": fixed,
+                    "alerts": [["codeql", 2], ["dependabot", 2]],
+                }
+            },
+        }
+        self.assertTrue(self.security.verified(reviewed, merges))
         current.return_value = {
             "payload": json.dumps(
                 {"verified": {"source_sha": MERGE}, "rollback_hold": 1}

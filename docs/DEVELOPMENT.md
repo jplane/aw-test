@@ -70,6 +70,8 @@ Stage 3A connects CodeQL and Dependabot to regular issues without making
 GitHub Security public. The lineage collector counts open alerts that still
 have no open, mapped security issue after 24 hours. The HUD displays one
 **Needs attention** entry linking to GitHub Security; it has no alert token.
+Counts expire after 12 hours to tolerate observed GitHub schedule gaps; a
+trusted manual dispatch can refresh them sooner.
 Use `status:security` for the issue view. A linked issue remains in
 **Finalize** after deployment while verification is pending.
 
@@ -108,16 +110,29 @@ table updates for operator edits.
 2. Ensure the repository has a `security` label. After preview review set
    `FACTORY_SECURITY_PUBLISH=true` for bounded daily or manual issue creation.
    Maintainers still control `factory:ready`, protected changes and merges.
-   Never use closing keywords or closing development links for these issues.
+   The required integrity check rejects closing references in reviewed PRs.
+   Do not add closing references after validation or in the final merge
+   message. If links or issue labels change, refresh the integrity check
+   before merging: a GitHub check is attached to the commit, not the labels
+   or the final message entered at merge.
 3. Verify a real fix from each source with closure off. CodeQL requires a
    matching successful analysis on `main` that contains the merged fix.
    Dependabot does not supply a revision-bound graph receipt: after confirming
    the refreshed dependency inventory, add private `dependency_evidence` to
    the group keyed by alert number, with `sha` and ISO `observed_at`. GitHub
-   must still report the alert fixed. Also confirm current serving revision
-   includes the fix if it requires deployment. Only after both pilots pass
-   review, set `FACTORY_SECURITY_CLOSE=true` and confirm once-only closure.
-   Dismissals, missing proof or rollback never count as fixes.
+   must still report the alert fixed. For each affected component, use alert
+   evidence for the exact serving revision. If the scan or graph receipt is
+   for a different commit, a maintainer must independently verify the actual
+   serving revision and record private `serving_evidence` keyed by component
+   (`app` or `dashboard`), with `sha`, ISO `observed_at`, and the verified
+   `alerts` as `[source, number]` pairs. Ancestry alone is insufficient.
+   Only after both pilots pass review, set `FACTORY_SECURITY_CLOSE=true`.
+   The writer requires a stable, complete lineage checkpoint and records a
+   `close_attempt` before sending the write and `closed_at` after confirmation.
+   Reopening does not rearm it. To rearm, review current evidence and clear
+   both fields in a conditional private-table update. An unconfirmed attempt
+   requires operator reconciliation before rearming. Dismissals, missing
+   proof and rollback never count as fixes.
 
 To stop writes, unset publication and closure and cancel any in-flight
 writer run. Leave collection enabled for HUD visibility, or unset it as

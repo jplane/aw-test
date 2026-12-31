@@ -339,15 +339,13 @@ def project(snapshot, history=None):
     live_links = set()
     alerts = []
     security = history.get("security", {})
+    security_tracked = set(security.get("tracked", []))
     security_checked = security.get("checked", 0)
+    security_fresh = 0 < security_checked <= now <= security_checked + 12 * 3600
     security_error = bool(
-        security.get("error") or (security_checked and now - security_checked > 45 * 60)
+        security.get("error") or (security_checked and not security_fresh)
     )
-    if (
-        not security_error
-        and 0 < security_checked <= now
-        and security.get("untracked", 0) > 0
-    ):
+    if security_fresh and security.get("untracked", 0) > 0:
         alerts.append(
             {
                 "security": True,
@@ -532,9 +530,21 @@ def project(snapshot, history=None):
             )
         elif number in merged and number not in stale_issues:
             if number not in pending:
-                since = security.get("waiting", {}).get(str(number))
-                if not since or number not in known_issues:
+                if (
+                    number not in security_tracked
+                    or number not in known_issues
+                    or not details.get("security")
+                ):
                     continue
+                since = max(
+                    at
+                    for merge in history["merges"]
+                    if number in merge["issues"]
+                    for at in (
+                        merge["merged"],
+                        *(p["at"] for p in merge["parts"].values()),
+                    )
+                )
                 stage, status = "approve", "Awaiting security verification"
                 if now - since >= DAY:
                     alerts.append(

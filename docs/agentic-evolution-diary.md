@@ -22,6 +22,13 @@ collector and separately gated issue writer are deterministic so an agent
 does not receive alert data or choose what to disclose. The existing GH-AW
 worker retains its safe outputs and gains the non-closing relationship rule.
 
+[Review of PR #199](https://github.com/jplane/aw-test/pull/199) found that
+worker instructions did not enforce that rule and a descendant deployment
+could contain a revert. The existing integrity check now validates closing
+references; closure requires evidence at the exact serving revision, remains
+one-shot even after a reopen, and is isolated from intake and HUD refresh
+failures. The live proof and verification pilots remain pending.
+
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
 requires private preview, live permission and table-isolation checks, and

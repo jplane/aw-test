@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from azure.core import MatchConditions
-from azure.core.exceptions import AzureError, ResourceNotFoundError
+from azure.core.exceptions import ResourceNotFoundError
 from azure.data.tables import TableServiceClient
 from azure.identity import AzureCliCredential
 
@@ -33,17 +33,7 @@ from lineage import (
     timestamp,
     validation_start,
 )
-from security_lineage import Security, SecurityLimit
-
-SECURITY_ERRORS = (
-    AzureError,
-    KeyError,
-    TypeError,
-    ValueError,
-    OSError,
-    TimeoutError,
-    subprocess.SubprocessError,
-)
+from security_lineage import SECURITY_ERRORS, Security, SecurityLimit
 
 
 def iso(seconds):
@@ -162,6 +152,7 @@ class Collector:
         self.github = github
         self.workflow_sha = os.getenv("GITHUB_WORKFLOW_SHA")
         self.security_bindings = {}
+        self.security_binding_failed = False
         self.now = int(time.time())
         self.deadline = time.monotonic() + 480
         self.run_pages_left = 100
@@ -503,11 +494,15 @@ class Collector:
         ):
             ids.add(worker)
         head = pr["head"]["sha"]
-        ids.update(
-            issue
-            for issue, expected in self.security_bindings.get(number, [])
-            if head == expected
-        )
+        for issue, expected in self.security_bindings.get(number, []):
+            if head != expected or issue in ids:
+                continue
+            try:
+                self.issue(issue)
+            except SECURITY_ERRORS:
+                self.security_binding_failed = True
+            else:
+                ids.add(issue)
         item = {
             "pr": number,
             "issues": sorted(ids),
@@ -663,6 +658,11 @@ class Collector:
             try:
                 groups = list(security.groups())
                 self.security_bindings = security.bindings(groups)
+                previous = json.loads(self.state.get("security", "{}"))
+                previous["tracked"] = sorted(
+                    g["issue"] for _, g in groups if "issue" in g
+                )
+                self.state["security"] = json.dumps(previous)
             except SecurityLimit:
                 self.state["security"] = "{}"
                 security = None
@@ -688,12 +688,11 @@ class Collector:
         pulls.update(p["number"] for p in self.pages("/pulls?state=open&base=main"))
         for number in sorted(pulls):
             self.pull(number, worker_links)
-        bindings_failed = False
         for number in sorted(self.security_bindings.keys() - pulls):
             try:
                 self.pull(number, worker_links)
             except SECURITY_ERRORS:
-                bindings_failed = True
+                self.security_binding_failed = True
         releases = []
         start_ms = max(self.start, self.now - 7 * DAY) * 1000
         for component in COMPONENTS:
@@ -732,15 +731,15 @@ class Collector:
             if confirm(merge, releases, compare) or retired:
                 self.save("merges", merge["pr"], merge)
         self.prune()
-        if bindings_failed:
-            self.security_failed()
-        elif security and os.getenv("FACTORY_SECURITY_REFRESH") == "true":
+        if security and os.getenv("FACTORY_SECURITY_REFRESH") == "true":
             security.deadline = time.monotonic() + 90
             try:
                 alerts = security.open_alerts()
                 security.discover(groups, alerts)
-                projection, decisions = security.decisions(
-                    list(security.groups()), alerts=alerts
+                groups = list(security.groups())
+                projection, decisions = security.decisions(groups, alerts=alerts)
+                projection["tracked"] = sorted(
+                    g["issue"] for _, g in groups if "issue" in g
                 )
                 security.preview(decisions)
                 self.state["security"] = json.dumps(projection)
@@ -748,6 +747,8 @@ class Collector:
                 self.state["security"] = "{}"
             except SECURITY_ERRORS:
                 self.security_failed()
+        if self.security_binding_failed:
+            self.security_failed()
         self.state.update(
             checked=self.now,
             writing=False,
@@ -762,9 +763,7 @@ class Collector:
 
     def security_failed(self):
         previous = json.loads(self.state.get("security", "{}"))
-        self.state["security"] = json.dumps(
-            {"error": True, "waiting": previous.get("waiting", {})}
-        )
+        self.state["security"] = json.dumps({**previous, "error": True})
 
     def prune(self):
         before = self.now - 30 * DAY

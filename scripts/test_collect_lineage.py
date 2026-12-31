@@ -906,6 +906,37 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(saved["validation_at"], collector.now - 30)
         self.assertLessEqual(sanitize.call_args.args[2], collector.deadline - 3)
 
+    def test_inaccessible_private_binding_does_not_drop_an_ordinary_pull(self):
+        table = Table()
+        service = Mock()
+        service.get_table_client.return_value = table
+        github = Mock()
+        collector = collect.Collector(service, github)
+        head = "b" * 40
+        collector.security_bindings = {72: [(80, head), (81, head)]}
+        github.get.return_value = {
+            "data": {
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "head": {"ref": "maintainer/fix", "sha": head},
+                "state": "open",
+                "created_at": collect.iso(collector.now - 300),
+            }
+        }
+
+        def issue(number):
+            if number == 80:
+                raise ValueError("Issue unavailable")
+
+        with (
+            patch.object(collect, "closing_issues", return_value={71}),
+            patch.object(collector, "issue", side_effect=issue),
+            patch.object(collector, "pages", return_value=[]),
+        ):
+            collector.pull(72, {})
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["issues"], [71, 81])
+        self.assertTrue(collector.security_binding_failed)
+
     def test_unknown_provenance_preserves_confirmed_gate_for_new_head(self):
         table = Table()
         service = Mock()

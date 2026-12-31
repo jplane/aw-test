@@ -21,6 +21,7 @@ test("integrity gate runs when a pull request is retargeted to main", () => {
 function fixture(files, options = {}) {
   const pr = {
     state: "open", changed_files: files.length,
+    commits: options.messages?.length || 0, body: options.body,
     head: { ref: options.branch || "factory/issue-7", sha: HEAD },
     base: { ref: "main", sha: BASE },
   };
@@ -34,12 +35,18 @@ function fixture(files, options = {}) {
     rest: {
       pulls: {
         listFiles: "files",
+        listCommits: "commits",
         async get() {
           reads += 1;
           if (options.race && reads >= options.race) {
             return { data: { ...pr, head: { ...pr.head, sha: "d".repeat(40) } } };
           }
           return { data: pr };
+        },
+      },
+      issues: {
+        async get({ issue_number }) {
+          return { data: { labels: issue_number === 9 ? [{ name: "security" }] : [] } };
         },
       },
       repos: {
@@ -62,10 +69,32 @@ function fixture(files, options = {}) {
         async update(args) { writes.push(args); },
       },
     },
-    async paginate() { return files; },
+    async paginate(method) {
+      return method === "files" ? files : (options.messages || []).map((message) => ({ commit: { message } }));
+    },
+    async graphql() {
+      return { repository: { pullRequest: { closingIssuesReferences: {
+        pageInfo: { hasNextPage: false },
+        nodes: options.links || [],
+      } } } };
+    },
   };
   return { github, context, pr, writes, expectedHead: HEAD };
 }
+
+test("security issues cannot close through native links, PR bodies or commits", async () => {
+  const native = { number: 9, repository: { nameWithOwner: "jplane/aw-test" },
+    labels: { pageInfo: { hasNextPage: false }, nodes: [{ name: "security" }] } };
+  for (const options of [
+    { links: [native] },
+    { body: "Closes #9" },
+    { messages: ["Fixes jplane/aw-test#9"] },
+    { messages: ["Resolves https://github.com/jplane/aw-test/issues/9"] },
+  ]) {
+    await assert.rejects(checkValidation(fixture([], options)), /must not close on merge/);
+  }
+  await checkValidation(fixture([], { body: "Related to #9\nCloses #8" }));
+});
 
 test("dependency updates keep validation settings while changed settings fail", async () => {
   for (const path of [manifest, "src/app/backend/pyproject.toml",

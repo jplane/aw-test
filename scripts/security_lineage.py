@@ -7,7 +7,7 @@ import time
 from urllib.parse import urlencode
 
 from azure.core import MatchConditions
-from azure.core.exceptions import ResourceExistsError
+from azure.core.exceptions import AzureError, ResourceExistsError
 from lineage import DAY, REPO, positive, timestamp
 
 TABLE = "factorysecurity"
@@ -18,6 +18,14 @@ SOURCES = {
 MAIN = "refs/heads/main"
 BOT_ID = 41898282
 LIMIT = 500
+SECURITY_ERRORS = (
+    AzureError,
+    KeyError,
+    TypeError,
+    ValueError,
+    OSError,
+    subprocess.SubprocessError,
+)
 TEMPLATES = {
     "frontend-npm": (
         "Refresh the frontend dependency lockfile",
@@ -51,7 +59,14 @@ def decode_group(row):
     key = row["RowKey"]
     if not re.fullmatch("[0-9a-f]{32}", key):
         raise ValueError("Invalid security group key")
-    if group.get("template") not in TEMPLATES or not 1 <= len(group["alerts"]) <= 50:
+    if (
+        not isinstance(group, dict)
+        or not isinstance(group.get("pulls", {}), dict)
+        or not isinstance(group.get("alerts"), list)
+        or not isinstance(group.get("template"), str)
+        or group["template"] not in TEMPLATES
+        or not 1 <= len(group["alerts"]) <= 50
+    ):
         raise ValueError("Invalid security group")
     alerts = set()
     for source, number in group["alerts"]:
@@ -239,7 +254,7 @@ class Security:
                 for alert in alerts.keys() - claimed
                 if alert[0] == source and self.signatures[alert] == tuple(signature)
             )
-            if not matches:
+            if not 1 <= len(matches) <= 50:
                 continue
             policy = {field: rule[field] for field in ("template",)}
             if source == "dependabot":
@@ -296,18 +311,25 @@ class Security:
             for _, run in self.c.rows("runs")
             if run.get("issue") == issue and run.get("pr")
         }
-        required = explicit | {
-            pull["pr"]: pull["head"]
-            for _, pull in self.c.rows("pulls")
-            if pull["pr"] in worker_numbers
-            and issue in pull["issues"]
-            and pull["pr"] not in explicit
-            and not pull.get("off_main")
-        }
+        required = dict(explicit)
+        for _, lineage in self.c.rows("pulls"):
+            pr = lineage["pr"]
+            if (
+                pr not in worker_numbers
+                or issue not in lineage["issues"]
+                or pr in explicit
+                or lineage.get("off_main")
+            ):
+                continue
+            pull = self.get(f"/pulls/{pr}")
+            if pull["state"] == "closed" and pull["merged"] is False:
+                continue
+            required[pr] = lineage["head"]
         if not required or not required.keys() <= merges.keys():
             return False
         latest = max(merges[pr]["merged"] for pr in required)
         main = self.get("/branches/main")["commit"]["sha"]
+        revisions = {}
         for pr in sorted(required):
             merge = merges[pr]
             pull = self.get(f"/pulls/{pr}")
@@ -341,6 +363,8 @@ class Security:
                 if (
                     current.get("operation")
                     or current.get("rollback_hold")
+                    or not sha(serving)
+                    or revisions.setdefault(component, serving) != serving
                     or not self.covers(merge["sha"], serving)
                 ):
                     return False
@@ -358,28 +382,37 @@ class Security:
                 if instance.get("ref") != MAIN or instance.get("state") != "fixed":
                     return False
                 analyses = self.pages(f"/code-scanning/analyses{params}")
-                if not any(
-                    analysis.get("ref") == MAIN
-                    and analysis.get("error") == ""
-                    and analysis.get("category") == instance.get("category")
-                    and instance.get("category")
-                    and analysis.get("analysis_key") == instance.get("analysis_key")
-                    and analysis.get("commit_sha") == instance.get("commit_sha")
-                    and analysis.get("tool", {}).get("name") == "CodeQL"
-                    and (timestamp(analysis.get("created_at")) or 0) >= latest
-                    and self.covers(analysis["commit_sha"], main)
-                    and all(
-                        self.covers(merges[pr]["sha"], analysis["commit_sha"])
-                        for pr in required
-                    )
-                    for analysis in analyses
-                ):
+                evidence_sha = next(
+                    (
+                        analysis["commit_sha"]
+                        for analysis in analyses
+                        if analysis.get("ref") == MAIN
+                        and analysis.get("error") == ""
+                        and analysis.get("category") == instance.get("category")
+                        and instance.get("category")
+                        and analysis.get("analysis_key") == instance.get("analysis_key")
+                        and analysis.get("commit_sha") == instance.get("commit_sha")
+                        and analysis.get("tool", {}).get("name") == "CodeQL"
+                        and (timestamp(analysis.get("created_at")) or 0) >= latest
+                        and self.covers(analysis["commit_sha"], main)
+                        and all(
+                            self.covers(merges[pr]["sha"], analysis["commit_sha"])
+                            for pr in required
+                        )
+                    ),
+                    None,
+                )
+                if not evidence_sha:
                     return False
             else:
                 # Dependabot's fixed state is not a revision-bound graph receipt.
-                receipt = group.get("dependency_evidence", {}).get(str(number), {})
+                receipts = group.get("dependency_evidence")
+                receipt = (
+                    receipts.get(str(number)) if isinstance(receipts, dict) else None
+                )
                 if (
-                    (timestamp(receipt.get("observed_at")) or 0) < fixed_at
+                    not isinstance(receipt, dict)
+                    or (timestamp(receipt.get("observed_at")) or 0) < fixed_at
                     or (timestamp(receipt.get("observed_at")) or 0) > self.c.now
                     or not self.covers(receipt.get("sha"), main)
                     or not all(
@@ -388,48 +421,77 @@ class Security:
                     )
                 ):
                     return False
+                evidence_sha = receipt["sha"]
+            for component, serving in revisions.items():
+                if serving == evidence_sha:
+                    continue
+                receipts = group.get("serving_evidence")
+                receipt = (
+                    receipts.get(component) if isinstance(receipts, dict) else None
+                )
+                if (
+                    not isinstance(receipt, dict)
+                    or receipt.get("sha") != serving
+                    or not latest
+                    <= (timestamp(receipt.get("observed_at")) or 0)
+                    <= self.c.now
+                    or not isinstance(receipt.get("alerts"), list)
+                    or [source, number] not in receipt["alerts"]
+                ):
+                    return False
         return True
 
-    def decisions(self, groups, *, alerts=None):
-        alerts = self.open_alerts() if alerts is None else alerts
-        covered, statuses, decisions = set(), {}, []
-        merges = {item["pr"]: item for _, item in self.c.rows("merges")}
-        open_links = {
+    def open_links(self):
+        return {
             issue
             for _, pull in self.c.rows("pulls")
             if pull["open"]
             for issue in pull["issues"]
         }
+
+    def decisions(self, groups, *, alerts=None, verify=True):
+        alerts = self.open_alerts() if alerts is None else alerts
+        covered, decisions, eligible = set(), [], []
+        error = False
+        merges = {}
+        open_links = set()
+        if verify:
+            try:
+                merges = {item["pr"]: item for _, item in self.c.rows("merges")}
+                open_links = self.open_links()
+            except SECURITY_ERRORS:
+                error, verify = True, False
         for row, group in groups:
             issue = group.get("issue")
             active = group["alerts"] & alerts.keys()
             if not issue:
-                if group.get("reserved") or (
-                    group.get("publish") is True and active == group["alerts"]
-                ):
+                if group.get("reserved"):
+                    decisions.append(("recover", row, group))
+                elif group.get("publish") is True and active == group["alerts"]:
                     decisions.append(("create", row, group))
                 continue
-            item = self.get(f"/issues/{issue}")
-            if not is_security_issue(item):
+            try:
+                if not is_security_issue(self.get(f"/issues/{issue}")):
+                    continue
+                covered.update(group["alerts"])
+                if (
+                    verify
+                    and not active
+                    and issue not in open_links
+                    and not group.get("close_attempt")
+                ):
+                    eligible.append((row, group))
+            except SECURITY_ERRORS:
+                covered.update(group["alerts"])
+                error = True
+        for row, group in eligible:
+            try:
+                if self.verified(group, merges):
+                    decisions.append(("close", row, group))
+            except SecurityLimit:
                 continue
-            covered.update(group["alerts"])
-            linked = [merge for merge in merges.values() if issue in merge["issues"]]
-            if linked:
-                settled = all(
-                    m.get("complete") and all(m["parts"].values()) for m in linked
-                )
-                if settled:
-                    at = max(
-                        [m["merged"] for m in linked]
-                        + [p["at"] for m in linked for p in m["parts"].values()]
-                    )
-                    statuses[str(issue)] = at
-                    if (
-                        not active
-                        and issue not in open_links
-                        and self.verified(group, merges)
-                    ):
-                        decisions.append(("close", row, group))
+            except SECURITY_ERRORS:
+                error = True
         return {
             "checked": self.c.now,
             "untracked": sum(
@@ -437,7 +499,7 @@ class Security:
                 for alert, at in alerts.items()
                 if alert not in covered
             ),
-            "waiting": statuses,
+            **({"error": True} if error else {}),
         }, decisions
 
     def preview(self, decisions):
@@ -453,7 +515,7 @@ class Security:
                             "group": group["key"],
                             **(
                                 public_issue(group)
-                                if action == "create"
+                                if action in {"create", "recover"}
                                 else {"issue": group["issue"]}
                             ),
                         }
@@ -517,39 +579,89 @@ class Security:
             raise ValueError("Missing security issue receipt")
         self.save_group(row, {**reserved, "issue": item["number"]})
 
+    def checkpoint(self):
+        row = self.c.table.get_entity("control", "current")
+        if (
+            row.get("writing") is False
+            and row.get("partial") is False
+            and 0 <= self.c.now - row["checked"] <= 30 * 60
+        ):
+            return row.metadata["etag"]
+        return None
+
+    def close_issue(self, row, group):
+        if group.get("close_attempt"):
+            return
+        checkpoint = self.checkpoint()
+        if not checkpoint:
+            return
+        issue = group["issue"]
+        merges = {item["pr"]: item for _, item in self.c.rows("merges")}
+        if (
+            issue in self.open_links()
+            or not is_security_issue(self.get(f"/issues/{issue}"))
+            or not self.verified(group, merges)
+            or self.checkpoint() != checkpoint
+        ):
+            return
+        # Reserve before the write. A lost response or later reopen must not replay it.
+        attempted = {**group, "close_attempt": self.c.now}
+        self.save_group(row, attempted)
+        current = self.table.get_entity("groups", group["key"])
+        if (
+            decode_group(current) != attempted
+            or issue in self.open_links()
+            or self.checkpoint() != checkpoint
+        ):
+            return
+        closed = self.mutate(
+            "PATCH",
+            f"/issues/{issue}",
+            {"state": "closed", "state_reason": "completed"},
+        )
+        if closed.get("number") == issue and closed.get("state") == "closed":
+            current = self.table.get_entity("groups", group["key"])
+            if decode_group(current) == attempted:
+                self.save_group(current, {**attempted, "closed_at": self.c.now})
+
     def write(self, publish, close):
         if not (publish or close):
             return
         if self.get("/branches/main")["commit"]["sha"] != self.c.workflow_sha:
             raise ValueError("Security writer is not on current main")
-        try:
-            _, decisions = self.decisions(list(self.groups()))
-        except SecurityLimit:
-            return
-        decisions = [
-            entry
-            for entry in decisions
-            if (entry[0] == "create" and publish) or (entry[0] == "close" and close)
-        ]
-        for action, row, group in decisions[:5]:
-            if (
-                row.metadata["etag"]
-                != self.table.get_entity("groups", group["key"]).metadata["etag"]
-            ):
+        failed = False
+        for actions in (
+            ("recover", "create") if publish else (),
+            ("close",) if close else (),
+        ):
+            if not actions:
                 continue
-            if action == "create":
-                self.publish(row, group)
-            else:
-                issue = group["issue"]
-                merges = {item["pr"]: item for _, item in self.c.rows("merges")}
-                if (
-                    is_security_issue(self.get(f"/issues/{issue}"))
-                    and self.verified(group, merges)
-                    and row.metadata["etag"]
-                    == self.table.get_entity("groups", group["key"]).metadata["etag"]
-                ):
-                    self.mutate(
-                        "PATCH",
-                        f"/issues/{issue}",
-                        {"state": "closed", "state_reason": "completed"},
-                    )
+            self.deadline = time.monotonic() + 90
+            try:
+                _, decisions = self.decisions(
+                    list(self.groups()), verify=actions == ("close",)
+                )
+            except SecurityLimit:
+                continue
+            except SECURITY_ERRORS:
+                failed = True
+                continue
+            for action in actions:
+                batch = [
+                    (row, group) for kind, row, group in decisions if kind == action
+                ][:5]
+                for row, group in batch:
+                    try:
+                        current = self.table.get_entity("groups", group["key"])
+                        if row.metadata["etag"] != current.metadata["etag"]:
+                            continue
+                        if action == "close":
+                            self.close_issue(row, group)
+                        else:
+                            self.publish(row, group)
+                    except SecurityLimit:
+                        continue
+                    except SECURITY_ERRORS:
+                        failed = True
+        if failed:
+            raise ValueError("Some security issue decisions could not be reconciled")

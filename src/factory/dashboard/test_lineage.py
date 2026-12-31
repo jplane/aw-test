@@ -61,12 +61,16 @@ class FlowTests(unittest.TestCase):
                     "parts": {},
                 }
             ],
-            "security": {"checked": NOW, "untracked": 3, "waiting": {"7": NOW - 60}},
+            "security": {"checked": NOW - 10 * 3600, "untracked": 3, "tracked": [7]},
         }
         flow = project(snapshot, history)
         self.assertEqual(flow["items"][0]["status"], "Awaiting security verification")
         self.assertTrue(flow["items"][0]["security"])
         self.assertEqual(flow["pending"], [])
+        self.assertEqual(flow["attention"][0]["reason"], "3 untracked")
+        history["security"]["error"] = True
+        flow = project(snapshot, history)
+        self.assertTrue(flow["load_error"])
         self.assertEqual(flow["attention"][0]["reason"], "3 untracked")
         history["security"]["checked"] = NOW - DAY
         flow = project(snapshot, history)

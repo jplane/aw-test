@@ -96,13 +96,12 @@ def read_lineage(table):
             security = json.loads(state["security"])
             if not isinstance(security, dict):
                 raise ValueError("Invalid security projection")
-            waiting = security.get("waiting", {})
+            tracked = security.get("tracked", [])
             if (
-                not isinstance(waiting, dict)
-                or len(waiting) > 500
+                not isinstance(tracked, list)
+                or len(tracked) > 500
                 or not all(
-                    re.fullmatch("[1-9][0-9]{0,9}", key) and type(at) is int
-                    for key, at in waiting.items()
+                    type(number) is int and 0 < number < 2**53 for number in tracked
                 )
             ):
                 raise ValueError("Invalid security verification state")
@@ -114,7 +113,7 @@ def read_lineage(table):
                 "untracked": security.get("untracked")
                 if type(security.get("untracked")) is int
                 else 0,
-                "waiting": waiting,
+                "tracked": tracked,
             }
         except (TypeError, ValueError):
             result["security"] = {"error": True}
