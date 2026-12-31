@@ -54,6 +54,8 @@ mapped alert evidence before sending the close request.
 A follow-up keeps previously verified private links on the same PR head
 when a read fails, and completes all closure checks before conditionally
 reserving the write so a failed read cannot strand the reservation.
+Saved private-only PR links now refresh their timing only in the bounded
+private pass, so a timing read failure cannot interrupt the ordinary checkpoint.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)

@@ -1038,6 +1038,42 @@ class CollectorTests(unittest.TestCase):
         bound.assert_called_once_with(113)
         self.assertEqual(collector.state["private_pull_cursor"], 6)
 
+    def test_private_only_timing_reads_stay_in_the_bounded_pass(self):
+        service = Mock()
+        table = service.get_table_client.return_value = Table()
+        collector = collect.Collector(service, Mock())
+        head = "a" * 40
+        timing = {"at_gate": False, "validation_at": collector.now - 90}
+        collector.security_bindings = {72: [(80, head)]}
+        collector.save(
+            "pulls",
+            72,
+            {"head": head, "open": True, "security_issues": [80], **timing},
+        )
+        collector.github.get.return_value = {
+            "data": {
+                "base": {"ref": "main", "repo": {"full_name": collect.REPO}},
+                "head": {"ref": "maintainer/fix", "sha": head},
+                "state": "open",
+                "created_at": collect.iso(collector.now - 300),
+            }
+        }
+        with (
+            patch.object(collect, "closing_issues", return_value=set()),
+            patch.object(collector, "bound_issue", return_value=True),
+            patch.object(
+                collector, "pages", side_effect=ValueError("Checks unavailable")
+            ) as pages,
+        ):
+            collector.pull(72, {})
+            pages.assert_not_called()
+            collector.reconcile_bindings({72}, {})
+            pages.assert_called_once_with(f"/commits/{head}/check-runs", "check_runs")
+            self.assertTrue(collector.security_binding_failed)
+        saved = json.loads(table.get_entity("pulls", "72")["payload"])
+        self.assertEqual(saved["security_issues"], [80])
+        self.assertEqual({key: saved[key] for key in timing}, timing)
+
     def test_unknown_provenance_preserves_confirmed_gate_for_new_head(self):
         table = Table()
         service = Mock()

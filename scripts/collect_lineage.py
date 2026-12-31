@@ -576,7 +576,6 @@ class Collector:
                     continue
                 except SECURITY_ERRORS:
                     self.security_binding_failed = True
-        linked = ids | private_ids
         item = {
             "pr": number,
             "issues": sorted(ids),
@@ -613,7 +612,9 @@ class Collector:
             except ResourceNotFoundError:
                 pass
             self.save("merges", number, new)
-        if linked and (merged or item["open"]):
+        if (ids or (self.security_private_read and private_ids)) and (
+            merged or item["open"]
+        ):
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
             events = []
@@ -682,6 +683,15 @@ class Collector:
                                 "result": event.get("conclusion") or event.get("state"),
                             },
                         )
+        elif (
+            private_ids
+            and item["open"]
+            and previous.get("open")
+            and previous["head"] == head
+        ):
+            for key in ("at_gate", "validation_at", "reopened_at", "last_closed_at"):
+                if key in previous:
+                    item[key] = previous[key]
         self.save("pulls", number, item)
         for issue in ids:
             self.issue(issue)
