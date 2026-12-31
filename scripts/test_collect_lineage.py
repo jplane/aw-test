@@ -166,6 +166,36 @@ class RunHistoryTests(unittest.TestCase):
         self.assert_reconciled()
         self.assertTrue(read_lineage(self.table)["security"]["error"])
 
+    def test_invalid_security_projection_preserves_ordinary_checkpoint(self):
+        self.history_with_boundaries(6)
+        for stored, groups_error, expected in (
+            ("{", ValueError("Security groups unavailable"), {"error": True}),
+            ("[]", None, {"error": True, "tracked": []}),
+        ):
+            with self.subTest(stored=stored):
+                self.table.rows["control", "current"].update(
+                    checked=self.checked, security=stored
+                )
+                with (
+                    patch.dict(
+                        collect.os.environ,
+                        {
+                            "FACTORY_SECURITY_COLLECT": "true",
+                            "FACTORY_SECURITY_REFRESH": "false",
+                        },
+                    ),
+                    patch.object(
+                        collect.Security,
+                        "groups",
+                        return_value=[],
+                        side_effect=groups_error,
+                    ),
+                ):
+                    self.reconcile()
+                self.assert_reconciled()
+                state = self.table.get_entity("control", "current")
+                self.assertEqual(json.loads(state["security"]), expected)
+
     def test_preview_failure_and_rule_limit_preserve_loaded_count(self):
         self.history_with_boundaries(6)
         with (

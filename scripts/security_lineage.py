@@ -192,6 +192,15 @@ def intake_rule(row):
     return source, tuple(signature), policy
 
 
+def matches_approval(group, rule, signatures):
+    if rule is None:
+        return False
+    source, signature, policy = intake_rule(rule)
+    return signatures == {(source, signature)} and all(
+        group.get(key) == value for key, value in policy.items()
+    )
+
+
 class Security:
     def __init__(self, collector, dependency_reader):
         self.c = collector
@@ -315,11 +324,7 @@ class Security:
                 self.signatures[source, number] = alert_signature(source, item)
         return alerts
 
-    def discover(self, groups, alerts):
-        claimed = set().union(*(g["alerts"] for _, g in groups))
-        keys = {g["key"] for _, g in groups}
-        pending = []
-        rule_signatures = set()
+    def rule_rows(self):
         for index, row in enumerate(
             self.table.query_entities("PartitionKey eq 'rules'", results_per_page=100)
         ):
@@ -327,6 +332,14 @@ class Security:
                 raise TimeoutError("Security rules timed out")
             if index >= 100:
                 raise SecurityLimit("Security rule read limit")
+            yield row
+
+    def discover(self, groups, alerts):
+        claimed = set().union(*(g["alerts"] for _, g in groups))
+        keys = {g["key"] for _, g in groups}
+        pending = []
+        rule_signatures = set()
+        for row in self.rule_rows():
             key = row["RowKey"]
             source, signature, policy = intake_rule(row)
             identity = (source, signature)
@@ -616,12 +629,13 @@ class Security:
             for node in links["nodes"]
         )
 
-    def decisions(self, groups, *, alerts=None, verify=True):
+    def decisions(self, groups, *, alerts=None, verify=True, plan_publication=True):
         alerts = self.open_alerts() if alerts is None else alerts
         covered, decisions, eligible = set(), [], []
         error = False
         merges = {}
         open_links = set()
+        rules = None
         if verify:
             try:
                 merges = {item["pr"]: item for _, item in self.c.rows("merges")}
@@ -632,9 +646,31 @@ class Security:
             issue = group.get("issue")
             active = group["alerts"] & alerts.keys()
             if not issue:
+                if not plan_publication:
+                    continue
                 if group.get("reserved"):
                     decisions.append(("recover", row, group))
                 elif group.get("publish") is True and active == group["alerts"]:
+                    if group.get("rule_generated"):
+                        try:
+                            if rules is None:
+                                rules = {}
+                                rules = {
+                                    rule["RowKey"]: rule for rule in self.rule_rows()
+                                }
+                            signatures = {
+                                (source, self.signatures.get((source, number)))
+                                for source, number in active
+                            }
+                            if not matches_approval(
+                                group, rules.get(group["key"]), signatures
+                            ):
+                                continue
+                        except SecurityLimit:
+                            continue
+                        except SECURITY_ERRORS:
+                            error = True
+                            continue
                     decisions.append(("create", row, group))
                 continue
             try:
@@ -761,10 +797,7 @@ class Security:
                 rule = self.table.get_entity("rules", group["key"])
             except ResourceNotFoundError:
                 return
-            approved_source, approved_signature, policy = intake_rule(rule)
-            if signatures != {(approved_source, approved_signature)} or any(
-                group.get(key) != value for key, value in policy.items()
-            ):
+            if not matches_approval(group, rule, signatures):
                 return
         # A lost POST response is ambiguous. Reserve first and never blindly retry.
         self.save_group(row, {**group, "reserved": True})
@@ -865,7 +898,9 @@ class Security:
             self.deadline = time.monotonic() + 90
             try:
                 projection, decisions = self.decisions(
-                    list(self.groups()), verify=actions == ("close",)
+                    list(self.groups()),
+                    verify=actions == ("close",),
+                    plan_publication=actions != ("close",),
                 )
                 failed |= projection.get("error") is True
             except SecurityLimit:

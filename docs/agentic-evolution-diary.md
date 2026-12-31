@@ -65,6 +65,11 @@ limit in the integrity gate. Rule-generated issues now require a current
 exact match and the approved template values. Serving proofs must cover the
 current fix, and the gate validates complete commit inventories beyond the
 REST limit using GraphQL pagination.
+The [follow-up review](https://github.com/jplane/aw-test/pull/199#pullrequestreview-6577046588)
+found stale approvals could crowd out valid creates and malformed security
+state could stall the ordinary checkpoint. Preview and batch selection now
+exclude stale approvals, and invalid security state falls back to a load warning
+without interrupting ordinary lineage.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)

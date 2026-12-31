@@ -144,6 +144,60 @@ class SecurityTests(unittest.TestCase):
             ["recover", *(["create"] * 5), "close"],
         )
 
+    def test_stale_approvals_do_not_take_preview_or_writer_slots(self):
+        row = Mock(metadata={"etag": "matched"})
+        groups = [
+            (
+                row,
+                {
+                    **group(
+                        template="maintainer-hardening",
+                        alerts=[["codeql", number]],
+                        rule_generated=True,
+                    ),
+                    "key": f"{number:032x}",
+                },
+            )
+            for number in range(1, 8)
+        ]
+        valid = groups[-1][1]
+        alerts = {("codeql", number): NOW for number in range(1, 8)}
+        self.security.signatures = {
+            alert: ("rule", f"file-{alert[1]}") for alert in alerts
+        }
+        # The first three approvals are gone; the next three no longer match.
+        self.security.table.query_entities.return_value = [
+            {
+                "RowKey": item["key"],
+                "payload": json.dumps(
+                    {
+                        "source": "codeql",
+                        "template": "maintainer-hardening",
+                        "match": [
+                            "rule",
+                            f"file-{number}" if item == valid else "old-file",
+                        ],
+                    }
+                ),
+            }
+            for number, (_, item) in enumerate(groups, 1)
+            if number > 3
+        ]
+        _, decisions = self.security.decisions(groups, alerts=alerts)
+        self.security.preview(decisions)
+        payload = self.security.table.upsert_entity.call_args.args[0]["payload"]
+        self.assertEqual(
+            [(item["action"], item["group"]) for item in json.loads(payload)],
+            [("create", valid["key"])],
+        )
+        self.security.groups = Mock(return_value=groups)
+        self.security.open_alerts = Mock(return_value=alerts)
+        self.security.get = Mock(return_value={"commit": {"sha": MERGE}})
+        self.security.table.get_entity.return_value = row
+        self.security.publish = Mock()
+        self.security.write(True, False)
+        self.security.publish.assert_called_once_with(row, valid)
+
     def test_recovery_rotates_past_unresolved_reservations_across_runs(self):
         row = Mock(metadata={"etag": "matched"})
         cursor = {}

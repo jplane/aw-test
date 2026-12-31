@@ -743,22 +743,22 @@ class Collector:
         security = None
         groups = []
         if os.getenv("FACTORY_SECURITY_COLLECT") == "true":
+            previous = self.security_projection()
             self.security_bindings = None
             security = Security(self, security_dependency_reader(self.github))
             security.deadline = time.monotonic() + 10
             try:
                 groups = list(security.groups())
                 self.security_bindings = security.bindings(groups)
-                previous = json.loads(self.state.get("security", "{}"))
                 previous["tracked"] = sorted(
                     g["issue"] for _, g in groups if "issue" in g
                 )
-                self.state["security"] = json.dumps(previous)
             except SecurityLimit:
                 security = None
             except SECURITY_ERRORS:
-                self.security_failed()
+                previous["error"] = True
                 security = None
+            self.state["security"] = json.dumps(previous)
         else:
             self.security_bindings = {}
             self.state["security"] = "{}"
@@ -822,7 +822,9 @@ class Collector:
             security.deadline = time.monotonic() + 90
             try:
                 alerts = security.open_alerts()
-                projection, _ = security.decisions(groups, alerts=alerts, verify=False)
+                projection, _ = security.decisions(
+                    groups, alerts=alerts, verify=False, plan_publication=False
+                )
                 projection["tracked"] = sorted(
                     g["issue"] for _, g in groups if "issue" in g
                 )
@@ -883,9 +885,17 @@ class Collector:
                 if time.monotonic() + 3 >= (self.security_binding_deadline or 0):
                     break
 
+    def security_projection(self):
+        try:
+            previous = json.loads(self.state.get("security", "{}"))
+        except (TypeError, ValueError, RecursionError):
+            return {"error": True}
+        return previous if isinstance(previous, dict) else {"error": True}
+
     def security_failed(self):
-        previous = json.loads(self.state.get("security", "{}"))
-        self.state["security"] = json.dumps({**previous, "error": True})
+        self.state["security"] = json.dumps(
+            {**self.security_projection(), "error": True}
+        )
 
     def prune(self):
         before = self.now - 30 * DAY
