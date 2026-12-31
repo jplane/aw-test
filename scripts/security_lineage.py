@@ -223,6 +223,7 @@ class Security:
         self.deadline = time.monotonic() + 90
         self.signatures = {}
         self.related_pulls = {}
+        self.private_pulls = {}
         self.maintainers = {}
 
     def reader(self, path):
@@ -298,9 +299,9 @@ class Security:
             self.maintainers[login] = role in MAINTAINER_ROLES
         return self.maintainers[login]
 
-    def maintainer_pulls(self, issue):
+    def maintainer_pulls(self, issue, *, refresh=False):
         """Same-repository PRs to main whose maintainer author wrote `Related to #N`."""
-        if issue in self.related_pulls:
+        if not refresh and issue in self.related_pulls:
             return self.related_pulls[issue]
         candidates = set()
         for event in self.pages(f"/issues/{issue}/timeline"):
@@ -336,12 +337,26 @@ class Security:
         linked = []
         for row, group in groups:
             issue = group.get("issue")
-            if issue and type(group.get("closed_at")) is not int:
-                pulls = {**self.maintainer_pulls(issue), **group.get("pulls", {})}
-                if pulls != group.get("pulls", {}):
+            # Skip obsolete issues so their references cannot block active groups.
+            if (
+                issue
+                and type(group.get("closed_at")) is not int
+                and is_security_issue(self.get(f"/issues/{issue}"))
+            ):
+                private = group.get("pulls", {})
+                self.private_pulls[issue] = private
+                pulls = {**self.maintainer_pulls(issue), **private}
+                if pulls != private:
                     group = {**group, "pulls": pulls}
             linked.append((row, group))
         return linked
+
+    def maintainer_links_changed(self, group):
+        """Reread references so a PR linked after planning still blocks closure."""
+        issue = group["issue"]
+        private = self.private_pulls.get(issue, group.get("pulls", {}))
+        current = {**self.maintainer_pulls(issue, refresh=True), **private}
+        return current != group.get("pulls", {})
 
     @contextmanager
     def deployment_claim(self, component, claim):
@@ -943,6 +958,7 @@ class Security:
         if (
             issue in self.open_links()
             or self.live_open_link(group)
+            or self.maintainer_links_changed(group)
             or any(
                 self.fixed_alert(source, number) != evidence
                 for (source, number), evidence in alert_evidence.items()

@@ -271,6 +271,9 @@ class RunHistoryTests(unittest.TestCase):
                         return_value=groups,
                         side_effect=error,
                     ),
+                    patch.object(
+                        collect.Security, "link_maintainer_pulls", side_effect=list
+                    ),
                     patch.object(self.collector, "bound_issue", return_value=False),
                     patch.object(self.collector, "pull") as read_pull,
                 ):
@@ -311,6 +314,11 @@ class RunHistoryTests(unittest.TestCase):
             patch.object(
                 collect.Security, "maintainer_pulls", return_value={"71": head}
             ) as related,
+            patch.object(
+                collect.Security,
+                "get",
+                return_value={"state": "open", "labels": [{"name": "security"}]},
+            ),
             patch.object(self.collector, "pull"),
         ):
             self.reconcile()

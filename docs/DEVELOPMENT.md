@@ -126,9 +126,11 @@ table updates for operator edits.
    is edited. An open PR blocks closure; a closed, unmerged PR is ignored. A reviewed private `pulls` entry
    for the same PR takes precedence, and closure stores discovered bindings
    with its attempt. Factory worker PRs link through admission receipts. Other
-   PRs still need a private `pulls` binding. Discovery fails closed: a read
-   error or more than 10 cross-referencing PRs marks security data
-   unavailable and skips closure.
+   PRs still need a private `pulls` binding. Discovery runs only for open
+   `security` issues and repeats, uncached, just before closure; a new or
+   moved link aborts that closure. Discovery fails closed: a read error or
+   more than 10 cross-referencing PRs marks security data unavailable and
+   skips closure.
 3. Verify a real fix from each source with closure off. CodeQL requires a
    matching successful analysis on `main` that contains the merged fix.
    Dependabot does not supply a revision-bound graph receipt: after confirming

@@ -299,6 +299,9 @@ class SecurityTests(unittest.TestCase):
             "/pulls/7": pull(7, head={"sha": HEAD, "repo": {"full_name": "a/b"}}),
             "/pulls/9": pull(9, user={"login": "copilot-swe-agent", "type": "Bot"}),
             "/pulls/10": pull(10, base={"repo": {"full_name": REPO}, "ref": "dev"}),
+            "/issues/8": {"state": "open", "labels": [{"name": "security"}]},
+            "/issues/13": {"state": "closed", "labels": [{"name": "security"}]},
+            "/issues/14": {"state": "open", "labels": []},
             "/collaborators/maintainer/permission": {"role_name": "maintain"},
             "/collaborators/writer/permission": {"role_name": "write"},
         }
@@ -309,13 +312,19 @@ class SecurityTests(unittest.TestCase):
         self.security.pages = Mock(return_value=timeline)
         reviewed = group(issue=8, pulls={"2": HEAD})
         closed = group(issue=12, closed_at=NOW)
+        obsolete = [group(issue=13, pulls={"3": HEAD}), group(issue=14)]
         linked = self.security.link_maintainer_pulls(
             [("row", reviewed), ("closed", closed), ("unpublished", group())]
+            + [("obsolete", entry) for entry in obsolete]
         )
         self.assertEqual(
             linked[0], ("row", {**reviewed, "pulls": {"1": "1" * 40, "2": HEAD}})
         )
-        self.assertEqual(linked[1:], [("closed", closed), ("unpublished", group())])
+        self.assertEqual(
+            linked[1:],
+            [("closed", closed), ("unpublished", group())]
+            + [("obsolete", entry) for entry in obsolete],
+        )
         self.security.pages.assert_called_once_with("/issues/8/timeline")
         permission_reads = [
             call.args[0]
@@ -324,9 +333,18 @@ class SecurityTests(unittest.TestCase):
         ]
         self.assertEqual(sorted(permission_reads), sorted(set(permission_reads)))
         self.assertEqual(
-            self.security.bindings(linked), {1: [(8, "1" * 40)], 2: [(8, HEAD)]}
+            self.security.bindings(linked),
+            {1: [(8, "1" * 40)], 2: [(8, HEAD)], 3: [(13, HEAD)]},
         )
+        self.assertFalse(self.security.maintainer_links_changed(linked[0][1]))
+        values["/pulls/3"]["user"]["login"] = "maintainer"
+        self.assertTrue(self.security.maintainer_links_changed(linked[0][1]))
+        values["/pulls/3"]["user"]["login"] = "writer"
+        values["/pulls/1"]["head"]["sha"] = MERGE
+        self.assertTrue(self.security.maintainer_links_changed(linked[0][1]))
+        values["/pulls/1"]["head"]["sha"] = "1" * 40
         self.security.related_pulls.clear()
+        self.security.pages.reset_mock()
         self.security.pages.return_value = [reference(n) for n in range(1, 13)]
         with self.assertRaisesRegex(ValueError, "Too many related PRs"):
             self.security.link_maintainer_pulls([("row", reviewed)])
@@ -419,6 +437,7 @@ class SecurityTests(unittest.TestCase):
 
     def test_close_records_attempt_and_receipt_and_cannot_replay(self):
         entry = group(issue=8)
+        self.security.maintainer_pulls = Mock(return_value={})
         row = Mock()
         self.security.open_links = Mock(return_value=set())
         self.security.get = Mock(
@@ -450,6 +469,7 @@ class SecurityTests(unittest.TestCase):
 
     def test_main_advancing_during_final_checks_skips_reservation_and_patch(self):
         entry = group(issue=8)
+        self.security.maintainer_pulls = Mock(return_value={})
         row = Mock()
         self.security.open_links = Mock(return_value=set())
         self.security.get = Mock(
@@ -561,6 +581,8 @@ class SecurityTests(unittest.TestCase):
         for case in (
             "late open link",
             "open links unreadable",
+            "late maintainer link",
+            "maintainer links unreadable",
             "stale checkpoint",
             "checkpoint unreadable",
             "lost label",
@@ -588,6 +610,14 @@ class SecurityTests(unittest.TestCase):
                     ]
                 )
                 self.security.live_open_link = Mock(return_value=False)
+                self.security.maintainer_pulls = Mock(
+                    side_effect=error
+                    if case == "maintainer links unreadable"
+                    else None,
+                    return_value={"10": MERGE}
+                    if case == "late maintainer link"
+                    else {},
+                )
                 final_issue = (
                     {**labelled, "labels": []} if case == "lost label" else labelled
                 )
