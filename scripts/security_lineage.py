@@ -9,7 +9,7 @@ from contextlib import ExitStack, contextmanager
 from urllib.parse import urlencode
 
 from azure.core import MatchConditions
-from azure.core.exceptions import AzureError, ResourceExistsError
+from azure.core.exceptions import AzureError, ResourceExistsError, ResourceNotFoundError
 from lineage import DAY, REPO, linked_issues, positive, timestamp
 from server import factory_issue, targets_main
 
@@ -58,8 +58,11 @@ class DeploymentBusy(ValueError):
     pass
 
 
-def action_batch(decisions, action):
-    return [entry for entry in decisions if entry[0] == action][:ACTION_LIMIT]
+def action_batch(decisions, action, cursor=""):
+    batch = [entry for entry in decisions if entry[0] == action]
+    if action == "recover":
+        batch.sort(key=lambda entry: (entry[2]["key"] <= cursor, entry[2]["key"]))
+    return batch[:ACTION_LIMIT]
 
 
 def sha(value):
@@ -621,7 +624,20 @@ class Security:
             **({"error": True} if error else {}),
         }, decisions
 
+    def recovery_cursor(self, decisions):
+        if not any(action == "recover" for action, _, _ in decisions):
+            return ""
+        try:
+            row = self.table.get_entity("control", "recovery")
+        except ResourceNotFoundError:
+            return ""
+        cursor = row["cursor"]
+        if not isinstance(cursor, str) or not re.fullmatch("[0-9a-f]{32}", cursor):
+            raise ValueError("Invalid security recovery cursor")
+        return cursor
+
     def preview(self, decisions):
+        cursor = self.recovery_cursor(decisions)
         self.table.upsert_entity(
             {
                 "PartitionKey": "control",
@@ -639,7 +655,7 @@ class Security:
                             ),
                         }
                         for kind in ("recover", "create", "close")
-                        for action, _, group in action_batch(decisions, kind)
+                        for action, _, group in action_batch(decisions, kind, cursor)
                     ]
                 ),
             },
@@ -799,7 +815,25 @@ class Security:
                 failed = True
                 continue
             for action in actions:
-                for _, row, group in action_batch(decisions, action):
+                try:
+                    cursor = (
+                        self.recovery_cursor(decisions) if action == "recover" else ""
+                    )
+                    batch = action_batch(decisions, action, cursor)
+                    if action == "recover" and batch:
+                        # Advance past ambiguous reservations even if none can be recovered.
+                        self.table.upsert_entity(
+                            {
+                                "PartitionKey": "control",
+                                "RowKey": "recovery",
+                                "cursor": batch[-1][2]["key"],
+                            },
+                            mode="replace",
+                        )
+                except SECURITY_ERRORS:
+                    failed = True
+                    continue
+                for _, row, group in batch:
                     try:
                         current = self.table.get_entity("groups", group["key"])
                         if row.metadata["etag"] != current.metadata["etag"]:

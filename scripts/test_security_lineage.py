@@ -110,6 +110,7 @@ class SecurityTests(unittest.TestCase):
     def test_recovery_batch_does_not_consume_create_or_close_quota(self):
         row = Mock(metadata={"etag": "matched"})
         self.security.table.get_entity.return_value = row
+        self.security.recovery_cursor = Mock(return_value="")
         self.security.get = Mock(return_value={"commit": {"sha": MERGE}})
         self.security.groups = Mock(return_value=[])
         self.security.decisions = Mock(
@@ -129,6 +130,7 @@ class SecurityTests(unittest.TestCase):
         self.security.close_issue.assert_called_once()
 
     def test_preview_uses_the_same_caps_and_order_as_writer(self):
+        self.security.recovery_cursor = Mock(return_value="")
         decisions = [
             *(("create", None, group()) for _ in range(21)),
             ("close", None, group(issue=8)),
@@ -139,6 +141,49 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(
             [entry["action"] for entry in json.loads(payload)],
             ["recover", *(["create"] * 5), "close"],
+        )
+
+    def test_recovery_rotates_past_unresolved_reservations_across_runs(self):
+        from azure.core.exceptions import ResourceNotFoundError
+
+        row = Mock(metadata={"etag": "matched"})
+        cursor = {}
+
+        def get_entity(partition, key):
+            if partition == "groups":
+                return row
+            if key not in cursor:
+                raise ResourceNotFoundError("missing cursor")
+            return cursor[key]
+
+        def upsert(entity, *, mode):
+            cursor[entity["RowKey"]] = entity
+
+        self.security.table.get_entity.side_effect = get_entity
+        self.security.table.upsert_entity.side_effect = upsert
+        self.security.get = Mock(return_value={"commit": {"sha": MERGE}})
+        self.security.groups = Mock(return_value=[])
+        keys = [f"{number:032x}" for number in range(1, 8)]
+        entries = [
+            ("recover", row, {**group(reserved=True), "key": key}) for key in keys
+        ]
+        self.security.decisions = Mock(return_value=({}, entries))
+        self.security.publish = Mock()
+        self.security.write(True, False)
+        first = [call.args[1]["key"] for call in self.security.publish.call_args_list]
+        self.assertEqual(first, keys[:5])
+
+        self.security.preview(entries)
+        expected = keys[5:] + keys[:3]
+        self.assertEqual(
+            [entry["group"] for entry in json.loads(cursor["preview"]["payload"])],
+            expected,
+        )
+        self.security.publish.reset_mock()
+        self.security.write(True, False)
+        self.assertEqual(
+            [call.args[1]["key"] for call in self.security.publish.call_args_list],
+            expected,
         )
 
     def test_writer_reports_verification_failures_after_processing_other_actions(self):
