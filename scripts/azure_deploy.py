@@ -167,15 +167,34 @@ class State:
             )
 
     def acquire(self):
-        row, state = self.read()
-        operation = state.get("operation")
-        if operation:
-            # Expired operations require operator inspection, not unsafe takeover.
-            raise ValueError("An unfinished deployment requires operator recovery")
-        state.setdefault("deployment_history_started_at", time.time())
-        state["operation"] = {"claim": self.claim, "started_at": time.time()}
-        self.write(row, state)
-        return state
+        from azure.core.exceptions import ResourceModifiedError
+
+        deadline = time.monotonic() + 120
+        while True:
+            row, state = self.read()
+            operation = state.get("operation")
+            if operation:
+                if operation.get("kind") != "security-close":
+                    # Interrupted deployments require inspection, not takeover.
+                    raise ValueError(
+                        "An unfinished deployment requires operator recovery"
+                    )
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError(
+                        "Security closure still holds the deployment claim; retry or inspect it"
+                    )
+                time.sleep(min(2, remaining))
+                continue
+            state.setdefault("deployment_history_started_at", time.time())
+            state["operation"] = {"claim": self.claim, "started_at": time.time()}
+            try:
+                self.write(row, state)
+            except ResourceModifiedError:
+                if time.monotonic() >= deadline:
+                    raise
+            else:
+                return state
 
     def save(self, state, finish=False, event_at=None, unchanged_at=None):
         from azure.core import MatchConditions

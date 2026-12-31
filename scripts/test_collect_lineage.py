@@ -975,11 +975,34 @@ class CollectorTests(unittest.TestCase):
             patch.object(collect, "closing_issues", return_value={71}),
             patch.object(collector, "issue", side_effect=issue),
             patch.object(collector, "pages", return_value=[]),
+            collector.private_binding_budget(),
         ):
             collector.pull(72, {})
         saved = json.loads(table.get_entity("pulls", "72")["payload"])
         self.assertEqual(saved["issues"], [71, 81])
         self.assertTrue(collector.security_binding_failed)
+
+    def test_private_queue_rotates_ordinary_and_private_only_pulls_together(self):
+        service = Mock()
+        service.get_table_client.return_value = Table()
+        collector = collect.Collector(service, Mock())
+        collector.security_bindings = {
+            pr: [(100 + pr, "a" * 40)] for pr in range(1, 14)
+        }
+        ordinary = set(range(1, 13))
+        collector.state["private_pull_cursor"] = 9
+        collector.security_binding_deadline = 0
+        with (
+            patch.object(collector, "pull") as pull,
+            patch.object(collector, "bound_issue", return_value=True) as bound,
+        ):
+            collector.reconcile_bindings(ordinary, {})
+        self.assertEqual(
+            [call.args[0] for call in pull.call_args_list],
+            [10, 11, 12, 13, 1, 2, 3, 4, 5, 6],
+        )
+        bound.assert_called_once_with(113)
+        self.assertEqual(collector.state["private_pull_cursor"], 6)
 
     def test_unknown_provenance_preserves_confirmed_gate_for_new_head(self):
         table = Table()

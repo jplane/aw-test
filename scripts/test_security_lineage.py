@@ -192,7 +192,11 @@ class SecurityTests(unittest.TestCase):
         entry = group(issue=8)
         self.security.open_links = Mock(return_value={8})
         self.security.get = Mock(
-            return_value={"state": "open", "labels": [{"name": "security"}]}
+            return_value={
+                "state": "open",
+                "labels": [{"name": "security"}],
+                "commit": {"sha": MERGE},
+            }
         )
         self.security.checkpoint = Mock(return_value="current")
         self.security.save_group = Mock()
@@ -212,7 +216,11 @@ class SecurityTests(unittest.TestCase):
         row = Mock()
         self.security.open_links = Mock(return_value=set())
         self.security.get = Mock(
-            return_value={"state": "open", "labels": [{"name": "security"}]}
+            return_value={
+                "state": "open",
+                "labels": [{"name": "security"}],
+                "commit": {"sha": MERGE},
+            }
         )
         self.security.checkpoint = Mock(return_value="current")
         self.security.verified = Mock(return_value=True)
@@ -232,6 +240,39 @@ class SecurityTests(unittest.TestCase):
         )
         self.security.close_issue(row, reserved)
         self.security.mutate.assert_called_once()
+
+    def test_main_advancing_after_reservation_skips_patch_and_releases_reservation(
+        self,
+    ):
+        entry = group(issue=8)
+        row = Mock()
+        self.security.open_links = Mock(return_value=set())
+        self.security.get = Mock(
+            side_effect=[
+                {"commit": {"sha": MERGE}},
+                {"state": "open", "labels": [{"name": "security"}]},
+                {"commit": {"sha": MERGE}},
+                {"commit": {"sha": HEAD}},
+            ]
+        )
+        self.security.checkpoint = Mock(return_value="current")
+        self.security.verified = Mock(return_value=True)
+        reserved = {**entry, "close_attempt": NOW}
+        current = {
+            "RowKey": KEY,
+            "payload": json.dumps(
+                {
+                    **reserved,
+                    "alerts": sorted(reserved["alerts"]),
+                }
+            ),
+        }
+        self.security.table.get_entity.return_value = current
+        self.security.save_group = Mock()
+        self.security.mutate = Mock()
+        self.security.close_issue(row, entry)
+        self.security.save_group.assert_called_with(current, entry)
+        self.security.mutate.assert_not_called()
 
     def test_open_alert_cursor_pagination_does_not_publish_partial_zero(self):
         reader = self.security.dependency_reader
@@ -362,6 +403,14 @@ class SecurityTests(unittest.TestCase):
         self.security.get = Mock(side_effect=values.__getitem__)
         self.security.pages = Mock(return_value=[analysis])
         self.assertTrue(self.security.verified(entry, merges))
+        newer = "d" * 40
+        values["/branches/main"]["commit"]["sha"] = newer
+        values[f"/compare/{MERGE}...{newer}?per_page=1"] = {"status": "ahead"}
+        for alert in entry["alerts"]:
+            self.assertFalse(
+                self.security.verified({**entry, "alerts": {alert}}, merges)
+            )
+        values["/branches/main"]["commit"]["sha"] = MERGE
         self.assertFalse(
             self.security.verified({**entry, "dependency_evidence": None}, merges)
         )

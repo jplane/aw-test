@@ -349,7 +349,7 @@ class Security:
             or self.get(f"/compare/{base}...{head}?per_page=1")["status"] == "ahead"
         )
 
-    def verified(self, group, merges, *, claim=None):
+    def verified(self, group, merges, *, claim=None, main=None):
         if not merges:
             return False
         issue = group["issue"]
@@ -376,7 +376,10 @@ class Security:
         if not required or not required.keys() <= merges.keys():
             return False
         latest = max(merges[pr]["merged"] for pr in required)
-        main = self.get("/branches/main")["commit"]["sha"]
+        if main is None:
+            main = self.get("/branches/main")["commit"]["sha"]
+        if not sha(main):
+            return False
         revisions = {}
         for pr in sorted(required):
             merge = merges[pr]
@@ -472,6 +475,8 @@ class Security:
                 ):
                     return False
                 evidence_sha = receipt["sha"]
+            if not revisions and evidence_sha != main:
+                return False
             for component, serving in revisions.items():
                 if serving == evidence_sha:
                     continue
@@ -665,11 +670,13 @@ class Security:
 
     def close_under_claim(self, row, group, checkpoint, merges, claim):
         issue = group["issue"]
+        main = self.get("/branches/main")["commit"]["sha"]
         if (
             issue in self.open_links()
             or not is_security_issue(self.get(f"/issues/{issue}"))
-            or not self.verified(group, merges, claim=claim)
+            or not self.verified(group, merges, claim=claim, main=main)
             or self.checkpoint() != checkpoint
+            or self.get("/branches/main")["commit"]["sha"] != main
         ):
             return
         # Reserve before the write. A lost response or later reopen must not replay it.
@@ -681,6 +688,10 @@ class Security:
             or issue in self.open_links()
             or self.checkpoint() != checkpoint
         ):
+            return
+        if self.get("/branches/main")["commit"]["sha"] != main:
+            # No issue write was attempted; this owned reservation can be retried.
+            self.save_group(current, group)
             return
         closed = self.mutate(
             "PATCH",

@@ -1361,6 +1361,52 @@ class RolloutTests(unittest.TestCase):
 
 
 class StateTests(unittest.TestCase):
+    def test_deploy_retries_a_security_claim_won_during_acquisition(self):
+        from azure.core.exceptions import ResourceModifiedError
+
+        store = deploy.State.__new__(deploy.State)
+        store.claim = "deploy"
+        store.read = Mock(
+            side_effect=[
+                ("stale", {}),
+                (
+                    "claimed",
+                    {"operation": {"claim": "writer", "kind": "security-close"}},
+                ),
+                ("released", {}),
+            ]
+        )
+        store.write = Mock(side_effect=[ResourceModifiedError("claim changed"), None])
+        with patch.object(deploy.time, "sleep") as pause:
+            state = store.acquire()
+        pause.assert_called_once_with(2)
+        self.assertEqual(store.write.call_args.args[0], "released")
+        self.assertEqual(state["operation"]["claim"], "deploy")
+
+    def test_deploy_wait_is_bounded_and_does_not_take_over_other_claims(self):
+        store = deploy.State.__new__(deploy.State)
+        store.write = Mock()
+        with patch.object(deploy.time, "sleep") as pause:
+            store.read = Mock(return_value=("row", {"operation": {"claim": "deploy"}}))
+            with self.assertRaisesRegex(ValueError, "requires operator recovery"):
+                store.acquire()
+            store.read.return_value = (
+                "row",
+                {
+                    "operation": {
+                        "claim": "writer",
+                        "kind": "security-close",
+                    }
+                },
+            )
+            with (
+                patch.object(deploy.time, "monotonic", side_effect=[0, 120]),
+                self.assertRaisesRegex(ValueError, "Security closure still holds"),
+            ):
+                store.acquire()
+        pause.assert_not_called()
+        store.write.assert_not_called()
+
     def test_completion_cannot_overwrite_a_newer_operation_claim(self):
         store = deploy.State.__new__(deploy.State)
         store.claim = "old"

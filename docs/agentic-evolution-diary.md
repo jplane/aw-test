@@ -35,6 +35,10 @@ Closure now shares the deployment claim through the issue write using a
 separate table-scoped Azure identity. Private lookup and preview work is
 bounded independently, preserving the HUD count and tracked issues.
 
+Subsequent review of PR #199 tightened non-deployment verification to the
+current `main` revision, rotated all private PR reads separately from the
+ordinary pass, and added a bounded deployment wait for closure claims.
+
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
 requires private preview, live permission and table-isolation checks, and

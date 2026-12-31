@@ -551,23 +551,38 @@ class Collector:
         ):
             ids.add(worker)
         head = pr["head"]["sha"]
-        for issue, expected in self.security_bindings.get(number, []):
-            if head != expected or issue in ids:
-                continue
-            try:
-                if self.bound_issue(issue):
-                    ids.add(issue)
-            except SecurityLimit:
-                continue
-            except SECURITY_ERRORS:
-                self.security_binding_failed = True
+        bindings = {
+            issue
+            for issue, expected in self.security_bindings.get(number, [])
+            if head == expected and issue not in ids
+        }
+        private_ids = (
+            bindings.intersection(previous.get("security_issues", []))
+            if previous.get("head") == head
+            else set()
+        )
+        if self.security_private_read:
+            for issue in sorted(bindings):
+                try:
+                    if self.bound_issue(issue):
+                        private_ids.add(issue)
+                    else:
+                        private_ids.discard(issue)
+                except SecurityLimit:
+                    continue
+                except SECURITY_ERRORS:
+                    self.security_binding_failed = True
+                    private_ids.discard(issue)
+        linked = ids | private_ids
         item = {
             "pr": number,
-            "issues": sorted(ids),
+            "issues": sorted(linked),
             "head": head,
             "open": pr["state"] == "open",
             "created": timestamp(pr["created_at"]),
         }
+        if private_ids:
+            item["security_issues"] = sorted(private_ids)
         if pr.get("closed_at"):
             item["closed"] = timestamp(pr["closed_at"])
         merged = timestamp(pr.get("merged_at"))
@@ -576,7 +591,7 @@ class Collector:
             parts = components(files)
             new = {
                 "pr": number,
-                "issues": sorted(ids),
+                "issues": sorted(linked),
                 "sha": pr["merge_commit_sha"],
                 "merged": merged,
                 "complete": len(files) == pr["changed_files"],
@@ -593,7 +608,7 @@ class Collector:
             except ResourceNotFoundError:
                 pass
             self.save("merges", number, new)
-        if ids and (merged or item["open"]):
+        if linked and (merged or item["open"]):
             checks = list(self.pages(f"/commits/{head}/check-runs", "check_runs"))
             reviews = list(self.pages(f"/pulls/{number}/reviews"))
             events = []
@@ -747,27 +762,7 @@ class Collector:
         pulls.update(p["number"] for p in self.pages("/pulls?state=open&base=main"))
         for number in sorted(pulls):
             self.pull(number, worker_links)
-        pending = sorted(self.security_bindings.keys() - pulls)
-        cursor = self.state.get("private_pull_cursor", 0)
-        for number in sorted(pending, key=lambda number: (number <= cursor, number))[
-            :10
-        ]:
-            try:
-                with self.private_binding_budget():
-                    # Do not resurrect lineage for an old, resolved private binding.
-                    if any(
-                        self.bound_issue(issue)
-                        for issue, _ in self.security_bindings[number]
-                    ):
-                        self.pull(number, worker_links)
-            except SecurityLimit:
-                if self.security_binding_reads >= 30:
-                    break
-            except SECURITY_ERRORS:
-                self.security_binding_failed = True
-                if time.monotonic() + 3 >= (self.security_binding_deadline or 0):
-                    break
-            self.state["private_pull_cursor"] = number
+        self.reconcile_bindings(pulls, worker_links)
         releases = []
         start_ms = max(self.start, self.now - 7 * DAY) * 1000
         for component in COMPONENTS:
@@ -843,6 +838,31 @@ class Collector:
             etag=self.state.metadata["etag"],
             match_condition=MatchConditions.IfNotModified,
         )
+
+    def reconcile_bindings(self, ordinary_pulls, worker_links):
+        self.security_binding_deadline = None
+        self.security_binding_reads = 0
+        cursor = self.state.get("private_pull_cursor", 0)
+        queue = sorted(
+            self.security_bindings, key=lambda number: (number <= cursor, number)
+        )
+        for number in queue[:10]:
+            try:
+                with self.private_binding_budget():
+                    self.state["private_pull_cursor"] = number
+                    # Do not resurrect old, resolved lineage absent from the ordinary pass.
+                    if number in ordinary_pulls or any(
+                        self.bound_issue(issue)
+                        for issue, _ in self.security_bindings[number]
+                    ):
+                        self.pull(number, worker_links)
+            except SecurityLimit:
+                if self.security_binding_reads >= 30:
+                    break
+            except SECURITY_ERRORS:
+                self.security_binding_failed = True
+                if time.monotonic() + 3 >= (self.security_binding_deadline or 0):
+                    break
 
     def security_failed(self):
         previous = json.loads(self.state.get("security", "{}"))

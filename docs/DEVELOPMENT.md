@@ -125,13 +125,16 @@ table updates for operator edits.
    for a different commit, a maintainer must independently verify the actual
    serving revision and record private `serving_evidence` keyed by component
    (`app` or `dashboard`), with `sha`, ISO `observed_at`, and the verified
-   `alerts` as `[source, number]` pairs. Ancestry alone is insufficient.
+   `alerts` as `[source, number]` pairs. If no deployment applies, alert
+   evidence must match the current `main` revision. Ancestry alone is
+   insufficient in either case.
    Only after both pilots pass review, set `FACTORY_SECURITY_CLOSE=true`.
    The writer requires a stable, complete lineage checkpoint and records a
    deployment claim for each affected component through the final check and
    issue update. The separately federated `security-writer` identity has
    table-scoped write access for the claims, not Azure deployment privileges;
    the ordinary collector remains read-only on deployment tables.
+   A deployment waits up to two minutes for a security closure claim.
    If interrupted, wait for the writer to stop before using the deployment
    claim recovery runbook. Settled bindings stop replaying after 30 days;
    a reopened issue needs reviewed current bindings before rearming.
