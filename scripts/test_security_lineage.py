@@ -401,6 +401,119 @@ class SecurityTests(unittest.TestCase):
         self.security.save_group.assert_called_with(current, entry)
         self.security.mutate.assert_not_called()
 
+    def test_final_guards_release_only_owned_reservations_before_patch(self):
+        fixed = iso(NOW - 30)
+        entry = group(
+            issue=8,
+            pulls={"9": HEAD},
+            dependency_evidence={"2": {"observed_at": fixed, "sha": MERGE}},
+        )
+        merges = {
+            9: {
+                "issues": [8],
+                "sha": MERGE,
+                "merged": NOW - 60,
+                "complete": True,
+                "parts": {},
+            }
+        }
+        row = Mock()
+        attempted = {**entry, "close_attempt": NOW}
+        labelled = {"state": "open", "labels": [{"name": "security"}]}
+        alert = {"number": 2, "state": "fixed", "fixed_at": fixed}
+        for case in (
+            "late open link",
+            "open links unreadable",
+            "stale checkpoint",
+            "checkpoint unreadable",
+            "lost label",
+            "issue unreadable",
+            "reopened alert",
+            "alert refixed",
+            "alert unreadable",
+            "ownership changed",
+            "ambiguous patch",
+        ):
+            with self.subTest(case=case):
+                error = ValueError("unavailable")
+                links = {8} if case == "late open link" else set()
+                checkpoint = "stale" if case == "stale checkpoint" else "current"
+                self.security.open_links = Mock(
+                    side_effect=[
+                        set(),
+                        error if case == "open links unreadable" else links,
+                    ]
+                )
+                self.security.checkpoint = Mock(
+                    side_effect=[
+                        "current",
+                        error if case == "checkpoint unreadable" else checkpoint,
+                    ]
+                )
+                self.security.live_open_link = Mock(return_value=False)
+                final_issue = (
+                    {**labelled, "labels": []} if case == "lost label" else labelled
+                )
+                final_alert = {
+                    "reopened alert": {**alert, "state": "open"},
+                    "alert refixed": {**alert, "fixed_at": iso(NOW - 10)},
+                    "alert unreadable": error,
+                }.get(case, alert)
+                reads = {
+                    "/branches/main": iter([{"commit": {"sha": MERGE}}] * 3),
+                    "/issues/8": iter(
+                        [labelled, error if case == "issue unreadable" else final_issue]
+                    ),
+                    "/dependabot/alerts/2": iter([alert, final_alert]),
+                    "/pulls/9": iter(
+                        [
+                            {
+                                "base": {"repo": {"full_name": REPO}, "ref": "main"},
+                                "head": {"sha": HEAD},
+                                "merged": True,
+                                "merge_commit_sha": MERGE,
+                            }
+                        ]
+                    ),
+                }
+
+                def get(path):
+                    value = next(reads[path])
+                    if value is error:
+                        raise error
+                    return value
+
+                self.security.get = Mock(side_effect=get)
+                stored = entry if case == "ownership changed" else attempted
+                current = {
+                    "RowKey": KEY,
+                    "payload": json.dumps(
+                        {**stored, "alerts": sorted(stored["alerts"])}
+                    ),
+                }
+                self.security.table.get_entity.return_value = current
+                self.security.save_group = Mock()
+                self.security.mutate = Mock(side_effect=error)
+                if case.endswith("unreadable") or case == "ambiguous patch":
+                    with self.assertRaisesRegex(ValueError, "unavailable"):
+                        self.security.close_under_claim(
+                            row, entry, "current", merges, None
+                        )
+                else:
+                    self.security.close_under_claim(row, entry, "current", merges, None)
+                self.assertEqual(
+                    self.security.save_group.call_args_list[0].args, (row, attempted)
+                )
+                if case in {"ownership changed", "ambiguous patch"}:
+                    self.security.save_group.assert_called_once()
+                else:
+                    self.assertEqual(self.security.save_group.call_count, 2)
+                    self.security.save_group.assert_called_with(current, entry)
+                if case == "ambiguous patch":
+                    self.security.mutate.assert_called_once()
+                else:
+                    self.security.mutate.assert_not_called()
+
     def test_open_alert_cursor_pagination_does_not_publish_partial_zero(self):
         reader = self.security.dependency_reader
         reader.get.side_effect = [

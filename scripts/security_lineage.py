@@ -358,7 +358,27 @@ class Security:
             or self.get(f"/compare/{base}...{head}?per_page=1")["status"] == "ahead"
         )
 
-    def verified(self, group, merges, *, claim=None, main=None):
+    def fixed_alert(self, source, number):
+        path = f"{SOURCES[source]}/{number}"
+        params = "?" + urlencode({"ref": MAIN}) if source == "codeql" else ""
+        alert = self.get(path + params)
+        fixed_at = timestamp(alert.get("fixed_at"))
+        if alert["number"] != number or alert["state"] != "fixed" or not fixed_at:
+            return None
+        if source != "codeql":
+            return fixed_at, {}
+        instance = alert.get("most_recent_instance") or {}
+        if (
+            (alert.get("tool") or {}).get("name") != "CodeQL"
+            or instance.get("ref") != MAIN
+            or instance.get("state") != "fixed"
+        ):
+            return None
+        return fixed_at, {
+            key: instance.get(key) for key in ("category", "analysis_key", "commit_sha")
+        }
+
+    def verified(self, group, merges, *, claim=None, main=None, alert_evidence=None):
         if not merges:
             return False
         issue = group["issue"]
@@ -431,21 +451,16 @@ class Security:
                 ):
                     return False
         for source, number in sorted(group["alerts"]):
-            path = f"{SOURCES[source]}/{number}"
-            params = "?" + urlencode({"ref": MAIN}) if source == "codeql" else ""
-            alert = self.get(path + params)
-            if alert["number"] != number or alert["state"] != "fixed":
+            evidence = self.fixed_alert(source, number)
+            if evidence is None:
                 return False
-            fixed_at = timestamp(alert.get("fixed_at"))
-            if not fixed_at or fixed_at < latest:
+            fixed_at, instance = evidence
+            if fixed_at < latest:
                 return False
             if source == "codeql":
-                if (alert.get("tool") or {}).get("name") != "CodeQL":
-                    return False
-                instance = alert.get("most_recent_instance") or {}
-                if instance.get("ref") != MAIN or instance.get("state") != "fixed":
-                    return False
-                analyses = self.pages(f"/code-scanning/analyses{params}")
+                analyses = self.pages(
+                    "/code-scanning/analyses?" + urlencode({"ref": MAIN})
+                )
                 evidence_sha = next(
                     (
                         analysis["commit_sha"]
@@ -505,6 +520,8 @@ class Security:
                     or [source, number] not in receipt["alerts"]
                 ):
                     return False
+            if alert_evidence is not None:
+                alert_evidence[source, number] = evidence
         return True
 
     def open_links(self):
@@ -751,10 +768,13 @@ class Security:
     def close_under_claim(self, row, group, checkpoint, merges, claim):
         issue = group["issue"]
         main = self.get("/branches/main")["commit"]["sha"]
+        alert_evidence = {}
         if (
             issue in self.open_links()
             or not is_security_issue(self.get(f"/issues/{issue}"))
-            or not self.verified(group, merges, claim=claim, main=main)
+            or not self.verified(
+                group, merges, claim=claim, main=main, alert_evidence=alert_evidence
+            )
             or self.checkpoint() != checkpoint
             or self.get("/branches/main")["commit"]["sha"] != main
         ):
@@ -763,16 +783,19 @@ class Security:
         attempted = {**group, "close_attempt": self.c.now}
         self.save_group(row, attempted)
         current = self.table.get_entity("groups", group["key"])
-        if (
-            decode_group(current) != attempted
-            or issue in self.open_links()
-            or self.checkpoint() != checkpoint
-        ):
+        if decode_group(current) != attempted:
             return
         try:
             changed = (
-                self.live_open_link(group)
+                issue in self.open_links()
+                or self.checkpoint() != checkpoint
+                or self.live_open_link(group)
+                or any(
+                    self.fixed_alert(source, number) != evidence
+                    for (source, number), evidence in alert_evidence.items()
+                )
                 or self.get("/branches/main")["commit"]["sha"] != main
+                or not is_security_issue(self.get(f"/issues/{issue}"))
             )
         except SECURITY_ERRORS:
             self.save_group(current, group)

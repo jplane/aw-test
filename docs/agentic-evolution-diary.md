@@ -47,6 +47,10 @@ Follow-up restricts intake to CodeQL (excluding other SARIF producers)
 and gives ordinary linked PRs first access to the HUD provenance budget.
 Recovery now rotates its bounded batch so reservations without a matching
 issue cannot indefinitely block later reservations.
+The next review found that pre-write checks could strand a closure reservation
+and that alert state could change without a new `main` revision. Closure now
+releases owned reservations on pre-write failure and rereads the issue and
+mapped alert evidence before sending the close request.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
