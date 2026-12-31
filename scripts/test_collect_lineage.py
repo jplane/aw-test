@@ -271,6 +271,9 @@ class RunHistoryTests(unittest.TestCase):
                         return_value=groups,
                         side_effect=error,
                     ),
+                    patch.object(
+                        collect.Security, "link_maintainer_pulls", side_effect=list
+                    ),
                     patch.object(self.collector, "bound_issue", return_value=False),
                     patch.object(self.collector, "pull") as read_pull,
                 ):
@@ -293,6 +296,34 @@ class RunHistoryTests(unittest.TestCase):
                         lanes[issue]["status"],
                         "Awaiting deployment" if prs else "Untriaged",
                     )
+
+    def test_maintainer_related_pulls_become_private_bindings(self):
+        self.history_with_boundaries(6)
+        head = "a" * 40
+        with (
+            patch.dict(
+                collect.os.environ,
+                {
+                    "FACTORY_SECURITY_COLLECT": "true",
+                    "FACTORY_SECURITY_REFRESH": "false",
+                },
+            ),
+            patch.object(
+                collect.Security, "groups", return_value=[(None, {"issue": 8})]
+            ),
+            patch.object(
+                collect.Security, "maintainer_pulls", return_value={"71": head}
+            ) as related,
+            patch.object(
+                collect.Security,
+                "get",
+                return_value={"state": "open", "labels": [{"name": "security"}]},
+            ),
+            patch.object(self.collector, "pull"),
+        ):
+            self.reconcile()
+        related.assert_called_once_with(8)
+        self.assertEqual(self.collector.security_bindings, {71: [(8, head)]})
 
     def test_preview_failure_and_rule_limit_preserve_loaded_count(self):
         self.history_with_boundaries(6)
