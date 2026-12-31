@@ -1445,16 +1445,23 @@ def review_status(github, pr, previous=None):
     return decisions
 
 
-def enrichment_order(github, checks, linked):
+def enrichment_order(github, checks, linked, private_linked):
     priority = [number for number in checks if number in linked]
-    other = [number for number in checks if number not in linked]
+    private = [
+        number for number in checks if number in private_linked and number not in linked
+    ]
+    other = [
+        number
+        for number in checks
+        if number not in linked and number not in private_linked
+    ]
     cursor = getattr(github, "_enrichment_cursor", None)
     if priority and isinstance(cursor, dict):
         with github._cache_lock:
             offset = cursor["next"] % len(priority)
             cursor["next"] = (offset + 1) % len(priority)
         priority = priority[offset:] + priority[:offset]
-    return priority + other
+    return priority + private + other
 
 
 def snapshot(github, history=None):
@@ -1635,9 +1642,14 @@ def snapshot(github, history=None):
     linked = {
         str(pull["number"])
         for pull in (results["pulls"].get("data") or [])
-        if pull.get("issue_numbers") or pull.get("security_issue_numbers")
+        if pull.get("issue_numbers")
     }
-    for key in enrichment_order(github, checks, linked):
+    private_linked = {
+        str(pull["number"])
+        for pull in (results["pulls"].get("data") or [])
+        if pull.get("security_issue_numbers")
+    }
+    for key in enrichment_order(github, checks, linked, private_linked):
         check_result = checks[key]
         checks[key] = sanitize_check_result(check_result, github, enrichment_deadline)
     results["checks"] = checks

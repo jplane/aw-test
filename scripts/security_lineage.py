@@ -242,8 +242,13 @@ class Security:
         for source, path in SOURCES.items():
             params = {"state": "open"}
             if source == "codeql":
-                params["ref"] = MAIN
+                params.update(ref=MAIN, tool_name="CodeQL")
             for item in self.pages(f"{path}?{urlencode(params)}"):
+                if (
+                    source == "codeql"
+                    and (item.get("tool") or {}).get("name") != "CodeQL"
+                ):
+                    continue
                 number = item["number"]
                 at = timestamp(item["created_at"])
                 if not positive(number) or not at or item["state"] != "open":
@@ -432,6 +437,8 @@ class Security:
             if not fixed_at or fixed_at < latest:
                 return False
             if source == "codeql":
+                if (alert.get("tool") or {}).get("name") != "CodeQL":
+                    return False
                 instance = alert.get("most_recent_instance") or {}
                 if instance.get("ref") != MAIN or instance.get("state") != "fixed":
                     return False

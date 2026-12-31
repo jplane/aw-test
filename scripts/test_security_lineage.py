@@ -62,6 +62,24 @@ class SecurityTests(unittest.TestCase):
         self.security.get.return_value["state"] = "closed"
         self.assertEqual(self.security.decisions(bindings)[0]["untracked"], 2)
 
+    def test_codeql_intake_requests_only_codeql_and_excludes_other_sarif_tools(self):
+        first = {"number": 1, "created_at": iso(NOW - DAY), "state": "open"}
+        self.security.pages = Mock(
+            side_effect=[
+                [
+                    {**first, "tool": {"name": "CodeQL"}},
+                    {**first, "number": 2, "tool": {"name": "Other scanner"}},
+                ],
+                [],
+            ]
+        )
+        self.assertEqual(self.security.open_alerts(), {("codeql", 1): NOW - DAY})
+        self.assertEqual(
+            self.security.pages.call_args_list[0].args[0],
+            "/code-scanning/alerts?state=open&ref=refs%2Fheads%2Fmain&tool_name=CodeQL",
+        )
+        self.assertNotIn(("codeql", 2), self.security.signatures)
+
     def test_invalid_private_shapes_fall_back(self):
         with self.assertRaises(ValueError):
             decode_group({"RowKey": KEY, "payload": "[]"})
@@ -441,6 +459,7 @@ class SecurityTests(unittest.TestCase):
             "/pulls/9": pull,
             "/code-scanning/alerts/2?ref=refs%2Fheads%2Fmain": {
                 **dependabot,
+                "tool": {"name": "CodeQL"},
                 "most_recent_instance": instance,
             },
             "/dependabot/alerts/2": dependabot,

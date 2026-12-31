@@ -37,12 +37,12 @@ class FakeGitHub:
 
 
 class CheckRunSanitizationTests(unittest.TestCase):
-    def test_check_enrichment_rotates_linked_pulls_across_reader_copies(self):
+    def test_check_enrichment_rotates_ordinary_links_before_private_links(self):
         github = FakeGitHub([])
         github._cache_lock = threading.Lock()
         github._enrichment_cursor = {"next": 0}
         pulls, history = [], {"pulls": {}}
-        for number in (9, 10, 11):
+        for number in (11, 9, 10, 12):
             sha = f"{number:040x}"
             pulls.append(
                 {
@@ -54,12 +54,13 @@ class CheckRunSanitizationTests(unittest.TestCase):
             github.responses[f"/commits/{sha}/check-runs?per_page=100"] = {
                 "check_runs": [{"name": str(number)}]
             }
-            if number != 11:
+            if number != 12:
                 history["pulls"][str(number)] = {
                     "pr": number,
                     "head": sha,
                     "open": True,
-                    "issues": [number],
+                    "issues": [number] if number != 11 else [],
+                    "security_issues": [number] if number == 11 else [],
                 }
                 github.responses[f"/pulls/{number}/reviews?per_page=100"] = []
                 github.responses[f"/issues/{number}/events?per_page=100"] = []
@@ -78,7 +79,7 @@ class CheckRunSanitizationTests(unittest.TestCase):
                     for call in sanitize.call_args_list
                 ]
             )
-        self.assertEqual(orders, [["9", "10", "11"], ["10", "9", "11"]])
+        self.assertEqual(orders, [["9", "10", "11", "12"], ["10", "9", "11", "12"]])
 
     def test_reviews_are_read_before_bounded_check_enrichment(self):
         check = {

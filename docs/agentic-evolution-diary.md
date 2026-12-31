@@ -43,6 +43,8 @@ Another review of PR #199 found that a new linked PR could arrive after
 collection and that private links could affect delivery metrics. The writer
 now rechecks open links on GitHub before closure. Private bindings remain
 visible in Flow without changing Ready-to-deployed or Waiting to ship.
+Follow-up restricts intake to CodeQL (excluding other SARIF producers)
+and gives ordinary linked PRs first access to the HUD provenance budget.
 
 Collection, publication and closure remain off. The
 [operator sequence](DEVELOPMENT.md#security-remediation-through-the-factory)
