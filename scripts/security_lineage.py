@@ -588,22 +588,33 @@ class Security:
             if fixed_at < latest:
                 return False
             if source == "codeql":
-                analyses = self.pages(
-                    "/code-scanning/analyses?" + urlencode({"ref": MAIN})
+                # GitHub keeps the last commit where the alert was seen in the
+                # instance. Any later clean analysis of the same job, while the
+                # alert stays fixed, is evidence; prefer a serving revision.
+                analyses = [
+                    analysis
+                    for analysis in self.pages(
+                        "/code-scanning/analyses?" + urlencode({"ref": MAIN})
+                    )
+                    if analysis.get("ref") == MAIN
+                    and analysis.get("error") == ""
+                    and instance.get("category")
+                    and analysis.get("category") == instance.get("category")
+                    and analysis.get("analysis_key") == instance.get("analysis_key")
+                    and analysis.get("tool", {}).get("name") == "CodeQL"
+                    and sha(analysis.get("commit_sha"))
+                    and (timestamp(analysis.get("created_at")) or 0)
+                    >= max(latest, fixed_at)
+                ]
+                serving = set(revisions.values())
+                analyses.sort(
+                    key=lambda analysis: analysis["commit_sha"] not in serving
                 )
                 evidence_sha = next(
                     (
                         analysis["commit_sha"]
                         for analysis in analyses
-                        if analysis.get("ref") == MAIN
-                        and analysis.get("error") == ""
-                        and analysis.get("category") == instance.get("category")
-                        and instance.get("category")
-                        and analysis.get("analysis_key") == instance.get("analysis_key")
-                        and analysis.get("commit_sha") == instance.get("commit_sha")
-                        and analysis.get("tool", {}).get("name") == "CodeQL"
-                        and (timestamp(analysis.get("created_at")) or 0) >= latest
-                        and self.covers(analysis["commit_sha"], main)
+                        if self.covers(analysis["commit_sha"], main)
                         and all(
                             self.covers(merges[pr]["sha"], analysis["commit_sha"])
                             for pr in required
